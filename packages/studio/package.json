@@ -59,6 +59,7 @@
     "@dnd-kit/core": "6.3.1",
     "@dnd-kit/sortable": "10.0.0",
     "@dnd-kit/utilities": "3.2.2",
+    "@lakeql/endpoint": "workspace:*",
     "@lakeql/schema-generator": "workspace:*",
     "@shadcn/react": "0.3.1",
     "@tanstack/db": "1.0.0-rc.1.5",

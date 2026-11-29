@@ -112,6 +112,8 @@ export {
   importFromText,
 } from "./io"
 
+export type { SourceResult } from "./source"
+export { toSource } from "./source"
 export type {
   DraftRecord,
   FlushEventTarget,

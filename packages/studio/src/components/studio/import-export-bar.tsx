@@ -1,13 +1,15 @@
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
+  CodeIcon,
   DownloadIcon,
   UploadIcon,
 } from "lucide-react"
-import { useEffect, useRef } from "react"
+import { useEffect, useId, useRef } from "react"
 
 import { Button } from "@/components/ui/button"
 import { toast } from "@/components/ui/toast"
+import { toSource } from "@/core"
 
 import { summarizeDiagnostics } from "./diagnostics"
 import { useEditorContext } from "./use-editor"
@@ -47,6 +49,37 @@ export const ImportExportBar = () => {
       })
     }
   }, [editor.persistenceDegraded])
+
+  const hintId = useId()
+
+  const onCopyAsCode = async () => {
+    const result = toSource(editor.state)
+    if (!result.ok) {
+      toast.add({
+        type: "error",
+        timeout: 0,
+        title: "Copy as code failed",
+        description: result.errors.join("\n"),
+      })
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(result.source)
+      toast.add({
+        type: "success",
+        title: "Copied as code",
+        description:
+          "The definition is on the clipboard as defineEndpoint code.",
+      })
+    } catch {
+      // Clipboard access can be denied; tell the user instead of failing quietly.
+      toast.add({
+        type: "error",
+        title: "Copy as code failed",
+        description: "The clipboard could not be used.",
+      })
+    }
+  }
 
   const onPickFile = async (file: File | undefined) => {
     if (file === undefined) {
@@ -93,6 +126,7 @@ export const ImportExportBar = () => {
       <Button
         type="button"
         variant="outline"
+        aria-describedby={hintId}
         onClick={() => fileInputRef.current?.click()}
       >
         <UploadIcon />
@@ -107,6 +141,22 @@ export const ImportExportBar = () => {
         <DownloadIcon />
         Export
       </Button>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={!valid}
+        aria-disabled={!valid}
+        onClick={() => {
+          void onCopyAsCode()
+        }}
+      >
+        <CodeIcon />
+        Copy as code
+      </Button>
+      <span id={hintId} className="text-muted-foreground text-xs">
+        Have a code-based definition? Run{" "}
+        <code>lakeql-cli export {"<file>"}</code> and import the JSON.
+      </span>
 
       <span className="ml-auto inline-flex items-center gap-1.5 text-sm">
         {valid ? (

@@ -77,11 +77,13 @@
     "c12": "4.0.0-rc.4",
     "climt": "0.2.0",
     "globby": "16.2.4",
+    "jiti": "2.7.0",
     "listr2": "11.4.1",
     "read-pkg": "10.1.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@lakeql/endpoint": "workspace:*",
     "@lakeql/tsconfig": "workspace:*",
     "@lakeql/vitest-config": "workspace:*",
     "@types/node": "24.19.2",

@@ -718,6 +718,9 @@ importers:
       globby:
         specifier: 16.2.4
         version: 16.2.4
+      jiti:
+        specifier: 2.7.0
+        version: 2.7.0
       listr2:
         specifier: 11.4.1
         version: 11.4.1
@@ -728,6 +731,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@lakeql/endpoint':
+        specifier: workspace:*
+        version: link:../endpoint
       '@lakeql/tsconfig':
         specifier: workspace:*
         version: link:../../tooling/typescript
@@ -1316,6 +1322,9 @@ importers:
       '@dnd-kit/utilities':
         specifier: 3.2.2
         version: 3.2.2(react@19.3.1)
+      '@lakeql/endpoint':
+        specifier: workspace:*
+        version: link:../endpoint
       '@lakeql/schema-generator':
         specifier: workspace:*
         version: link:../schema-generator
@@ -3548,10 +3557,6 @@ packages:
   '@sindresorhus/merge-streams@4.0.0':
     resolution: {integrity: sha512-tlqY9xq5ukxTUZBmoOp+m61cqwQD5pHJtFY3Mn8CA8ps6yghLH/Hw8UPdqg4OLmFW3IFlcXnQNmo/dh8HzXYIQ==}
     engines: {node: '>=18'}
-
-  '@smithy/core@3.40.0':
-    resolution: {integrity: sha512-DssGno52pzZ5m6RlDtyKuBIpZNPg9pqgs0CnNDKz9IatxCsmvNmJNn5Zn6rf77MthZo9wf89OvZFhTY/RwxhxQ==}
-    engines: {node: '>=18.0.0'}
 
   '@smithy/core@3.41.1':
     resolution: {integrity: sha512-24LyiHSY0R/MLcbTylurWXU6Uy4lzI6KJgsdzxkNnjT9/OLWc2zGPb/3k5AM1f0vcgCGrExanUG339t+TBiIrA==}
@@ -7516,7 +7521,7 @@ snapshots:
   '@aws-sdk/lib-storage@3.1119.0(@aws-sdk/client-s3@3.1178.0)':
     dependencies:
       '@aws-sdk/client-s3': 3.1178.0
-      '@smithy/core': 3.40.0
+      '@smithy/core': 3.41.1
       '@smithy/types': 4.20.0
       buffer: 5.6.0
       events: 3.3.0
@@ -9217,12 +9222,6 @@ snapshots:
       - supports-color
 
   '@sindresorhus/merge-streams@4.0.0': {}
-
-  '@smithy/core@3.40.0':
-    dependencies:
-      '@smithy/types': 4.20.0
-      tslib: 2.9.1
-    optional: true
 
   '@smithy/core@3.41.1':
     dependencies:
