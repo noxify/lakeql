@@ -882,6 +882,34 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(jsdom@31.0.1)(msw@3.0.8(@types/node@24.19.2)(graphql@17.1.0)(supports-color@10.2.2)(typescript@6.0.3)(vite@8.4.0(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.4.0(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/endpoint:
+    dependencies:
+      '@lakeql/schema-generator':
+        specifier: workspace:*
+        version: link:../schema-generator
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@lakeql/tsconfig':
+        specifier: workspace:*
+        version: link:../../tooling/typescript
+      '@lakeql/vitest-config':
+        specifier: workspace:*
+        version: link:../../tooling/vitest
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      tsdown:
+        specifier: 0.23.7
+        version: 0.23.7(tsx@4.23.15)(typescript@6.0.3)
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(jsdom@31.0.1)(msw@3.0.8(@types/node@24.19.2)(graphql@17.1.0)(supports-color@10.2.2)(typescript@6.0.3)(vite@8.4.0(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.4.0(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   packages/fabric-client:
     dependencies:
       '@azure/identity':
@@ -1412,6 +1440,9 @@ importers:
       '@lakeql/datasource':
         specifier: workspace:*
         version: link:../../packages/datasource
+      '@lakeql/endpoint':
+        specifier: workspace:*
+        version: link:../../packages/endpoint
       '@lakeql/query-builder':
         specifier: workspace:*
         version: link:../../packages/query-builder

@@ -1,0 +1,157 @@
+/* oxlint-disable vitest/expect-expect -- the round-trip assertion lives in the roundTrip helper */
+import type { EndpointDefinitionFormat } from "@lakeql/schema-generator/endpoint-schema"
+import { describe, expect, it } from "vitest"
+
+import { defineEndpoint } from "../src/index"
+import { printEndpointSource } from "../src/print"
+
+const base = {
+  catalog: "hive",
+  schema: "analytics_sales",
+  tableName: "order_line_items",
+} as const
+
+/** Evaluates printed source with `defineEndpoint` bound to the real function. */
+function evaluate(source: string): unknown {
+  const body = source
+    .replace(/^import .*\n/u, "")
+    .replace("export default ", "return ")
+  return Reflect.construct(Function, ["defineEndpoint", body])(defineEndpoint)
+}
+
+function roundTrip(definition: EndpointDefinitionFormat): void {
+  expect(evaluate(printEndpointSource(definition))).toStrictEqual(definition)
+}
+
+describe(printEndpointSource, () => {
+  it("round-trips a minimal definition", () => {
+    roundTrip(
+      defineEndpoint({ ...base, fields: { order_id: { type: "String" } } })
+    )
+  })
+
+  it("round-trips nested fields, options, auto-fill and writeMethod", () => {
+    roundTrip(
+      defineEndpoint({
+        ...base,
+        dataSource: "warehouse",
+        fields: {
+          order_id: {
+            type: "String",
+            options: {
+              required: true,
+              validations: [
+                { type: "regex", pattern: "^[a-z]+$" },
+                { type: "min", value: 1 },
+              ],
+            },
+          },
+          created_at: {
+            type: "DateTime",
+            options: { autoFill: "write_timestamp" },
+          },
+          shipped_on: { type: "Date" },
+          address: {
+            type: "Object",
+            options: { required: true },
+            fields: {
+              street: { type: "String" },
+              geo: { type: "Object", fields: { lat: { type: "Float" } } },
+            },
+          },
+          lines: {
+            type: "Array",
+            items: { type: "Object", fields: { sku: { type: "String" } } },
+          },
+          tags: { type: "Array", items: { type: "String" } },
+        },
+        mutation: {
+          loadStrategy: "append",
+          writeMethod: "storage",
+          basePath: "order_line_items",
+          partitioning: ["order_id", "created_at:year", "shipped_on:day"],
+        },
+      })
+    )
+  })
+
+  it("round-trips with writeMethod absent and with partitioning false or absent", () => {
+    for (const mutation of [
+      { loadStrategy: "append", basePath: "order_line_items" },
+      {
+        loadStrategy: "append",
+        basePath: "order_line_items",
+        partitioning: false,
+      },
+    ] as const) {
+      roundTrip(
+        defineEndpoint({
+          ...base,
+          fields: { order_id: { type: "String" } },
+          mutation,
+        })
+      )
+    }
+    roundTrip(
+      defineEndpoint({
+        ...base,
+        fields: { order_id: { type: "String" } },
+        mutation: false,
+      })
+    )
+  })
+
+  it("keeps a writeMethod that equals the default and one that does not", () => {
+    const insert = defineEndpoint({
+      ...base,
+      fields: { order_id: { type: "String" } },
+      mutation: { loadStrategy: "append", writeMethod: "insert" },
+    })
+    expect(printEndpointSource(insert)).toContain('writeMethod: "insert"')
+    roundTrip(insert)
+  })
+
+  it("is deterministic and prints the fixed layout", () => {
+    const definition = defineEndpoint({
+      ...base,
+      fields: {
+        order_id: { type: "String" },
+        created_at: { type: "DateTime" },
+      },
+      mutation: {
+        loadStrategy: "append",
+        basePath: "order_line_items",
+        partitioning: ["created_at:year", "created_at:month"],
+      },
+    })
+    const source = printEndpointSource(definition)
+    expect(printEndpointSource(definition)).toBe(source)
+    expect(source).toBe(`import { defineEndpoint } from "@lakeql/endpoint"
+
+export default defineEndpoint({
+  tableName: "order_line_items",
+  catalog: "hive",
+  schema: "analytics_sales",
+  fields: {
+    order_id: { type: "String" },
+    created_at: { type: "DateTime" },
+  },
+  mutation: {
+    loadStrategy: "append",
+    basePath: "order_line_items",
+    partitioning: ["created_at:year", "created_at:month"],
+  },
+})
+`)
+  })
+
+  it("prints identifier keys unquoted", () => {
+    const source = printEndpointSource({
+      version: "2.0",
+      ...base,
+      fields: [{ name: "order_id", type: "String" }],
+    })
+    expect(source).toContain("order_id: {")
+    expect(source).not.toContain('"order_id"')
+  })
+})
