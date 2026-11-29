@@ -1,0 +1,22 @@
+---
+title: export
+navTitle: export
+description: Validate an endpoint definition file and write it as JSON.
+cliCommand: export
+---
+
+`export` loads an endpoint definition, validates it, and writes it as JSON. The input can be a `.json` file or a `.ts`, `.mjs` or `.js` file whose default export comes from [`defineEndpoint`](/docs/lakeql/endpoints/code-first). It never generates endpoint files.
+
+<Command variant="exec">
+  lakeql-cli export ./orders.endpoint.ts --out ./endpoint.json
+</Command>
+
+Use it to turn a code-first definition into the `endpoint.json` that the Endpoint Builder imports. Without `--out` the JSON goes to stdout. With `--out`, an existing file is only overwritten after you confirm, or when you pass `--force`.
+
+The output is validated with the same rules as [`create-endpoint`](/docs/cli/commands/create-endpoint), so an invalid definition prints its issues and exits with an error.
+
+<Warning>
+  A code file is executed to read its definition. Only export files you trust.
+</Warning>
+
+<CliCommandDetails command="export" />

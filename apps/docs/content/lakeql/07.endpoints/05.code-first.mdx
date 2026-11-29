@@ -1,0 +1,121 @@
+---
+title: Code-First Endpoints
+navTitle: Code-First Endpoints
+description: Author an endpoint definition in TypeScript or JavaScript with defineEndpoint instead of writing JSON.
+---
+
+You can write an endpoint definition as a code file instead of an `endpoint.json`. `defineEndpoint` from `@lakeql/endpoint` takes the definition in a code-friendly shape, validates it, and returns the same definition the JSON format describes. [`create-endpoint`](/docs/cli/commands/create-endpoint) accepts the file directly, so the generated output is identical to the JSON path.
+
+## Install
+
+`@lakeql/endpoint` is already a dependency of projects scaffolded with create-app. In an existing project, install it yourself:
+
+<Command variant="install">@lakeql/endpoint</Command>
+
+## Define an endpoint
+
+```ts title="orders.endpoint.ts"
+import { defineEndpoint } from "@lakeql/endpoint"
+
+export default defineEndpoint({
+  dataSource: "warehouse",
+  catalog: "hive",
+  schema: "analytics_sales",
+  tableName: "order_line_items",
+  fields: {
+    order_id: { type: "Integer", options: { required: true } },
+    region: { type: "String" },
+    created_at: { type: "DateTime" },
+    address: {
+      type: "Object",
+      fields: {
+        city: { type: "String" },
+        postal_code: { type: "String" },
+      },
+    },
+    tags: { type: "Array", items: { type: "String" } },
+  },
+  mutation: {
+    loadStrategy: "append",
+    basePath: "analytics_sales/order_line_items",
+    partitioning: ["region", "created_at:year", "created_at:month"],
+  },
+})
+```
+
+The file must `export default` the result of `defineEndpoint`.
+
+### Fields are a record
+
+`fields` is a record keyed by field name. The key is the name, and key order is the field order of the endpoint. The same applies to the `fields` of an `Object` field. An `Array` field takes `items`, either a primitive type or an `Object` with its own `fields`.
+
+A field value must not contain a `name` key. The name is the key, and a `name` inside the value is rejected, in TypeScript at compile time and in JavaScript when the file runs.
+
+The input has no `version` key. `defineEndpoint` adds it.
+
+### Partitioning is typed
+
+`mutation.partitioning` is `false`, or a non-empty array of segments. The segments are joined with `/` to form the partition string of the JSON format. In TypeScript each segment is checked against your fields:
+
+- A field that is not an `Object`, `Array`, `Date` or `DateTime` field is written as its bare name, for example `"region"`.
+- A `Date` field needs a component: `"order_date:year"`, `"order_date:month"` or `"order_date:day"`.
+- A `DateTime` field accepts `year`, `month`, `day`, `hour`, `minute` and `second`, for example `"created_at:hour"`.
+- `Object` and `Array` fields cannot be partitioned.
+- An empty array is a type error. Use `false` for a flat layout.
+
+The types are an early warning. The validator is the contract and reports the same problems at runtime, so a misspelled segment fails in a JavaScript file as well.
+
+### Validation errors
+
+`defineEndpoint` throws an `EndpointDefinitionError` when the definition is invalid. Its `issues` list carries one entry per problem, with a path that uses your field keys, for example `fields.created_at.options.autoFill`. The CLI prints the same issues when it loads the file.
+
+## JavaScript files
+
+A `.mjs` or `.js` file works the same way. Use a JSDoc type to get editor help:
+
+```js title="orders.endpoint.mjs"
+import { defineEndpoint } from "@lakeql/endpoint"
+
+export default defineEndpoint(
+  /** @type {import("@lakeql/endpoint").EndpointInput} */ ({
+    catalog: "hive",
+    schema: "analytics_sales",
+    tableName: "order_line_items",
+    fields: {
+      order_id: { type: "Integer" },
+      region: { type: "String" },
+    },
+  })
+)
+```
+
+This form has limits:
+
+- The JSDoc type checks the shape and the component names, but it cannot check partition segments against your fields. A misspelled segment is reported when the file runs.
+- Keys the format does not know are dropped silently, exactly as they are in JSON. In TypeScript the excess-property check catches them.
+- If you repeat a key in one `fields` object, the later key wins and the first is lost without an error. TypeScript reports a duplicate key at compile time. JavaScript cannot detect it at runtime.
+
+## Names you cannot use
+
+Field names follow the [field name pattern](/docs/lakeql/endpoints/definition-format#name-validation). The name `__proto__` is rejected in every format. A field with that name was silently dropped from the mutation validation before, so rejecting it is a fix. In a code file, a literal `{ __proto__: ... }` key sets the object's prototype and never reaches `defineEndpoint` as a key, so it cannot be diagnosed there. Use another name.
+
+## Use the file
+
+Generate the endpoint from the code file:
+
+<Command variant="exec">
+  lakeql-cli create-endpoint --from-file ./orders.endpoint.ts
+</Command>
+
+To get the JSON back, for example to import the definition into the Endpoint Builder, use [`export`](/docs/cli/commands/export). In the other direction, the Endpoint Builder has a "Copy as code" action that prints the current definition as a `defineEndpoint` file.
+
+<Warning>
+  `create-endpoint` and `export` run the code file you point them at, like any
+  other script. Only load files you trust. The Endpoint Builder never runs code.
+</Warning>
+
+<Note>
+  `endpoint.json` files inside generated folders are output of `pull` and
+  `create-endpoint`. Keep your hand-written definition as the source and
+  regenerate from it, rather than editing the generated JSON.
+</Note>

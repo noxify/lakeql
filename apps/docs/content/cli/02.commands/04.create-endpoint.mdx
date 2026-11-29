@@ -1,17 +1,40 @@
 ---
 title: create-endpoint
 navTitle: create-endpoint
-description: Create a custom endpoint from a JSON definition file.
+description: Create a custom endpoint from a JSON, TypeScript or JavaScript definition file.
 cliCommand: create-endpoint
 ---
 
-`create-endpoint` generates a typed endpoint from a JSON definition file instead of introspecting a live table. Use it to recreate an endpoint from a committed `endpoint.json`. Use it to define an endpoint by hand when you cannot reach the data source at generation time.
+`create-endpoint` generates a typed endpoint from a definition file instead of introspecting a live table. Use it to recreate an endpoint from a committed `endpoint.json`. Use it to define an endpoint by hand when you cannot reach the data source at generation time.
 
 <Command variant="exec">
   lakeql-cli create-endpoint --from-file ./endpoint.json
 </Command>
 
+## Input forms
+
+`--from-file` accepts three forms:
+
+- A `.json` file in the [definition format](/docs/lakeql/endpoints/definition-format).
+- A `.ts`, `.mjs` or `.js` file whose default export is the result of [`defineEndpoint`](/docs/lakeql/endpoints/code-first).
+- A code file whose default export is a plain object in the JSON format.
+
+All three produce identical generated files for the same definition. A code file is executed to read its definition, so only load files you trust. If the file imports `@lakeql/endpoint` and the package is missing, the command fails with an install hint. In an existing project, install it first:
+
+<Command variant="install">@lakeql/endpoint</Command>
+
 Each table that [`pull`](/docs/cli/commands/pull) generates includes an `endpoint.json` alongside its other files. That file is a valid input here, so endpoints are reproducible from the definition alone. The config registry is updated by default. Pass `--skip-registry` to skip it, or `--force` to overwrite existing files.
+
+## Adapter
+
+`create-endpoint` does not load `lakeql.config.ts`, so it cannot read the adapter of your data source. It writes the adapter given by `--adapter` (default `trino`) into the generated `config.ts`, and the summary prints it, for example `adapter: trino (default, override with --adapter)`.
+
+<Warning>
+  The adapter in the generated config must match the adapter of the data source.
+  The read strategy compares the two on every query and fails on a mismatch, so
+  an endpoint generated with the wrong adapter generates fine and then fails at
+  runtime. For a Fabric data source, pass `--adapter fabric`.
+</Warning>
 
 <Note>
   Unlike `pull` and `bulk-pull`, `create-endpoint` does not apply a data
