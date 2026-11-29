@@ -88,6 +88,23 @@ export function autoFillCompanionNames(field: FieldDefinition): string[] {
 export function findReservedNameCollisions(
   fields: FieldDefinition[]
 ): { name: string; reservedName: string }[] {
+  return findIndexedReservedNameCollisions(fields).map(
+    ({ name, reservedName }) => ({ name, reservedName })
+  )
+}
+
+/**
+ * Like {@link findReservedNameCollisions}, but each collision also carries the
+ * index of the colliding field in `fields`, so a caller can address it by
+ * position.
+ *
+ * @param fields - The top-level field definitions to check.
+ * @returns One entry per colliding field, with its index, name and the
+ *   reserved name it collides with.
+ */
+export function findIndexedReservedNameCollisions(
+  fields: FieldDefinition[]
+): { index: number; name: string; reservedName: string }[] {
   const autoFillFields = fields.filter(isAutoFillField)
 
   // Map every reserved name to the auto-fill field that owns it.
@@ -100,12 +117,12 @@ export function findReservedNameCollisions(
     }
   }
 
-  const collisions: { name: string; reservedName: string }[] = []
-  for (const field of fields) {
+  const collisions: { index: number; name: string; reservedName: string }[] = []
+  for (const [index, field] of fields.entries()) {
     // A field collides when its name is a companion reserved by ANOTHER field.
     const owner = reserved.get(field.name)
     if (owner !== undefined && owner !== field.name) {
-      collisions.push({ name: field.name, reservedName: field.name })
+      collisions.push({ index, name: field.name, reservedName: field.name })
     }
   }
 

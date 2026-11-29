@@ -16,9 +16,56 @@ export {
 } from "./auto-fill"
 
 /**
+ * Re-exports the shared endpoint-definition validator, implemented in a
+ * separate module, so consumers reach it through this existing entry.
+ *
+ * The validator imports the schema from this module, which makes the two
+ * modules a cycle. It is safe: the validator touches no schema binding while it
+ * loads, only inside functions, so either module may load first.
+ */
+/* oxlint-disable import/no-cycle */
+export {
+  EMPTY_PARTITION_SEGMENTS_MESSAGE,
+  checkPartitionSegment,
+  collapseEmptyPartitioning,
+  collectDuplicateFieldIssues,
+  collectPartitionIssues,
+  collectPatternIssues,
+  collectReservedNameIssues,
+  collectSemanticIssues,
+  findUncompilablePatterns,
+  validateEndpointDefinition,
+} from "./endpoint-validator"
+export type {
+  BasicValidationIssue,
+  DuplicateFieldIssue,
+  EndpointCandidate,
+  PartitionSegmentProblem,
+  ReservedNameIssue,
+  UncompilablePattern,
+  ValidateEndpointResult,
+  ValidationIssue,
+  ValidationIssueKind,
+} from "./endpoint-validator"
+/* oxlint-enable import/no-cycle */
+
+/**
  * Regex pattern for field names: alphanumeric + underscore, no leading digit, max 64 chars.
  */
 export const fieldNamePattern = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/u
+
+/**
+ * Zod schema for a field name: the {@link fieldNamePattern} shape, minus
+ * `__proto__`. In an object literal that key sets the prototype instead of
+ * defining a property, so a field with that name would silently vanish from
+ * generated code that writes `{ [name]: ... }` as a literal.
+ */
+export const fieldNameSchema = z
+  .string()
+  .regex(fieldNamePattern)
+  .refine((name) => name !== "__proto__", {
+    message: 'The field name "__proto__" is reserved and cannot be used.',
+  })
 
 /**
  * Regex pattern for metadata fields (tableName, catalog, schema): alphanumeric + underscore,
@@ -77,6 +124,8 @@ export const datePartitioningComponents = [
   "month",
   "day",
 ] as const satisfies readonly PartitioningComponent[]
+export type DatePartitioningComponent =
+  (typeof datePartitioningComponents)[number]
 
 /**
  * Validates a partitioning string. The string is a `/`-separated list of
@@ -379,43 +428,43 @@ export const fieldDefinitionSchema: z.ZodType<FieldDefinition> = z
   .lazy(() =>
     z.discriminatedUnion("type", [
       z.object({
-        name: z.string().regex(fieldNamePattern),
+        name: fieldNameSchema,
         type: z.literal("String"),
         options: fieldOptionsSchema.optional(),
       }),
       z.object({
-        name: z.string().regex(fieldNamePattern),
+        name: fieldNameSchema,
         type: z.literal("Integer"),
         options: fieldOptionsSchema.optional(),
       }),
       z.object({
-        name: z.string().regex(fieldNamePattern),
+        name: fieldNameSchema,
         type: z.literal("Float"),
         options: fieldOptionsSchema.optional(),
       }),
       z.object({
-        name: z.string().regex(fieldNamePattern),
+        name: fieldNameSchema,
         type: z.literal("Boolean"),
         options: fieldOptionsSchema.optional(),
       }),
       z.object({
-        name: z.string().regex(fieldNamePattern),
+        name: fieldNameSchema,
         type: z.literal("Date"),
         options: fieldOptionsSchema.optional(),
       }),
       z.object({
-        name: z.string().regex(fieldNamePattern),
+        name: fieldNameSchema,
         type: z.literal("DateTime"),
         options: fieldOptionsSchema.optional(),
       }),
       z.object({
-        name: z.string().regex(fieldNamePattern),
+        name: fieldNameSchema,
         type: z.literal("Object"),
         fields: z.array(fieldDefinitionSchema).min(1),
         options: fieldOptionsSchema.optional(),
       }),
       z.object({
-        name: z.string().regex(fieldNamePattern),
+        name: fieldNameSchema,
         type: z.literal("Array"),
         items: z.union([
           z.object({ type: z.enum(primitiveTypes) }),

@@ -743,3 +743,129 @@ describe("empty by-field partitioning", () => {
     expect(messages).not.toContain(EMPTY_PARTITIONING_MESSAGE)
   })
 })
+
+describe("empty partitioning with an unnamed field segment", () => {
+  it("keeps the schema's own messages, not the empty-selection text", () => {
+    const state: EditorState = {
+      ...createFreshState(),
+      tableName: "t",
+      catalog: "c",
+      schema: "s",
+      fields: [{ id: "f1", name: "", type: "String" }],
+      mutation: {
+        enabled: true,
+        loadStrategy: "append",
+        writeMethod: "storage",
+        basePath: "/d",
+        partitioning: [{ fieldId: "f1" }],
+      },
+    }
+    const result = evaluate(state)
+    expect(result.validForExport).toBeFalsy()
+    const messages = result.schemaIssues
+      .filter((issue) => issue.path.join(".") === "mutation.partitioning")
+      .map((issue) => issue.message)
+    expect(messages.length).toBeGreaterThan(0)
+    expect(messages).not.toContain(EMPTY_PARTITIONING_MESSAGE)
+  })
+})
+
+/** An endpoint with an `address` field of the given shape, partitioned by it. */
+function containerState(
+  field: EditorState["fields"][number],
+  partitioning: string
+): EditorState {
+  const base = withPartitioning(partitioning)
+  return { ...base, fields: [...base.fields, field] }
+}
+
+describe("partition segments naming an Object or Array field", () => {
+  const objectField = {
+    id: "f_obj",
+    name: "address",
+    type: "Object" as const,
+    fields: [{ id: "f_street", name: "street", type: "String" as const }],
+  }
+  const arrayField = {
+    id: "f_arr",
+    name: "address",
+    type: "Array" as const,
+    items: { type: "String" as const },
+  }
+
+  it("flags a segment bound to an Object field and blocks export", () => {
+    const state = fromDefinition({
+      version: "2.0",
+      tableName: "t",
+      catalog: "c",
+      schema: "s",
+      fields: [
+        {
+          name: "address",
+          type: "Object",
+          fields: [{ name: "street", type: "String" }],
+        },
+      ],
+      mutation: appendMutation("address"),
+    })
+    const result = evaluate(state)
+    expect(result.validForExport).toBeFalsy()
+    expect(result.unresolvedPartition).toStrictEqual([
+      {
+        name: "address",
+        reason: "Object",
+        fieldId: defined(state.fields[0]).id,
+      },
+    ])
+  })
+
+  it("flags a segment bound to an Array field and keeps its component", () => {
+    const state = fromDefinition({
+      version: "2.0",
+      tableName: "t",
+      catalog: "c",
+      schema: "s",
+      fields: [{ name: "address", type: "Array", items: { type: "String" } }],
+      mutation: appendMutation("address:year"),
+    })
+    const result = evaluate(state)
+    expect(result.validForExport).toBeFalsy()
+    expect(result.unresolvedPartition).toStrictEqual([
+      {
+        name: "address",
+        component: "year",
+        reason: "Array",
+        fieldId: defined(state.fields[0]).id,
+      },
+    ])
+  })
+
+  it("flags an unresolved segment once its name matches one Object field", () => {
+    // "ghost" names no field on import, so the segment stays unresolved; the
+    // Object field added afterwards makes the name resolve to a container.
+    const base = withPartitioning("ghost")
+    const state: EditorState = {
+      ...base,
+      fields: [...base.fields, { ...objectField, name: "ghost" }],
+    }
+    const result = evaluate(state)
+    expect(result.validForExport).toBeFalsy()
+    expect(result.unresolvedPartition).toStrictEqual([
+      { name: "ghost", reason: "Object", fieldId: "f_obj" },
+    ])
+  })
+
+  it("does not flag a primitive field", () => {
+    expect(
+      evaluate(withPartitioning("region")).unresolvedPartition
+    ).toStrictEqual([])
+  })
+
+  it("flags an unresolved segment once its name matches one Array field", () => {
+    const result = evaluate(containerState(arrayField, "address"))
+    expect(result.validForExport).toBeFalsy()
+    expect(result.unresolvedPartition).toStrictEqual([
+      { name: "address", reason: "Array", fieldId: "f_arr" },
+    ])
+  })
+})

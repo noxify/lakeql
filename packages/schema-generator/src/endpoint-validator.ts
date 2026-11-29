@@ -1,0 +1,553 @@
+import {
+  autoFillCompanionNames,
+  findIndexedReservedNameCollisions,
+} from "./auto-fill"
+// The schema module re-exports this one, so the two form a cycle. It is safe:
+// nothing here touches a schema binding while the module loads, only inside
+// functions. See the matching note in `./endpoint-schema`.
+/* oxlint-disable import/no-cycle */
+import {
+  ENDPOINT_SCHEMA_VERSION,
+  endpointDefinitionSchema,
+  flattenEndpointIssues,
+  isSupportedVersion,
+  validatePartitioningString,
+} from "./endpoint-schema"
+import type {
+  EndpointDefinitionFormat,
+  FieldDefinition,
+  FlatEndpointIssue,
+} from "./endpoint-schema"
+
+// Browser-safe by design: this module imports only zod-backed code from the
+// schema and no Node-only API, because the Studio bundles it. The cycle with
+// `./endpoint-schema` (which re-exports this module) is safe because nothing
+// here touches a schema binding at module load, only inside functions.
+
+type IssuePath = (string | number)[]
+
+/**
+ * Neutral message for an empty partition selection, free of any UI wording.
+ */
+export const EMPTY_PARTITION_SEGMENTS_MESSAGE =
+  "Partitioning needs at least one segment, or set it to false."
+
+/**
+ * The kind of a {@link ValidationIssue}, naming the validator stage or check
+ * that produced it.
+ */
+export type ValidationIssueKind =
+  | "version"
+  | "schema"
+  | "duplicate_field"
+  | "reserved_name"
+  | "partition"
+  | "pattern"
+
+/**
+ * An issue of kind `version`, `schema`, `partition` or `pattern`.
+ */
+export interface BasicValidationIssue extends FlatEndpointIssue {
+  /** The stage or check that produced the issue. */
+  kind: "version" | "schema" | "partition" | "pattern"
+}
+
+/**
+ * A field name that occurs more than once at the same nesting level.
+ */
+export interface DuplicateFieldIssue extends FlatEndpointIssue {
+  /** Discriminator. */
+  kind: "duplicate_field"
+  /** The duplicated field name. */
+  name: string
+  /**
+   * The name-based nesting path of the level holding the duplicate, as
+   * `findDuplicateFieldNames` reports it. Empty at the top level.
+   */
+  level: string[]
+}
+
+/**
+ * A top-level field whose name collides with an auto-fill companion column.
+ */
+export interface ReservedNameIssue extends FlatEndpointIssue {
+  /** Discriminator. */
+  kind: "reserved_name"
+  /** The colliding field's name. */
+  name: string
+  /** The reserved auto-fill column name it collides with. */
+  reservedName: string
+}
+
+/**
+ * One finding of the shared endpoint validator. Every issue carries an
+ * index-based `path` (`fields.<i>.name`, `mutation.partitioning`, ...) and a
+ * human-readable `message`.
+ */
+export type ValidationIssue =
+  | BasicValidationIssue
+  | DuplicateFieldIssue
+  | ReservedNameIssue
+
+/**
+ * The part of a definition the semantic checks read. Both members are
+ * `unknown` on purpose: the checks run on a candidate that the schema may still
+ * reject, skip what they cannot interpret and never throw.
+ */
+export interface EndpointCandidate {
+  /** The candidate's `fields` value, usually an array of field definitions. */
+  fields?: unknown
+  /** The candidate's `mutation` value, `false` or a mutation object. */
+  mutation?: unknown
+}
+
+/**
+ * Result of {@link validateEndpointDefinition}.
+ */
+export type ValidateEndpointResult =
+  | { ok: true; definition: EndpointDefinitionFormat }
+  | { ok: false; issues: ValidationIssue[] }
+
+/** Whether a value is a non-null, non-array object. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+/**
+ * The nested field list of an `Object` field or an `Array`-of-`Object` field,
+ * with the path segments that lead to it from the owning field.
+ */
+function childFields(
+  field: Record<string, unknown>
+): { segments: string[]; fields: unknown[] } | undefined {
+  const { type, fields, items } = field
+  if (type === "Object" && Array.isArray(fields)) {
+    return { segments: ["fields"], fields }
+  }
+  if (
+    type === "Array" &&
+    isRecord(items) &&
+    items["type"] === "Object" &&
+    Array.isArray(items["fields"])
+  ) {
+    return { segments: ["items", "fields"], fields: items["fields"] }
+  }
+  return undefined
+}
+
+function collectDuplicates(
+  fields: unknown[],
+  prefix: IssuePath,
+  level: string[],
+  issues: DuplicateFieldIssue[]
+): void {
+  const seen = new Set<string>()
+  for (const [index, field] of fields.entries()) {
+    if (!isRecord(field)) {
+      continue
+    }
+    const { name } = field
+    if (typeof name !== "string") {
+      continue
+    }
+    if (seen.has(name)) {
+      issues.push({
+        kind: "duplicate_field",
+        path: [...prefix, index, "name"],
+        message: `Duplicate field "${name}" at level: ${level.length > 0 ? level.join(".") : "root"}`,
+        name,
+        level,
+      })
+    } else {
+      seen.add(name)
+    }
+
+    const children = childFields(field)
+    if (children !== undefined) {
+      collectDuplicates(
+        children.fields,
+        [...prefix, index, ...children.segments],
+        children.segments[0] === "items"
+          ? [...level, name, "items"]
+          : [...level, name],
+        issues
+      )
+    }
+  }
+}
+
+/**
+ * Finds duplicate field names at the same nesting level, at every depth.
+ *
+ * @param candidate - The definition parts to check. Entries that are not field
+ *   objects with a string name are skipped.
+ * @returns One issue per second and later occurrence, with the path
+ *   `fields.<i>.name` (nested: `fields.<i>.fields.<j>.name` or
+ *   `fields.<i>.items.fields.<j>.name`), in document order.
+ */
+export function collectDuplicateFieldIssues(
+  candidate: EndpointCandidate
+): DuplicateFieldIssue[] {
+  const issues: DuplicateFieldIssue[] = []
+  if (Array.isArray(candidate.fields)) {
+    collectDuplicates(candidate.fields, ["fields"], [], issues)
+  }
+  return issues
+}
+
+/**
+ * Finds top-level fields whose name collides with a derived auto-fill
+ * companion column (`<name>_year`, `<name>_month`). Auto-fill is a top-level
+ * rule, so nested fields are not walked.
+ *
+ * @param candidate - The definition parts to check. Entries that are not field
+ *   objects with a string name are skipped.
+ * @returns One issue per colliding field, with the path `fields.<i>.name`.
+ */
+export function collectReservedNameIssues(
+  candidate: EndpointCandidate
+): ReservedNameIssue[] {
+  if (!Array.isArray(candidate.fields)) {
+    return []
+  }
+  const originalIndexes: number[] = []
+  const named: FieldDefinition[] = []
+  for (const [index, field] of candidate.fields.entries()) {
+    if (isRecord(field) && typeof field["name"] === "string") {
+      originalIndexes.push(index)
+      named.push(field as unknown as FieldDefinition)
+    }
+  }
+  return findIndexedReservedNameCollisions(named).map((collision) => ({
+    kind: "reserved_name",
+    path: [
+      "fields",
+      originalIndexes[collision.index] ?? collision.index,
+      "name",
+    ],
+    message: `Field "${collision.name}" collides with a reserved auto-fill companion column "${collision.reservedName}". Rename the field.`,
+    name: collision.name,
+    reservedName: collision.reservedName,
+  }))
+}
+
+/**
+ * Why a partition segment does not point at a usable top-level field:
+ * `missing` (no field has the name), `ambiguous` (several fields have it), or
+ * `Object` / `Array` (the one field with the name has a container type, which
+ * cannot be a partition source).
+ */
+export type PartitionSegmentProblem =
+  | "missing"
+  | "ambiguous"
+  | "Object"
+  | "Array"
+
+/**
+ * Checks one partition segment against the top-level fields.
+ *
+ * A segment whose syntax the schema rejects, and a segment naming a derived
+ * auto-fill companion column, are skipped (`undefined`): the schema stage
+ * already reports both, so one mistake is never reported twice.
+ *
+ * @param fields - The candidate's top-level `fields` value. Entries that are not
+ *   field objects are ignored.
+ * @param segment - One `/`-free partition segment, `name` or `name:component`.
+ * @returns The problem, or `undefined` when the segment is fine or skipped.
+ */
+export function checkPartitionSegment(
+  fields: unknown,
+  segment: string
+): PartitionSegmentProblem | undefined {
+  if (validatePartitioningString(segment) !== null) {
+    return undefined
+  }
+  const [name = ""] = segment.split(":")
+  const objects = Array.isArray(fields) ? fields.filter(isRecord) : []
+
+  for (const field of objects) {
+    if (
+      typeof field["name"] === "string" &&
+      autoFillCompanionNames(field as unknown as FieldDefinition).includes(name)
+    ) {
+      return undefined
+    }
+  }
+
+  const matches = objects.filter((field) => field["name"] === name)
+  if (matches.length === 0) {
+    return "missing"
+  }
+  if (matches.length > 1) {
+    return "ambiguous"
+  }
+  const type = matches[0]?.["type"]
+  return type === "Object" || type === "Array" ? type : undefined
+}
+
+/** The message for a {@link PartitionSegmentProblem} of `segment`. */
+function partitionProblemMessage(
+  segment: string,
+  problem: PartitionSegmentProblem
+): string {
+  const [name = ""] = segment.split(":")
+  switch (problem) {
+    case "missing": {
+      return `Partition segment "${segment}" names field "${name}", which does not exist. Remove the segment or add a field with this name.`
+    }
+    case "ambiguous": {
+      return `Partition segment "${segment}" names "${name}", which matches more than one field. Rename the duplicates so only one field has this name.`
+    }
+    default: {
+      return `Partition segment "${segment}" names the ${problem} field "${name}". ${problem} fields cannot be partition sources; use a primitive field.`
+    }
+  }
+}
+
+/**
+ * Finds partition segments that name no field, several fields, or an `Object` /
+ * `Array` field.
+ *
+ * @param candidate - The definition parts to check. A `mutation` that is not an
+ *   object with a string `partitioning` yields no issues.
+ * @returns One issue per offending segment in segment order, all with the path
+ *   `mutation.partitioning`.
+ */
+export function collectPartitionIssues(
+  candidate: EndpointCandidate
+): BasicValidationIssue[] {
+  const { mutation } = candidate
+  if (!isRecord(mutation) || typeof mutation["partitioning"] !== "string") {
+    return []
+  }
+  const issues: BasicValidationIssue[] = []
+  for (const segment of mutation["partitioning"].split("/")) {
+    const problem = checkPartitionSegment(candidate.fields, segment)
+    if (problem !== undefined) {
+      issues.push({
+        kind: "partition",
+        path: ["mutation", "partitioning"],
+        message: partitionProblemMessage(segment, problem),
+      })
+    }
+  }
+  return issues
+}
+
+/**
+ * A `regex` validation whose pattern `new RegExp(pattern)` cannot compile.
+ */
+export interface UncompilablePattern {
+  /** Path of the pattern, `fields.<i>.options.validations.<j>.pattern`. */
+  path: IssuePath
+  /** The offending pattern string. */
+  pattern: string
+  /** The error message thrown while constructing the `RegExp`. */
+  reason: string
+}
+
+function collectPatterns(
+  fields: unknown[],
+  prefix: IssuePath,
+  found: UncompilablePattern[]
+): void {
+  for (const [index, field] of fields.entries()) {
+    if (!isRecord(field)) {
+      continue
+    }
+    const { options } = field
+    const validations = isRecord(options) ? options["validations"] : undefined
+    if (Array.isArray(validations)) {
+      for (const [position, validation] of validations.entries()) {
+        if (
+          !isRecord(validation) ||
+          validation["type"] !== "regex" ||
+          typeof validation["pattern"] !== "string"
+        ) {
+          continue
+        }
+        try {
+          // Compiled exactly as the generated code does: `new RegExp(pattern)`
+          // with no flags.
+          Reflect.construct(RegExp, [validation["pattern"]])
+        } catch (error) {
+          found.push({
+            path: [
+              ...prefix,
+              index,
+              "options",
+              "validations",
+              position,
+              "pattern",
+            ],
+            pattern: validation["pattern"],
+            reason: error instanceof Error ? error.message : String(error),
+          })
+        }
+      }
+    }
+
+    const children = childFields(field)
+    if (children !== undefined) {
+      collectPatterns(
+        children.fields,
+        [...prefix, index, ...children.segments],
+        found
+      )
+    }
+  }
+}
+
+/**
+ * Finds `regex` validation patterns that do not compile with
+ * `new RegExp(pattern)`, at every nesting depth.
+ *
+ * @param candidate - The definition parts to check.
+ * @returns One entry per bad pattern, in document order.
+ */
+export function findUncompilablePatterns(
+  candidate: EndpointCandidate
+): UncompilablePattern[] {
+  const found: UncompilablePattern[] = []
+  if (Array.isArray(candidate.fields)) {
+    collectPatterns(candidate.fields, ["fields"], found)
+  }
+  return found
+}
+
+/**
+ * Finds `regex` validation patterns that do not compile, as issues.
+ *
+ * @param candidate - The definition parts to check.
+ * @returns One issue per bad pattern, with the path
+ *   `fields.<i>.options.validations.<j>.pattern` (same nesting rules as
+ *   {@link collectDuplicateFieldIssues}).
+ */
+export function collectPatternIssues(
+  candidate: EndpointCandidate
+): BasicValidationIssue[] {
+  return findUncompilablePatterns(candidate).map(
+    ({ path, pattern, reason }) => ({
+      kind: "pattern",
+      path,
+      message: `Validation pattern "${pattern}" is not a valid regular expression: ${reason}`,
+    })
+  )
+}
+
+/**
+ * Runs every semantic check on a candidate, in the fixed order duplicate field
+ * names, reserved names, partition segments, regex patterns. Every issue is
+ * collected.
+ *
+ * @param candidate - The definition parts to check.
+ * @returns The issues of all four checks, in that order.
+ */
+export function collectSemanticIssues(
+  candidate: EndpointCandidate
+): ValidationIssue[] {
+  return [
+    ...collectDuplicateFieldIssues(candidate),
+    ...collectReservedNameIssues(candidate),
+    ...collectPartitionIssues(candidate),
+    ...collectPatternIssues(candidate),
+  ]
+}
+
+/** Whether a schema issue path addresses `mutation.partitioning`. */
+function isPartitioningPath(path: IssuePath): boolean {
+  return (
+    path.length === 2 && path[0] === "mutation" && path[1] === "partitioning"
+  )
+}
+
+/**
+ * Collapses the schema issues that an empty partition selection produces into
+ * one. An empty selection fails the schema twice at `mutation.partitioning`
+ * (minimum length and the partition grammar), which describes one problem. The
+ * issues at that path are replaced, at the position of the first, by a single
+ * copy of it carrying `message`. The caller decides when the selection is
+ * empty; this only performs the replacement.
+ *
+ * @template T - The issue type, any {@link FlatEndpointIssue}.
+ * @param issues - The schema issues.
+ * @param message - The wording of the replacement issue.
+ * @returns The issues with those at `mutation.partitioning` reported once.
+ */
+export function collapseEmptyPartitioning<T extends FlatEndpointIssue>(
+  issues: T[],
+  message: string
+): T[] {
+  const collapsed: T[] = []
+  let replaced = false
+  for (const issue of issues) {
+    if (!isPartitioningPath(issue.path)) {
+      collapsed.push(issue)
+    } else if (!replaced) {
+      collapsed.push({ ...issue, message })
+      replaced = true
+    }
+  }
+  return collapsed
+}
+
+/** The message for a missing or wrong `version`, with the code-form hint. */
+function versionMessage(value: unknown): string {
+  const version = isRecord(value) ? value["version"] : undefined
+  if (version === undefined && isRecord(value) && isRecord(value["fields"])) {
+    return `The definition has no "version" and its "fields" is an object keyed by field name. This looks like a code-form definition exported without defineEndpoint. Wrap it with defineEndpoint from "@lakeql/endpoint", or write it in JSON format with version "${ENDPOINT_SCHEMA_VERSION}".`
+  }
+  return `Endpoint definition version ${JSON.stringify(version)} is not supported. v1 is no longer supported — upgrade to version "${ENDPOINT_SCHEMA_VERSION}". The write-timestamp partitioning mode became an explicit auto-fill field (declare a DateTime field with options.autoFill: "write_timestamp").`
+}
+
+/**
+ * Validates an endpoint definition in three stages.
+ *
+ * 1. Version: a missing or unsupported `version` stops the run. A missing
+ *    `version` with a record-shaped `fields` gets a message pointing at
+ *    `defineEndpoint`.
+ * 2. Schema: `endpointDefinitionSchema`. Any issue stops the run. When
+ *    `mutation.partitioning` is the empty string, its two schema issues are
+ *    replaced by one issue with {@link EMPTY_PARTITION_SEGMENTS_MESSAGE}.
+ * 3. Semantic: all of {@link collectSemanticIssues}, collected together.
+ *
+ * @param value - The raw definition, parsed from JSON or built in code.
+ * @returns The parsed definition, or the issues of the first failing stage.
+ */
+export function validateEndpointDefinition(
+  value: unknown
+): ValidateEndpointResult {
+  const version = isRecord(value) ? value["version"] : undefined
+  if (!isSupportedVersion(version)) {
+    return {
+      ok: false,
+      issues: [
+        { kind: "version", path: ["version"], message: versionMessage(value) },
+      ],
+    }
+  }
+
+  const parsed = endpointDefinitionSchema.safeParse(value)
+  if (!parsed.success) {
+    let issues: BasicValidationIssue[] = flattenEndpointIssues(
+      parsed.error
+    ).map((issue) => ({ kind: "schema", ...issue }))
+    if (
+      isRecord(value) &&
+      isRecord(value["mutation"]) &&
+      value["mutation"]["partitioning"] === ""
+    ) {
+      issues = collapseEmptyPartitioning(
+        issues,
+        EMPTY_PARTITION_SEGMENTS_MESSAGE
+      )
+    }
+    return { ok: false, issues }
+  }
+
+  const issues = collectSemanticIssues(parsed.data)
+  if (issues.length > 0) {
+    return { ok: false, issues }
+  }
+  return { ok: true, definition: parsed.data }
+}

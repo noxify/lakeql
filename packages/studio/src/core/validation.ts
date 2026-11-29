@@ -1,12 +1,14 @@
 import type { FieldDefinition } from "@lakeql/schema-generator/endpoint-schema"
 import {
   autoFillCompanionNames,
+  checkPartitionSegment,
+  collapseEmptyPartitioning,
+  collectDuplicateFieldIssues,
+  collectReservedNameIssues,
   endpointDefinitionSchema,
-  findDuplicateFieldNames,
-  findReservedNameCollisions,
+  findUncompilablePatterns,
   flattenEndpointIssues,
   effectiveWriteMethod,
-  validatePartitioningString,
 } from "@lakeql/schema-generator/endpoint-schema"
 
 import { toDefinition } from "./mapping"
@@ -135,7 +137,8 @@ export interface CompanionPartitionDiagnostic {
 }
 
 /**
- * A partition segment that does not point at exactly one top-level field.
+ * A partition segment that does not point at exactly one usable top-level
+ * field.
  *
  * Partition segments are stored by field id. A segment imported from a
  * `endpoint.json` whose name matches no top-level field, or more than one,
@@ -143,6 +146,10 @@ export interface CompanionPartitionDiagnostic {
  * The schema only checks the segment's grammar, not that the field exists, so
  * without this finding a well-formed segment such as `ghost:year` would pass
  * the gate and produce a definition the runtime cannot partition by.
+ *
+ * The same finding covers a segment that names an `Object` or `Array` field,
+ * whether bound to the field by id or unresolved: such a value would be written
+ * as `[object Object]`, putting every record in one partition.
  */
 export interface UnresolvedPartitionDiagnostic {
   /** The segment's raw field name, exactly as imported. */
@@ -150,10 +157,13 @@ export interface UnresolvedPartitionDiagnostic {
   /** The segment's raw component text, present only for `name:component`. */
   component?: string
   /**
-   * Why the name resolves to no single field: `missing` when no top-level field
-   * has the name, `ambiguous` when more than one does.
+   * Why the segment is unusable: `missing` when no top-level field has the
+   * name, `ambiguous` when more than one does, `Object` or `Array` when the
+   * one field with the name has that container type.
    */
-  reason: "missing" | "ambiguous"
+  reason: "missing" | "ambiguous" | "Object" | "Array"
+  /** The `id` of the named field, present only for an `Object` / `Array` reason. */
+  fieldId?: string
 }
 
 /**
@@ -164,8 +174,8 @@ export interface UnresolvedPartitionDiagnostic {
  * `regex` pattern being constructible, every `min`/`max` bound being a finite
  * number, the four auto-fill rules (reserved-name collision, valid placement, a
  * compatible enabled mutation, and no companion-column partition segment), and
- * every partition segment pointing at exactly one top-level field. Each failure
- * kind is reported separately and, where possible, keyed to the editor field
+ * every partition segment pointing at exactly one top-level field that is not
+ * an `Object` or `Array`. Each failure kind is reported separately and, where possible, keyed to the editor field
  * `id` so the UI can render inline diagnostics.
  */
 export interface ValidationResult {
@@ -187,7 +197,10 @@ export interface ValidationResult {
   autoFillMutation: AutoFillMutationDiagnostic[]
   /** Partition segments referencing a derived companion column (C15/FR6.3). */
   companionPartition: CompanionPartitionDiagnostic[]
-  /** Partition segments naming no single top-level field (missing/ambiguous). */
+  /**
+   * Partition segments naming no usable top-level field: missing, ambiguous,
+   * or an `Object` / `Array` field.
+   */
   unresolvedPartition: UnresolvedPartitionDiagnostic[]
 }
 
@@ -255,59 +268,48 @@ function resolveFieldByPath(
 }
 
 /**
- * Collects every `regex` validation pattern in a definition that cannot be
- * compiled with `new RegExp(pattern)`, pairing each with the editor field it
- * came from.
+ * Resolves the editor field that owns a path produced by the shared validator's
+ * pure checks: `fields.<i>`, then `fields.<j>` for an `Object` child or
+ * `items.fields.<j>` for an `Array`-of-`Object` child, then any property path
+ * of the resolved field (`options`, `name`, ...), which is ignored.
  *
- * Mirrors the editor tree and candidate definition in lockstep so each finding
- * can be keyed to a field `id`.
+ * The candidate definition mirrors the editor tree one-to-one, so the indexes
+ * select the same field in the editor state.
  */
-function collectUnconstructibleRegex(
-  editorFields: EditorField[],
-  defFields: FieldDefinition[]
-): BadRegexDiagnostic[] {
-  const findings: BadRegexDiagnostic[] = []
+function resolveFieldByIndexPath(
+  state: EditorState,
+  path: (string | number)[]
+): EditorField | undefined {
+  let fields: EditorField[] | undefined = state.fields
+  let current: EditorField | undefined
+  let index = 0
 
-  const walk = (editors: EditorField[], defs: FieldDefinition[]): void => {
-    for (const [i, def] of defs.entries()) {
-      const editor = editors[i]
-      if (editor === undefined) {
-        continue
-      }
-
-      for (const validation of def.options?.validations ?? []) {
-        if (validation.type !== "regex") {
-          continue
-        }
-        try {
-          // Construct exactly as the CLI does — `new RegExp(pattern)` with no
-          // flags — so this constructibility check matches the generated code.
-          // The `u` flag is intentionally omitted for that parity.
-          // eslint-disable-next-line no-new, require-unicode-regexp
-          new RegExp(validation.pattern)
-        } catch (error) {
-          findings.push({
-            pattern: validation.pattern,
-            message: error instanceof Error ? error.message : String(error),
-            fieldId: editor.id,
-          })
-        }
-      }
-
-      if (def.type === "Object" && def.fields !== undefined) {
-        walk(editor.fields ?? [], def.fields)
-      } else if (
-        def.type === "Array" &&
-        def.items?.type === "Object" &&
-        def.items.fields !== undefined
-      ) {
-        walk(editor.items?.fields ?? [], def.items.fields)
-      }
+  while (index < path.length) {
+    const segment = path[index]
+    if (segment === "fields") {
+      fields =
+        current === undefined
+          ? state.fields
+          : current.type === "Object"
+            ? current.fields
+            : undefined
+      index += 1
+    } else if (segment === "items") {
+      fields =
+        current?.type === "Array" && current.items?.type === "Object"
+          ? current.items.fields
+          : undefined
+      // `items` is always followed by the `fields` it already selected.
+      index += path[index + 1] === "fields" ? 2 : 1
+    } else if (typeof segment === "number") {
+      current = fields?.[segment]
+      index += 1
+    } else {
+      break
     }
   }
 
-  walk(editorFields, defFields)
-  return findings
+  return current
 }
 
 /**
@@ -319,8 +321,7 @@ function collectUnconstructibleRegex(
  * the finding to the field `id` lets the UI surface it inline, and counting it
  * against the gate keeps the "valid for export ⇒ CLI-consumable" guarantee.
  *
- * Mirrors the editor tree and candidate definition in lockstep, exactly as
- * {@link collectUnconstructibleRegex} does.
+ * Mirrors the editor tree and candidate definition in lockstep.
  */
 function collectNonFiniteNumericBounds(
   editorFields: EditorField[],
@@ -422,15 +423,15 @@ function topLevelFieldIdByName(
 }
 
 /**
- * Collects reserved-name collisions among top-level fields, mirroring
- * `findReservedNameCollisions` (C3/C14), and keys each to the colliding editor
- * field's `id` when it resolves.
+ * Collects reserved-name collisions among top-level fields through the shared
+ * check (C3/C14), and keys each to the colliding editor field's `id` when it
+ * resolves.
  */
 function collectReservedNameCollisions(
   state: EditorState,
-  defFields: FieldDefinition[]
+  candidate: { fields: FieldDefinition[] }
 ): ReservedNameDiagnostic[] {
-  return findReservedNameCollisions(defFields).map((collision) => {
+  return collectReservedNameIssues(candidate).map((collision) => {
     const fieldId = topLevelFieldIdByName(state, collision.name)
     return {
       name: collision.name,
@@ -598,23 +599,24 @@ function collectCompanionPartition(
 }
 
 /**
- * Collects partition segments that do not point at exactly one top-level field.
+ * Collects the partition segments that do not point at a usable top-level
+ * field, in segment order.
  *
- * Only unresolved segments are considered: a resolved segment carries a field
- * id and therefore always names a field. For each unresolved segment the
- * current top-level fields decide the outcome — no match is `missing`, several
- * are `ambiguous`, and exactly one match is fine (the exported name resolves
- * on its own, even though the stored segment never got its id).
+ * A segment bound to a field by id always names a field, so it is only checked
+ * for a container type (`Object` / `Array`). An unresolved segment is checked
+ * against the current top-level fields through the shared
+ * {@link checkPartitionSegment}: no match is `missing`, several are
+ * `ambiguous`, exactly one match is fine unless that field is an `Object` or
+ * `Array` (the exported name resolves on its own, even though the stored
+ * segment never got its id).
  *
- * Two kinds of unresolved segment are deliberately left to other findings so
- * one mistake is never reported twice: a segment whose syntax the schema
- * already rejects (`validatePartitioningString`), and a segment naming a
- * derived companion column, which {@link collectCompanionPartition} reports
- * with a more precise hint.
+ * The shared check deliberately skips two kinds of unresolved segment so one
+ * mistake is never reported twice: a segment whose syntax the schema already
+ * rejects, and a segment naming a derived companion column, which
+ * {@link collectCompanionPartition} reports with a more precise hint.
  *
  * @param state - The live editor state.
- * @param defFields - The candidate definition's top-level fields, used to
- *   derive the companion column names.
+ * @param defFields - The candidate definition's top-level fields.
  * @returns One finding per offending segment, in segment order.
  */
 function collectUnresolvedPartition(
@@ -626,34 +628,38 @@ function collectUnresolvedPartition(
     return []
   }
 
-  const companionNames = new Set<string>()
-  for (const def of defFields) {
-    if (def.options?.autoFill === undefined) {
-      continue
-    }
-    for (const companion of autoFillCompanionNames(def)) {
-      companionNames.add(companion)
-    }
-  }
-
   const findings: UnresolvedPartitionDiagnostic[] = []
   for (const segment of mutation.partitioning) {
     if (isResolvedPartitionSegment(segment)) {
+      const field = state.fields.find((entry) => entry.id === segment.fieldId)
+      if (field?.type === "Object" || field?.type === "Array") {
+        findings.push({
+          name: field.name,
+          ...(segment.component === undefined
+            ? {}
+            : { component: segment.component }),
+          reason: field.type,
+          fieldId: field.id,
+        })
+      }
       continue
     }
+
     const { unresolvedName: name, component } = segment
     const raw = component === undefined ? name : `${name}:${component}`
-    if (companionNames.has(name) || validatePartitioningString(raw) !== null) {
+    const problem = checkPartitionSegment(defFields, raw)
+    if (problem === undefined) {
       continue
     }
-    const matches = state.fields.filter((field) => field.name === name).length
-    if (matches === 1) {
-      continue
-    }
+    const fieldId =
+      problem === "Object" || problem === "Array"
+        ? topLevelFieldIdByName(state, name)
+        : undefined
     findings.push({
       name,
       ...(component === undefined ? {} : { component }),
-      reason: matches === 0 ? "missing" : "ambiguous",
+      reason: problem,
+      ...(fieldId === undefined ? {} : { fieldId }),
     })
   }
   return findings
@@ -665,13 +671,6 @@ function collectUnresolvedPartition(
 export const EMPTY_PARTITIONING_MESSAGE =
   'Choose at least one partition field, or set partitioning to "Off".'
 
-/** Whether a schema issue addresses the mutation's `partitioning` value. */
-function isPartitioningPath(path: (string | number)[]): boolean {
-  return (
-    path.length === 2 && path[0] === "mutation" && path[1] === "partitioning"
-  )
-}
-
 /**
  * Collapses the schema issues an empty by-field selection produces into one.
  *
@@ -679,8 +678,10 @@ function isPartitioningPath(path: (string | number)[]): boolean {
  * partitioning is the empty string, which the schema rejects twice at the same
  * path (minimum length, and the partition-format check) with raw validator
  * wording. Both describe one problem, so they are replaced, at the position of
- * the first, by a single issue with {@link EMPTY_PARTITIONING_MESSAGE}. The gate
- * still blocks export; only the count and the wording change.
+ * the first, by a single issue with {@link EMPTY_PARTITIONING_MESSAGE}, through
+ * the shared `collapseEmptyPartitioning`. The trigger (no segments in the editor
+ * state) and the wording stay here. The gate still blocks export; only the
+ * count and the wording change.
  *
  * Only the no-segments case is collapsed: a non-empty selection whose string is
  * still invalid (for example a segment naming an unnamed field) keeps the
@@ -702,19 +703,7 @@ function collapseEmptyPartitionSelection(
   if (!emptySelection) {
     return issues
   }
-  const collapsed: SchemaDiagnostic[] = []
-  let replaced = false
-  for (const issue of issues) {
-    if (!isPartitioningPath(issue.path)) {
-      collapsed.push(issue)
-      continue
-    }
-    if (!replaced) {
-      collapsed.push({ path: issue.path, message: EMPTY_PARTITIONING_MESSAGE })
-      replaced = true
-    }
-  }
-  return collapsed
+  return collapseEmptyPartitioning(issues, EMPTY_PARTITIONING_MESSAGE)
 }
 
 /**
@@ -722,7 +711,7 @@ function collapseEmptyPartitionSelection(
  *
  * Builds the candidate definition via {@link toDefinition}, then composes the
  * checks in order: a parse against `endpointDefinitionSchema`, the
- * duplicate-field-name check (`findDuplicateFieldNames`, which the schema does
+ * duplicate-field-name check (`collectDuplicateFieldIssues`, which the schema does
  * not itself enforce), regex constructibility (each `regex` pattern must
  * survive `new RegExp(pattern)`, matching how the CLI emits it), numeric
  * finiteness (each `min`/`max` bound must be a finite number, since `NaN`
@@ -732,8 +721,11 @@ function collapseEmptyPartitionSelection(
  * compatible enabled mutation (`append`/`full_load_append`, C11/C16), and no
  * partition segment referencing a derived companion column (C15/FR6.3). The
  * last three mirror the endpoint schema so the field-keyed Studio findings sit
- * alongside the raw schema issues (FR4.6). The definition is valid for export
- * only when every check passes.
+ * alongside the raw schema issues (FR4.6). Duplicate names, reserved names,
+ * regex patterns and partition segments (missing, ambiguous, or naming an
+ * `Object` / `Array` field) come from the shared validator's pure checks and
+ * are mapped to editor field ids here. The definition is valid for export only
+ * when every check passes.
  *
  * @param state - The live editor state to evaluate.
  * @returns A {@link ValidationResult} with the gate result and field-keyed
@@ -756,25 +748,36 @@ export function evaluate(state: EditorState): ValidationResult {
       })
   const schemaIssues = collapseEmptyPartitionSelection(state, rawSchemaIssues)
 
-  const duplicates: DuplicateDiagnostic[] = findDuplicateFieldNames(
-    candidate.fields
+  const duplicates: DuplicateDiagnostic[] = collectDuplicateFieldIssues(
+    candidate
   ).map((duplicate) => {
-    const fieldId = resolveDuplicateField(state, duplicate.name, duplicate.path)
+    const fieldId = resolveDuplicateField(
+      state,
+      duplicate.name,
+      duplicate.level
+    )
     return {
       name: duplicate.name,
-      path: duplicate.path,
+      path: duplicate.level,
       ...(fieldId === undefined ? {} : { fieldId }),
     }
   })
 
-  const badRegex = collectUnconstructibleRegex(state.fields, candidate.fields)
+  const badRegex: BadRegexDiagnostic[] = findUncompilablePatterns(
+    candidate
+  ).flatMap((bad) => {
+    const field = resolveFieldByIndexPath(state, bad.path)
+    return field === undefined
+      ? []
+      : [{ pattern: bad.pattern, message: bad.reason, fieldId: field.id }]
+  })
 
   const badNumber = collectNonFiniteNumericBounds(
     state.fields,
     candidate.fields
   )
 
-  const reservedNames = collectReservedNameCollisions(state, candidate.fields)
+  const reservedNames = collectReservedNameCollisions(state, candidate)
 
   const autoFillPlacement = collectAutoFillPlacement(
     state.fields,

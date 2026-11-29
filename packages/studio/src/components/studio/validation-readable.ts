@@ -374,7 +374,27 @@ function fromCompanionPartition(
 }
 
 /**
- * Maps an unresolved partition segment (missing or ambiguous field name) to a
+ * The readable wording for an unusable partition segment, by its reason.
+ */
+function unresolvedPartitionMessage(
+  bad: UnresolvedPartitionDiagnostic
+): string {
+  switch (bad.reason) {
+    case "missing": {
+      return `Partition field "${bad.name}" does not exist. Remove it or add a field with this name.`
+    }
+    case "ambiguous": {
+      return `Partition field "${bad.name}" matches more than one field. Rename the duplicates so only one field has this name.`
+    }
+    default: {
+      return `Partition field "${bad.name}" is an ${bad.reason} field, which cannot be a partition source. Remove it from the partition fields.`
+    }
+  }
+}
+
+/**
+ * Maps an unusable partition segment (missing or ambiguous field name, or an
+ * Object / Array field) to a
  * {@link ReadableIssue} navigable to the partition picker in Settings (the
  * target is the partition selection, not one field).
  */
@@ -386,10 +406,7 @@ function fromUnresolvedPartition(
     id: `unresolved-partition-${index}`,
     metadataKey: "partitioning",
     label: "Partitioning",
-    message:
-      bad.reason === "missing"
-        ? `Partition field "${bad.name}" does not exist. Remove it or add a field with this name.`
-        : `Partition field "${bad.name}" matches more than one field. Rename the duplicates so only one field has this name.`,
+    message: unresolvedPartitionMessage(bad),
     navigable: true,
   }
 }

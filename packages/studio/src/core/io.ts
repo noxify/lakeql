@@ -167,7 +167,9 @@ export function exportToJson(state: EditorState): ExportResult {
       ...result.unresolvedPartition.map((bad) =>
         bad.reason === "missing"
           ? `Partition field "${bad.name}" does not exist`
-          : `Partition field "${bad.name}" matches more than one field`
+          : bad.reason === "ambiguous"
+            ? `Partition field "${bad.name}" matches more than one field`
+            : `Partition field "${bad.name}" is an ${bad.reason} field and cannot be a partition source`
       ),
     ]
     return { ok: false, errors }
