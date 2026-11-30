@@ -4,7 +4,7 @@ import { act, cleanup, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
 import { useEffect } from "react"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import { CanvasSurface } from "@/components/studio/canvas/canvas"
 import { CanvasShellRoot } from "@/components/studio/canvas/shell-root"
@@ -499,6 +499,15 @@ describe("write-timestamp auto-fill helper partition prefill", () => {
 })
 
 describe("write-timestamp auto-fill helper in the shell", () => {
+  // The builder restores its draft from localStorage on mount. Earlier tests in
+  // this file render editors whose debounced autosave can fire before cleanup
+  // when the run is slow (CI), leaving a draft with mutation already enabled;
+  // the switch click below would then turn mutation off. Start from a clean
+  // draft so the shell always mounts with mutation disabled.
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
+
   afterEach(() => {
     cleanup()
     window.localStorage.clear()
@@ -509,7 +518,9 @@ describe("write-timestamp auto-fill helper in the shell", () => {
     render(<EndpointBuilder />)
 
     // The shell lands on General Settings, which hosts the mutation form.
-    await user.click(screen.getByRole("switch", { name: "Enable mutation" }))
+    const enableSwitch = screen.getByRole("switch", { name: "Enable mutation" })
+    expect(enableSwitch.getAttribute("aria-checked")).toBe("false")
+    await user.click(enableSwitch)
     // The switch commits asynchronously; wait for the mutation form to appear
     // instead of assuming it is there right after the click (flaky on slow CI).
     const helper = await screen.findByRole(
