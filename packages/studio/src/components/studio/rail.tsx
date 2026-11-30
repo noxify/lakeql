@@ -1,6 +1,6 @@
 import {
-  BracesIcon,
   CircleAlertIcon,
+  FileOutputIcon,
   LayersIcon,
   SettingsIcon,
 } from "lucide-react"
@@ -35,7 +35,7 @@ const RAIL_SECTIONS: RailSection[] = [
   { view: "settings", label: "General Settings", icon: SettingsIcon },
   { view: "fields", label: "Fields", icon: LayersIcon },
   { view: "validations", label: "Validations", icon: CircleAlertIcon },
-  { view: "json", label: "JSON", icon: BracesIcon },
+  { view: "output", label: "Output", icon: FileOutputIcon },
 ]
 
 /**

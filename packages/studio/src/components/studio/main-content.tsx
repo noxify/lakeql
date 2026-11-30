@@ -1,4 +1,4 @@
-import { JsonViewPanel } from "./json-view-panel"
+import { OutputPanel } from "./output-view"
 import { useShellView } from "./shell-view"
 import { FieldsContent } from "./views/fields-content"
 import { SettingsContent } from "./views/settings-content"
@@ -26,8 +26,8 @@ export const MainContent = () => {
         </p>
       )
     }
-    case "json": {
-      return <JsonViewPanel />
+    case "output": {
+      return <OutputPanel />
     }
     default: {
       return null

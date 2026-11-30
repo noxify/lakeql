@@ -47,10 +47,10 @@ function panel(): HTMLElement {
   return screen.getByRole("complementary", { name: "Field properties" })
 }
 
-/** Reads the exported fields from the JSON view, then returns to Fields. */
+/** Reads the exported fields from the Output view's JSON, then returns to Fields. */
 async function exportedFields(user: User): Promise<unknown> {
-  // Anchored so the header's "Import an endpoint.json" button does not match.
-  await user.click(screen.getByRole("button", { name: /^JSON$/u }))
+  // JSON is the Output view's default format, so its preview is the only <pre>.
+  await user.click(screen.getByRole("button", { name: "Output" }))
   const text = defined(document.querySelector("pre")?.textContent ?? undefined)
   await user.click(screen.getByRole("button", { name: "Fields" }))
   return (JSON.parse(text) as { fields: unknown }).fields

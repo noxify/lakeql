@@ -62,15 +62,15 @@ describe("studio shell — mobile primary navigation (≤767px)", () => {
     expect(openNav).toBeDefined()
 
     // The rail (its view items) is not reachable until the sheet is opened.
-    expect(screen.queryByRole("button", { name: "JSON" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Output" })).toBeNull()
 
     // Activating the header trigger opens the rail sheet, surfacing the views.
     await user.click(openNav)
-    const jsonItem = await screen.findByRole("button", { name: "JSON" })
+    const outputItem = await screen.findByRole("button", { name: "Output" })
 
     // Selecting a view switches the main content (JSON copy action appears) —
     // navigation is reachable on mobile.
-    await user.click(jsonItem)
+    await user.click(outputItem)
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Copy JSON" })).toBeDefined()
     })
@@ -114,8 +114,7 @@ describe("studio shell — phone secondary navigation (≤560px)", () => {
     })
   })
 
-  it("shows no contextual-nav trigger on a view without a secondary panel", async () => {
-    const user = userEvent.setup()
+  it("shows no contextual-nav trigger on a view without a secondary panel", () => {
     render(<EndpointBuilder desktopOnly={false} />)
 
     // The default Settings view has no secondary panel, so no contextual-nav
@@ -129,15 +128,26 @@ describe("studio shell — phone secondary navigation (≤560px)", () => {
     expect(
       screen.queryByRole("button", { name: "Open Validation issues" })
     ).toBeNull()
+  })
 
-    // Navigate to JSON (also no secondary panel) — still no contextual trigger.
+  it("reaches the Output formats through the contextual-nav sheet", async () => {
+    const user = userEvent.setup()
+    render(<EndpointBuilder desktopOnly={false} />)
     await user.click(screen.getByRole("button", { name: "Open navigation" }))
-    await user.click(await screen.findByRole("button", { name: "JSON" }))
+    await user.click(await screen.findByRole("button", { name: "Output" }))
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Copy JSON" })).toBeDefined()
     })
-    expect(
-      screen.queryByRole("button", { name: "Open Validation issues" })
-    ).toBeNull()
+    // Output has a secondary panel (the format navigation), so its trigger is
+    // mounted and opens the formats in a sheet.
+    await user.click(
+      screen.getByRole("button", { name: "Open Output formats" })
+    )
+    await user.click(await screen.findByRole("button", { name: /TypeScript/u }))
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Copy TypeScript" })
+      ).toBeDefined()
+    })
   })
 })

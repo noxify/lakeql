@@ -1,3 +1,5 @@
+import { useState } from "react"
+
 import {
   SidebarInset,
   SidebarProvider,
@@ -12,6 +14,8 @@ import { CommandPalette } from "./command-palette"
 import { DesktopOnlyNotice } from "./desktop-only-notice"
 import { ImportExportBar } from "./import-export-bar"
 import { MainContent } from "./main-content"
+import type { OutputFormat } from "./output-format"
+import { OutputFormatProvider } from "./output-format"
 import { Rail } from "./rail"
 import { SecondaryNavSheet, SecondarySidebar } from "./secondary-sidebar"
 import { ShellViewProvider } from "./shell-view"
@@ -99,19 +103,24 @@ const EndpointBuilderShell = () => {
 const EndpointBuilderApp = () => {
   const editor = useEditor()
   // The active view is synced with the URL hash (`#settings` / `#fields` /
-  // `#validations` / `#json`) so a reload or a shared deep link restores it.
+  // `#validations` / `#output`) so a reload or a shared deep link restores it.
   const [view, setView] = useHashView()
+  // The Output view's selected format. Held here, not in the view, so it
+  // survives switching to another view and back.
+  const [format, setFormat] = useState<OutputFormat>("json")
 
   return (
     <>
       <EditorProvider value={editor}>
         <CanvasShellRoot>
           <ShellViewProvider value={{ view, setView }}>
-            <TooltipProvider>
-              <div className="bg-background text-foreground flex min-h-svh w-full">
-                <EndpointBuilderShell />
-              </div>
-            </TooltipProvider>
+            <OutputFormatProvider value={{ format, setFormat }}>
+              <TooltipProvider>
+                <div className="bg-background text-foreground flex min-h-svh w-full">
+                  <EndpointBuilderShell />
+                </div>
+              </TooltipProvider>
+            </OutputFormatProvider>
           </ShellViewProvider>
         </CanvasShellRoot>
       </EditorProvider>

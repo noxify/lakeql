@@ -24,7 +24,7 @@ import { metadataInputId } from "@/components/studio/metadata-nav"
 /** Navigates the shell to a rail view by activating its rail item. */
 async function gotoView(
   user: ReturnType<typeof userEvent.setup>,
-  name: "General Settings" | "Fields" | "Validations" | "JSON"
+  name: "General Settings" | "Fields" | "Validations" | "Output"
 ): Promise<void> {
   await user.click(screen.getByRole("button", { name }))
 }

@@ -33,7 +33,7 @@ test("a phone viewport shows the desktop-only notice instead of the editor", asy
     page.getByRole("button", { name: "Open navigation" })
   ).toHaveCount(0)
   await expect(
-    page.getByRole("button", { name: "JSON", exact: true })
+    page.getByRole("button", { name: "Output", exact: true })
   ).toHaveCount(0)
   await expect(page.getByRole("button", { name: "Import" })).toHaveCount(0)
 

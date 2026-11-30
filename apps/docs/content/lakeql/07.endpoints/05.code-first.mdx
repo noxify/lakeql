@@ -107,7 +107,7 @@ Generate the endpoint from the code file:
   lakeql-cli create-endpoint --from-file ./orders.endpoint.ts
 </Command>
 
-To get the JSON back, for example to import the definition into the Endpoint Builder, use [`export`](/docs/cli/commands/export). In the other direction, the Endpoint Builder has a "Copy as code" action that prints the current definition as a `defineEndpoint` file.
+To get the JSON back, for example to import the definition into the Endpoint Builder, use [`export`](/docs/cli/commands/export). In the other direction, the Endpoint Builder's Output view has a TypeScript format that shows the current definition as a `defineEndpoint` file, ready to copy.
 
 <Warning>
   `create-endpoint` and `export` run the code file you point them at, like any

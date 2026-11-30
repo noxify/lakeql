@@ -101,10 +101,10 @@ describe("command palette — open and run", () => {
     const user = userEvent.setup()
     render(<EndpointBuilder />)
 
-    // Default view is Settings; navigate to JSON through the palette.
+    // Default view is Settings; navigate to Output through the palette.
     pressCmdK()
     await waitFor(() => expect(paletteInput()).toBeDefined())
-    await user.click(screen.getByText("Go to JSON"))
+    await user.click(screen.getByText("Go to Output"))
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Copy JSON" })).toBeDefined()

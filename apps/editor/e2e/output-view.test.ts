@@ -7,9 +7,10 @@ import type { Page } from "@playwright/test"
 import { expect, test } from "@playwright/test"
 
 /**
- * End-to-end coverage of "Copy as code" and the export gate for a partition
- * segment that names an `Object` field: the valid state copies
- * `defineEndpoint` source, and the Object partition blocks both actions.
+ * End-to-end coverage of the Output view's TypeScript format and the export
+ * gate for a partition segment that names an `Object` field: the valid state
+ * copies `defineEndpoint` source, and the Object partition blocks both the
+ * JSON download and the TypeScript output.
  */
 async function expectNoAxeViolations(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page })
@@ -58,29 +59,42 @@ test("copies defineEndpoint source for a valid state", async ({
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
   await page.goto("/")
+
+  await importDefinition(page, definition("order_id"))
+  await page.getByRole("button", { name: "Export" }).click()
+  await page
+    .getByRole("navigation", { name: "Output formats" })
+    .getByRole("button", { name: /TypeScript/u })
+    .click()
   await expect(
     page.getByText("lakeql-cli export", { exact: false })
   ).toBeVisible()
 
-  await importDefinition(page, definition("order_id"))
-  await expect(page.getByRole("button", { name: "Copy as code" })).toBeEnabled()
-  await page.getByRole("button", { name: "Copy as code" }).click()
+  await expect(
+    page.getByRole("button", { name: "Copy TypeScript" })
+  ).toBeEnabled()
+  await page.getByRole("button", { name: "Copy TypeScript" }).click()
 
   const copied = await page.evaluate(() => navigator.clipboard.readText())
   expect(copied).toContain("export default defineEndpoint(")
   await expectNoAxeViolations(page)
 })
 
-test("blocks export and copy as code for a partition on an Object field", async ({
+test("blocks the download and the TypeScript output for a partition on an Object field", async ({
   page,
 }) => {
   await page.goto("/")
 
   await importDefinition(page, definition("address"))
+  await page.getByRole("button", { name: "Export" }).click()
 
-  await expect(page.getByRole("button", { name: "Export" })).toBeDisabled()
+  await expect(page.getByRole("button", { name: "Download" })).toBeDisabled()
+  await page
+    .getByRole("navigation", { name: "Output formats" })
+    .getByRole("button", { name: /TypeScript/u })
+    .click()
   await expect(
-    page.getByRole("button", { name: "Copy as code" })
+    page.getByRole("button", { name: "Copy TypeScript" })
   ).toBeDisabled()
   await expectNoAxeViolations(page)
 })

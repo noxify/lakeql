@@ -31,7 +31,7 @@ import { defined } from "./helpers"
 /** Navigates the shell to a rail view by activating its rail item. */
 async function gotoView(
   user: ReturnType<typeof userEvent.setup>,
-  name: "General Settings" | "Fields" | "Validations" | "JSON"
+  name: "General Settings" | "Fields" | "Validations" | "Output"
 ): Promise<void> {
   await user.click(screen.getByRole("button", { name }))
 }
@@ -90,8 +90,8 @@ describe("studio shell — rail and views", () => {
     // Default view: the metadata form (Settings) is shown.
     expect(screen.getByLabelText("Table name")).toBeDefined()
 
-    // Switch to JSON: the JSON copy action appears.
-    await gotoView(user, "JSON")
+    // Switch to Output: the JSON format is selected and its copy action appears.
+    await gotoView(user, "Output")
     expect(screen.getByRole("button", { name: "Copy JSON" })).toBeDefined()
 
     // Switch to Fields: the palette and the canvas are both present.
@@ -249,7 +249,7 @@ describe("studio shell — logo, header affordances, content-fixed toolbar, glob
     expect(screen.getByRole("img", { name: "LakeQL logo" })).toBeDefined()
     // The rail items are still uniquely resolvable by their button names.
     expect(screen.getByRole("button", { name: "Fields" })).toBeDefined()
-    expect(screen.getByRole("button", { name: "JSON" })).toBeDefined()
+    expect(screen.getByRole("button", { name: "Output" })).toBeDefined()
   })
 
   it("keeps the desktop rail a slim fixed icon column: no in-rail expand/collapse trigger and no wordmark", () => {
@@ -372,8 +372,8 @@ describe("studio shell — logo, header affordances, content-fixed toolbar, glob
     expect(screen.getByRole("button", { name: "Undo" })).toBeDefined()
     expect(screen.getByRole("button", { name: "Redo" })).toBeDefined()
 
-    // JSON view drops it again.
-    await gotoView(user, "JSON")
+    // Output view drops it again.
+    await gotoView(user, "Output")
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
   })
 
@@ -442,7 +442,7 @@ describe("studio shell — JSON copy", () => {
   it("copies the live JSON to the clipboard", async () => {
     const user = userEvent.setup()
     render(<EndpointBuilder />)
-    await gotoView(user, "JSON")
+    await gotoView(user, "Output")
 
     // `userEvent.setup()` installs a clipboard stub; spy on its writeText so the
     // copy action's call is observed rather than replacing the whole clipboard.

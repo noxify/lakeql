@@ -42,8 +42,8 @@ if (typeof window !== "undefined") {
 
   // The shell now syncs its active view into `window.location.hash`, which —
   // unlike React state — is not torn down by `cleanup()` and so leaks across
-  // tests in a file (a prior test that navigated to `#json` would make the next
-  // mount start on JSON instead of the default Settings view). Reset the hash
+  // tests in a file (a prior test that navigated to `#output` would make the next
+  // mount start on Output instead of the default Settings view). Reset the hash
   // between tests so each case starts from a clean URL.
   afterEach(() => {
     window.history.replaceState(null, "", window.location.pathname)

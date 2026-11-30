@@ -45,12 +45,12 @@ test("navigating to a view writes the hash and a reload restores it", async ({
   // The shell lands on General Settings with no hash.
   await expect(page.getByLabel("Table name")).toBeVisible()
 
-  // Navigating to JSON writes `#json` to the URL.
-  await page.getByRole("button", { name: "JSON", exact: true }).click()
+  // Navigating to Output writes `#output` to the URL.
+  await page.getByRole("button", { name: "Output", exact: true }).click()
   await expect(page.getByRole("button", { name: "Copy JSON" })).toBeVisible()
-  await expect(page).toHaveURL(/#json$/u)
+  await expect(page).toHaveURL(/#output$/u)
 
-  // Reloading restores the JSON view from the hash (not the default Settings).
+  // Reloading restores the Output view from the hash (not the default Settings).
   await page.reload()
   await expect(page.getByRole("button", { name: "Copy JSON" })).toBeVisible()
   await expect(page.getByLabel("Table name")).toBeHidden()

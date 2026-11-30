@@ -67,7 +67,7 @@ async function expectNoAxeViolations(page: Page): Promise<void> {
 /**
  * Navigates the sidebar shell to the Fields view by activating the rail's
  * Fields item. The shell lands on General Settings by default (the rail order
- * is Settings · Fields · Validations · JSON), so the structural tests — which
+ * is Settings · Fields · Validations · Output), so the structural tests — which
  * assume the palette ("Add X field" buttons) and the canvas are co-visible —
  * must switch to Fields first; the Fields view co-locates the palette
  * (secondary sidebar) and the canvas (main content) under one hoisted
@@ -153,14 +153,14 @@ test("rail navigation is keyboard-operable (Tab/Enter switches views)", async ({
   // keyboard: focus a rail item and activate it with Enter, Tab to the next and
   // activate again, proving the rail (built from the shadcn sidebar primitives)
   // switches views without a pointer.
-  // Match the rail item exactly: the header's Import button has the accessible
-  // name "Import an endpoint.json", which a non-exact "JSON" query also matches.
-  const jsonItem = page.getByRole("button", { name: "JSON", exact: true })
-  await jsonItem.focus()
-  await expect(jsonItem).toBeFocused()
+  // Match the rail item exactly: the phone sheet trigger "Open Output formats"
+  // would also match a non-exact "Output" query.
+  const outputItem = page.getByRole("button", { name: "Output", exact: true })
+  await outputItem.focus()
+  await expect(outputItem).toBeFocused()
   await page.keyboard.press("Enter")
 
-  // The JSON view's copy action appears — the view switched by keyboard.
+  // The Output view's JSON copy action appears — the view switched by keyboard.
   await expect(page.getByRole("button", { name: "Copy JSON" })).toBeVisible()
 
   // Tabbing forward reaches the next focusable rail control; activating a rail
@@ -195,12 +195,12 @@ test("the command palette opens on ⌘K and a command runs", async ({ page }) =>
   // The command input is focused and the navigation commands are listed.
   const commandInput = page.getByPlaceholder("Type a command or search…")
   await expect(commandInput).toBeFocused()
-  const toJson = page.getByText("Go to JSON")
-  await expect(toJson).toBeVisible()
+  const toOutput = page.getByText("Go to Output")
+  await expect(toOutput).toBeVisible()
 
   // Running a command routes to the editor action and closes the palette: the
-  // "Go to JSON" command switches to the JSON view (its copy action appears).
-  await toJson.click()
+  // "Go to Output" command switches to the Output view (its copy action appears).
+  await toOutput.click()
   await expect(page.getByRole("button", { name: "Copy JSON" })).toBeVisible()
   await expect(commandInput).toBeHidden()
 

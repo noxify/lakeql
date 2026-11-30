@@ -63,8 +63,10 @@ test("switches to insert, confirms, and exports without basePath", async ({
   ).toHaveCount(0)
 
   // The exported JSON carries writeMethod "insert" and no basePath.
-  const downloadPromise = page.waitForEvent("download")
+  // Export opens the Output view; the JSON download lives there.
   await page.getByRole("button", { name: "Export" }).click()
+  const downloadPromise = page.waitForEvent("download")
+  await page.getByRole("button", { name: "Download" }).click()
   const download = await downloadPromise
   const path = await download.path()
   const exported = JSON.parse(await readFile(path, "utf-8"))

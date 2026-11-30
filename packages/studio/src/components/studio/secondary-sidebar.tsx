@@ -13,14 +13,15 @@ import {
 import { useIsNarrow } from "@/hooks/use-narrow"
 
 import { Palette } from "./canvas/palette"
+import { OutputNav } from "./output-view"
 import { useShellView } from "./shell-view"
 import { ValidationsView } from "./validations-view"
 
 /**
  * Describes the active view's contextual secondary panel: its accessible
  * label, the inline column's width class, and the panel content. Fields shows
- * the field-type palette, Validations the consolidated issue list; Settings and
- * JSON have no secondary panel (so `null`).
+ * the field-type palette, Validations the consolidated issue list, Output the
+ * format navigation; Settings has no secondary panel (so `null`).
  */
 interface SecondaryPanel {
   /** The accessible name for the panel region (and its mobile sheet title). */
@@ -29,13 +30,16 @@ interface SecondaryPanel {
   widthClass: string
   /** Whether the panel body needs the palette's `p-3` padding. */
   padded: boolean
-  /** The panel's content. */
-  content: ReactNode
+  /**
+   * Renders the panel's content. `onNavigate` is passed by the phone sheet so a
+   * selection inside the panel can close it; the inline column passes nothing.
+   */
+  content: (onNavigate?: () => void) => ReactNode
 }
 
 /**
  * Resolves the {@link SecondaryPanel} for the active view, or `null` for views
- * (Settings, JSON) that have no contextual secondary navigation.
+ * (Settings) that have no contextual secondary navigation.
  */
 const useSecondaryPanel = (): SecondaryPanel | null => {
   const { view } = useShellView()
@@ -45,7 +49,7 @@ const useSecondaryPanel = (): SecondaryPanel | null => {
       label: "Field palette",
       widthClass: "w-64",
       padded: true,
-      content: <Palette />,
+      content: () => <Palette />,
     }
   }
   if (view === "validations") {
@@ -53,7 +57,15 @@ const useSecondaryPanel = (): SecondaryPanel | null => {
       label: "Validation issues",
       widthClass: "w-72",
       padded: false,
-      content: <ValidationsView />,
+      content: () => <ValidationsView />,
+    }
+  }
+  if (view === "output") {
+    return {
+      label: "Output formats",
+      widthClass: "w-64",
+      padded: true,
+      content: (onNavigate) => <OutputNav onSelect={onNavigate} />,
     }
   }
   return null
@@ -81,7 +93,7 @@ export const SecondarySidebar = () => {
       aria-label={panel.label}
       className={`border-border shrink-0 overflow-y-auto border-r ${panel.widthClass} ${panel.padded ? "p-3" : ""}`}
     >
-      {panel.content}
+      {panel.content()}
     </aside>
   )
 }
@@ -91,7 +103,7 @@ export const SecondarySidebar = () => {
  * navigation: a header trigger (shown alongside the primary-nav trigger)
  * opening a right-side {@link Sheet} that holds the active view's secondary
  * panel. It mounts only when the viewport is narrow and the active view
- * actually has a secondary panel, so Settings and JSON show no trigger. This
+ * actually has a secondary panel, so Settings shows no trigger. This
  * keeps the main content full-width on phones while the secondary nav stays
  * reachable. Desktop and tablet (`>560px`) are unaffected (the inline
  * {@link SecondarySidebar} column renders there instead).
@@ -127,7 +139,9 @@ export const SecondaryNavSheet = () => {
             The contextual navigation for the current view.
           </SheetDescription>
         </SheetHeader>
-        <div className={panel.padded ? "p-3" : ""}>{panel.content}</div>
+        <div className={panel.padded ? "p-3" : ""}>
+          {panel.content(() => setOpen(false))}
+        </div>
       </SheetContent>
     </Sheet>
   )

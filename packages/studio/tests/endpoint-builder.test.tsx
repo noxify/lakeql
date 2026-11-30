@@ -50,8 +50,6 @@ import { defined } from "./helpers"
  * dependency), reading `.value`/`.disabled`/`aria-checked` directly.
  */
 
-const EXPORT_NAME = /export/iu
-
 const validDefinition: EndpointDefinitionFormat = {
   version: "2.0",
   tableName: "events",
@@ -414,7 +412,7 @@ describe("EndpointBuilder rendered-UI integration (canvas)", () => {
     })
   })
 
-  describe("export button gating (Req 8.1, 8.2)", () => {
+  describe("export download gating (Req 8.1, 8.2)", () => {
     it("is blocked while the definition is invalid and unblocked once it is valid", async () => {
       const user = userEvent.setup()
       render(<EndpointBuilder />)
@@ -425,9 +423,12 @@ describe("EndpointBuilder rendered-UI integration (canvas)", () => {
       await user.clear(tableName)
       await user.type(tableName, "1bad")
 
+      // The header Export button opens the Output view, where the JSON
+      // download carries the gate.
+      await user.click(screen.getByRole("button", { name: "Export" }))
       await waitFor(() => {
         const button = screen.getByRole("button", {
-          name: EXPORT_NAME,
+          name: "Download",
         }) as HTMLButtonElement
         expect(button.disabled).toBeTruthy()
       })
@@ -437,7 +438,7 @@ describe("EndpointBuilder rendered-UI integration (canvas)", () => {
 
       await waitFor(() => {
         const button = screen.getByRole("button", {
-          name: EXPORT_NAME,
+          name: "Download",
         }) as HTMLButtonElement
         expect(button.disabled).toBeFalsy()
       })

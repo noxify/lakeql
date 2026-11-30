@@ -6,7 +6,7 @@ import { createContext, useContext } from "react"
  * entirely separate from the editor's `EditorState` (switching a view never
  * mutates the definition).
  */
-export type ShellView = "settings" | "fields" | "validations" | "json"
+export type ShellView = "settings" | "fields" | "validations" | "output"
 
 /**
  * The set of all valid {@link ShellView} ids, in rail order. Centralized here
@@ -17,7 +17,7 @@ export const SHELL_VIEWS: readonly ShellView[] = [
   "settings",
   "fields",
   "validations",
-  "json",
+  "output",
 ]
 
 /**

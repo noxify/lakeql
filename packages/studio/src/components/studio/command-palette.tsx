@@ -1,8 +1,8 @@
 import {
   ArrowLeftIcon,
-  BracesIcon,
   CircleAlertIcon,
   DownloadIcon,
+  FileOutputIcon,
   LayersIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -71,7 +71,7 @@ const NAV_COMMANDS: NavCommand[] = [
   { view: "settings", label: "Go to General Settings", icon: SettingsIcon },
   { view: "fields", label: "Go to Fields", icon: LayersIcon },
   { view: "validations", label: "Go to Validations", icon: CircleAlertIcon },
-  { view: "json", label: "Go to JSON", icon: BracesIcon },
+  { view: "output", label: "Go to Output", icon: FileOutputIcon },
 ]
 
 /** The stable cmdk `value` for an Add-field sub-view item. */

@@ -19,7 +19,7 @@ import { EndpointBuilder } from "@/components/studio/endpoint-builder"
 /** Navigates the shell to a rail view by activating its rail item. */
 async function gotoView(
   user: ReturnType<typeof userEvent.setup>,
-  name: "General Settings" | "Fields" | "Validations" | "JSON"
+  name: "General Settings" | "Fields" | "Validations" | "Output"
 ): Promise<void> {
   await user.click(screen.getByRole("button", { name }))
 }
@@ -33,10 +33,10 @@ describe("studio shell — URL hash view syncing", () => {
   afterEach(() => cleanup())
 
   it("initializes the active view from an existing hash on mount", () => {
-    window.history.replaceState(null, "", "#json")
+    window.history.replaceState(null, "", "#output")
     render(<EndpointBuilder />)
 
-    // The JSON view is active on mount (its copy action is present), not the
+    // The Output view is active on mount (its copy action is present), not the
     // default Settings view.
     expect(screen.getByRole("button", { name: "Copy JSON" })).toBeDefined()
     expect(screen.queryByLabelText("Table name")).toBeNull()
@@ -62,8 +62,8 @@ describe("studio shell — URL hash view syncing", () => {
     await gotoView(user, "Fields")
     expect(window.location.hash).toBe("#fields")
 
-    await gotoView(user, "JSON")
-    expect(window.location.hash).toBe("#json")
+    await gotoView(user, "Output")
+    expect(window.location.hash).toBe("#output")
   })
 
   it("switches the active view when the hash changes externally", () => {
@@ -74,7 +74,7 @@ describe("studio shell — URL hash view syncing", () => {
     // Simulate browser back/forward or a manual address-bar edit: set the hash
     // and dispatch the hashchange event jsdom does not fire for replaceState.
     act(() => {
-      window.history.replaceState(null, "", "#json")
+      window.history.replaceState(null, "", "#output")
       window.dispatchEvent(new HashChangeEvent("hashchange"))
     })
 
