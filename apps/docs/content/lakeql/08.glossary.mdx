@@ -7,11 +7,22 @@ description: Plain-language definitions of the lakehouse and LakeQL terms the re
 Short, plain-language definitions of the recurring terms in these docs. Each entry links to the page that covers it in depth.
 
 <DescriptionList>
+  <DescriptionListItem label="API name">
+    The name a field has in the GraphQL API. It is the `name` of the field in
+    the endpoint definition. It can differ from the field's column. See [Name
+    and column](/docs/lakeql/endpoints/definition-format#name-and-column).
+  </DescriptionListItem>
   <DescriptionListItem label="basePath">
     The storage root a write pipeline targets inside the configured object
     store. It is required for the `storage` write method and rejected for
     `insert`, which writes through SQL and never touches that path. See [Write
     config](/docs/data-sources/trino/write-config).
+  </DescriptionListItem>
+  <DescriptionListItem label="column">
+    The real name of a field in the data source. It is the optional `column` of
+    a field in the endpoint definition and defaults to the field's API name.
+    Reads, writes, partitioning and table creation use the column. See [Name and
+    column](/docs/lakeql/endpoints/definition-format#name-and-column).
   </DescriptionListItem>
   <DescriptionListItem label="catalog">
     The top-level namespace in a lakehouse query engine and the outermost level

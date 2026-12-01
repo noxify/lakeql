@@ -13,6 +13,7 @@ The packages fall into a few layers:
 - **Contracts** define the interfaces everything else implements. `@lakeql/datasource` is the primary contract package. `@lakeql/sql-read-strategy` and `@lakeql/response-transformer` sit alongside it.
 - **Composition** consumes the contracts and the registered adapters. `@lakeql/config` lives here. It must not depend on a concrete adapter.
 - **Adapters** implement the contracts for one engine. They depend on the core contracts and on the infrastructure for the strategy they provide. They never depend on `@lakeql/config`. This keeps the core free of engine-specific code.
+- **Endpoint definition** is owned by `@lakeql/schema-generator` (the schema and the shared validator) and `@lakeql/endpoint`, which prints and loads definitions and derives the JSON Schema and the field map. The generated endpoint code imports `@lakeql/endpoint` at runtime, so it is a runtime dependency of an app. Adapters never depend on it: they receive the field map as `EndpointFieldNode` from `@lakeql/datasource`.
 - **Internal packages** are used by the framework rather than imported directly by an application: `@lakeql/schema-generator`, `@lakeql/file-generator`, `@lakeql/column-parser`, `@lakeql/storage`, `@lakeql/parquet`, `@lakeql/helpers`, and `@lakeql/logger`.
 
 ## Dependency Flow
@@ -28,6 +29,8 @@ flowchart LR
     cli --> cp["@lakeql/column-parser"]
     cli --> sg["@lakeql/schema-generator"]
     cli --> fg["@lakeql/file-generator"]
+    cli --> ep["@lakeql/endpoint"]
+    ep --> sg
     fg --> ds
     fg --> sg
     cfg --> ds

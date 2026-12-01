@@ -8,7 +8,7 @@ The external-storage write strategy can partition the files it writes, producing
 
 ## Partitioning Modes
 
-`partitioning` accepts `false` or a string, resolving to one of two modes:
+The endpoint definition's `partitioning` accepts `false` or a string, resolving to one of two modes:
 
 | Value | Mode | Behavior |
 | --- | --- | --- |
@@ -44,6 +44,14 @@ This reproduces the old timestamp layout (`year=…/month=…/day=…`) with eve
   `"1.0"` is no longer supported and is rejected with a clear message; there is
   no compatibility shim.
 </Warning>
+
+## Partition Strings in the Definition and Segments in the Config
+
+The string form belongs to the endpoint definition and names fields by their API name. The generated storage config does not carry the string. It carries a list of segments, `{ column, component? }[]`, with each field name already resolved to its column. The storage layer reads the segments directly and does not parse a string. `false`, an empty list and an absent value all mean no partitioning.
+
+Partition directories use the column name. A field `region` with the column `order_region` writes `order_region=EU`. Because a column is the name an existing table already uses, adding a `column` to a definition does not change where files land. A segment with a `component` writes `<column>=<value>` for the extracted component, for example `order_date=2026`.
+
+The partitioning value is typed `unknown` on the adapter-neutral write config, so each adapter owns its shape. The Trino storage strategy accepts the segment list and rejects the old string form before anything is written.
 
 ## Partition Strings
 

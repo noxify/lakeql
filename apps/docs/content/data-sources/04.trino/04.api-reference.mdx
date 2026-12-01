@@ -10,3 +10,5 @@ apiReference:
 The complete public API of `@lakeql/adapter-trino`, generated from the package's TypeScript source.
 
 Register the adapter with [`trinoAdapterDefinition`](#trino-adapter-definition) in your config. The rest of the surface is the connection config ([`TrinoConnectionConfig`](#trino-connection-config), [`TrinoAuth`](#trino-auth)), the write strategies and their configs, the SQL dialect, the response normalizer, and the type mapper that the runtime wires together.
+
+The read path takes the endpoint field map (`DataSourceReadInput.fields`). The dialect's `toUnixTimestamp(column)` quotes the column it receives. The data source delivers nested `ROW` values as objects keyed by field name, zipped from the type signature of the result column. On the write side, `ColumnTypeNode` trees are rendered with quoted field names, and a nested column name with `-` fails before any upload.

@@ -1,10 +1,10 @@
 ---
 title: Definition Format
 navTitle: Definition Format
-description: The top-level shape of an endpoint.json definition file.
+description: The top-level shape of an endpoint definition, its name rules, and the column key.
 ---
 
-LakeQL validates an `endpoint.json` file against a Zod schema at generation time. The top-level shape has six keys:
+LakeQL validates an endpoint definition against a Zod schema at generation time, in `create-endpoint`, `pull` and `export`. This page describes the JSON format, which the Endpoint Builder imports and exports. A [code file](/docs/lakeql/endpoints/code-first) describes the same definition. The top-level shape has six keys:
 
 | Key | Required | Type | Notes |
 | --- | --- | --- | --- |
@@ -24,11 +24,27 @@ LakeQL validates an `endpoint.json` file against a Zod schema at generation time
 /^[a-zA-Z_][a-zA-Z0-9_]{0,127}$/u
 ```
 
-Field names (covered on the next page) use a related but stricter pattern, limited to 64 characters:
+Field names (covered on the next page) are API names. They are GraphQL-compatible, up to 128 characters, and must not start with `__`:
 
 ```
-/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/u
+/^(?!__)[a-zA-Z_][a-zA-Z0-9_]{0,127}$/u
 ```
+
+Names starting with `__` are reserved by GraphQL introspection. A field that carries an auto-fill option is limited to 122 characters, so its derived `_year` and `_month` columns stay within 128.
+
+## Name and column
+
+A field's `name` is its name in the GraphQL API. The optional `column` is the real column name in the data source. When `column` is absent, the column is the name.
+
+```json
+{ "name": "order_line", "type": "String", "column": "Order-Line" }
+```
+
+A `column` is a non-empty string of up to 128 characters without control characters. It must not be `__lakeql_record_present` or `total_records` (compared case-insensitively), because the generated queries use these as aliases. Every access to the data source uses the column, for reads, writes, partitioning and table creation. Names are unique per level, and so are columns, compared case-insensitively. Derived auto-fill columns count as columns of their level.
+
+`column` is accepted on every field, including the fields of an `Object` and the fields of an `Array` of `Object`. See [Nested Fields](/docs/lakeql/endpoints/nested-fields).
+
+The Hive metastore rejects `-` in the field names of a nested struct, even when quoted. The definition does not carry this rule, because it depends on the data source. A write with the storage method fails before any file is uploaded and names the field.
 
 ## The `dataSource` field
 
@@ -53,13 +69,13 @@ A read-only endpoint with three flat fields and no mutation:
 }
 ```
 
-Run it through [`create-endpoint`](/docs/cli/commands/create-endpoint) to generate the same `config.ts`, `interface.ts`, `query-schema.ts`, `json-schema.json`, and `endpoint.json` that [`pull`](/docs/cli/commands/pull) would have produced for an equivalent live table. There's no `mutation` block, so no `mutation-schema.ts` is written.
+Run it through [`create-endpoint`](/docs/cli/commands/create-endpoint) to generate the same `config.ts`, `interface.ts`, `query-schema.ts` and `endpoint.ts` that [`pull`](/docs/cli/commands/pull) would have produced for an equivalent live table. There's no `mutation` block, so no `mutation-schema.ts` is written.
 
 <Warning>
   `pull` does not write the `dataSource` it used into the generated
-  `endpoint.json` — the field only flows into `config.ts`. If you recreate a
-  pulled endpoint from its `endpoint.json` with `create-endpoint --from-file`
-  (for example, re-running it for a Fabric data source), add the `dataSource`
-  field back by hand first. Without it, generation falls back to the `"default"`
-  data source and the Trino adapter.
+  `endpoint.ts` — the field only flows into `config.ts`. If you recreate a
+  pulled endpoint from its `endpoint.ts` with `create-endpoint --from-file` (for
+  example, re-running it for a Fabric data source), add the `dataSource` field
+  back by hand first. Without it, generation falls back to the `"default"` data
+  source and the Trino adapter.
 </Warning>

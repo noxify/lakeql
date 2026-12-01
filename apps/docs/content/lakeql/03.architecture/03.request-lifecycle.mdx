@@ -22,11 +22,11 @@ The runtime's auth resolver produces request-scoped credentials for the target d
 
 <Step>Build and run</Step>
 
-The [query builder](/docs/packages/query-builder) builds the SQL from the GraphQL selection. The adapter renders it and executes it against the engine.
+The [query builder](/docs/packages/query-builder) builds the SQL from the GraphQL selection, resolving API names to real columns through the endpoint's field map. The adapter renders it and executes it against the engine.
 
 <Step>Transform and respond</Step>
 
-LakeQL decodes the response, transforms it into typed records, and returns it with pagination metadata.
+LakeQL decodes the response, maps the columns back to API names with the field map, transforms the rows into typed records, and returns them with pagination metadata.
 
 </Steps>
 

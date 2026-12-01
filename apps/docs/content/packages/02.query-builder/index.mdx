@@ -17,10 +17,17 @@ const compiled = generateQuery({
   schema: "sales",
   table: "orders",
   selectFields: ["id", "status", "total"],
+  fields: [
+    { name: "id", column: "id", type: "Integer" },
+    { name: "status", column: "status", type: "String" },
+    { name: "total", column: "total", type: "Float" },
+  ],
   userQuery: { status: { eq: "shipped" } },
   sorting: [{ field: "id", direction: "asc" }],
   paging: { limit: 20 },
 })
 ```
+
+`generateQuery` takes the endpoint field map as `fields`. Select, filter and sort names are API names that it resolves to real columns, and every column reference is quoted. Only root `DateTime` fields are converted, through the dialect's `toUnixTimestamp(column)`. See [Field Map](/docs/data-sources/overview/datasource-contract#field-map).
 
 This section covers [filtering](/docs/packages/query-builder/filtering) and [sorting and paging](/docs/packages/query-builder/sorting-and-paging). The full [API reference](/docs/packages/query-builder/api-reference) comes at the end.

@@ -15,7 +15,7 @@ LakeQL is a monorepo of focused packages. This page focuses on what an applicati
 | `@lakeql/adapter-trino` | Trino adapter | [data-sources/trino](/docs/data-sources/trino) |
 | `@lakeql/adapter-fabric` | Fabric adapter | [data-sources/fabric](/docs/data-sources/fabric) |
 | `@lakeql/query-builder` | Filters, sorting, paging → SQL | [packages/query-builder](/docs/packages/query-builder) |
-| `@lakeql/endpoint` | Author endpoint definitions in code with `defineEndpoint` | [endpoints/code-first](/docs/lakeql/endpoints/code-first) |
+| `@lakeql/endpoint` | Author endpoint definitions in code with `defineEndpoint`. Generated endpoint code imports it at runtime to derive the JSON Schema and the field map, so an app needs it as a dependency | [endpoints/code-first](/docs/lakeql/endpoints/code-first) |
 | `@lakeql/cli` | Introspection and generation (dev dependency) | [cli](/docs/cli) |
 
 ## Standalone Clients

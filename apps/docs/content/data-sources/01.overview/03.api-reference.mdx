@@ -9,4 +9,6 @@ apiReference:
 
 The complete public API of `@lakeql/datasource`, generated from the package's TypeScript source. This is the adapter-neutral contract package. It defines the interfaces every adapter implements.
 
+The read input carries the endpoint field map as `fields` (`EndpointFieldNode`), and `ResponseNormalizationInput.fields` carries it back to the normalizer, so adapters resolve API names to columns and back without a flat name mapping. Table definitions use `ColumnTypeNode` trees for column types, see [Field Map](/docs/data-sources/overview/datasource-contract#field-map).
+
 The core contracts are [`DataSource`](#data-source), [`DataSourceReadStrategy`](#data-source-read-strategy), [`DataSourceWriteStrategy`](#data-source-write-strategy), and [`AdapterFactory`](#adapter-factory). The error classes, rooted at [`DataSourceError`](#data-source-error), are the normalized errors adapters throw. The API layer maps them to GraphQL responses.

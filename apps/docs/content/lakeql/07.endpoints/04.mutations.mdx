@@ -4,7 +4,7 @@ navTitle: Mutations
 description: The optional mutation block and its load strategies.
 ---
 
-Add a `mutation` block to `endpoint.json` to make the endpoint writable. It's either `false` (explicitly disabled, same as omitting it) or a config object with a `loadStrategy`, an optional `writeMethod`, and, for the default `storage` write method, a `basePath`.
+Add a `mutation` block to the definition to make the endpoint writable. It's either `false` (explicitly disabled, same as omitting it) or a config object with a `loadStrategy`, an optional `writeMethod`, and, for the default `storage` write method, a `basePath`.
 
 <ApiReference
   variant="table"
@@ -40,6 +40,12 @@ With the `storage` write method, `basePath` and `partitioning` describe _where i
 
 See [Writing data](/docs/data-sources/writing) for how the storage write strategy is configured and [Partitioning](/docs/data-sources/writing/partitioning) for the full path layout.
 
+### Names and columns on write
+
+A mutation input is keyed by API names. The generated resolver validates the input with the field names, including `required`, `readOnly` and the validation refinements. It then maps every record to the real columns at every level, and the write strategy sees only columns. A field that is absent from the input creates no key in the mapped record.
+
+Partitioning follows the same rule. The partition string names fields by their API name, and the generated config resolves each segment to the field's column. Partition directories use the column name (`order_region=EU`, not `region=EU`, when `region` has the column `order_region`), so the layout of an existing table does not change when you add a `column`.
+
 ### Auto-fill fields
 
 Partitioning by a write time needs a column that carries that timestamp. Rather than synthesizing one implicitly, declare a field with `options.autoFill`. A write-timestamp auto-fill field is a top-level `DateTime` field:
@@ -54,9 +60,15 @@ Partitioning by a write time needs a column that carries that timestamp. Rather 
 
 The server populates it from the write clock on every `append` and `full_load_append` write, and it is **excluded from the mutation input** — clients neither send it nor can override it. It is visible in the GraphQL query type and becomes a real table column, alongside two derived companion columns, `load_timestamp_year` and `load_timestamp_month` (both `Integer`), so you can partition by the extracted components without the client supplying them.
 
+The companion columns derive from the field's effective column (`<column>_year` and `<column>_month`) and are exposed in the API as `<name>_year` and `<name>_month`.
+
 Auto-fill and partitioning are independent. The field is populated and its columns created whenever auto-fill is declared, regardless of `partitioning`; `partitioning` only governs the on-disk path layout. To partition by the derived components, reference the primary field with the component form in the partition string — `load_timestamp:year/load_timestamp:month` — never the companion column names directly. See [Partitioning](/docs/data-sources/writing/partitioning) for the full path layout.
 
 Auto-fill is only valid under an enabled `append` or `full_load_append` mutation with the `storage` write method; combining it with `full_load`, placing it on a nested or non-`DateTime` field, or declaring it without an enabled mutation is a validation error.
+
+### Known limitation: nested values with the insert method
+
+With `writeMethod: "insert"`, writing `Object` or `Array` values fails with an "unsupported object type" error, although the table is created with `VARCHAR` columns for them. Use the `storage` write method for endpoints with nested fields. A follow-up change will add nested values to the insert method.
 
 ## Load strategies
 

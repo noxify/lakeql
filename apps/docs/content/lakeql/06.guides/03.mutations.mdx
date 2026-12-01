@@ -4,7 +4,7 @@ navTitle: Mutations
 description: Write data back through LakeQL.
 ---
 
-Writes go through a data source's [writing](/docs/data-sources/writing). A mutation resolver builds the records to write. It then runs them through the runtime's write strategy for the target source, choosing a [load strategy](/docs/data-sources/writing/load-strategies) (`full_load`, `full_load_append`, or `append`).
+Writes go through a data source's [writing](/docs/data-sources/writing). A mutation resolver builds the records to write. For a generated endpoint, the input is validated with the API field names first and then mapped to the real columns at every level, so the write strategy only sees columns. It then runs them through the runtime's write strategy for the target source, choosing a [load strategy](/docs/data-sources/writing/load-strategies) (`full_load`, `full_load_append`, or `append`).
 
 ## Write Strategy Availability
 

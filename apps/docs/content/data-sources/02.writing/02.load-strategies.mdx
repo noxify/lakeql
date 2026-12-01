@@ -6,7 +6,7 @@ description: How a write combines with existing data — full load, append, and 
 
 A load strategy decides how a write combines with the data already in the target table. It is independent of the write strategy. Both the storage and INSERT paths implement the same load-strategy semantics.
 
-You set the load strategy per endpoint, through the `loadStrategy` value in the `mutation` block of `endpoint.json`. See [Mutations](/docs/lakeql/endpoints/mutations) for that field and the rest of the `mutation` block. This page covers what each value does at write time.
+You set the load strategy per endpoint, through the `loadStrategy` value in the `mutation` block of the endpoint definition. See [Mutations](/docs/lakeql/endpoints/mutations) for that field and the rest of the `mutation` block. This page covers what each value does at write time.
 
 | Strategy | Behavior |
 | --- | --- |

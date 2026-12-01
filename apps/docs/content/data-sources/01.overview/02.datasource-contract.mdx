@@ -13,6 +13,23 @@ description: The neutral contracts in @lakeql/datasource that adapters implement
 - [`DataSourceWriteStrategy`](/docs/data-sources/overview/api-reference#data-source-write-strategy) — implements a write path (see [writing](/docs/data-sources/writing)).
 - [`AdapterFactory`](/docs/data-sources/overview/api-reference#adapter-factory) — constructs the data source and strategies from a validated connection config.
 
+## Field Map
+
+An endpoint field has an API name, the name GraphQL exposes, and a column, the name in the data source. The two can differ. The contract carries that relation as the field map, a tree of `EndpointFieldNode` entries. Each node holds the field's `name`, its `column`, its `type` and, for `Object` fields and `Array` fields of objects, its `children`. The generated code derives the map from the endpoint definition, so adapters need no dependency on the endpoint package.
+
+Adapters see the map in two places:
+
+- `DataSourceReadInput.fields` is the map for a read. The select, filter and sort names of a request are API names. The query builder resolves them to columns through the map and quotes every column reference. Only root `DateTime` fields get date conversion.
+- `ResponseNormalizationInput.fields` is the same map for the response. Rows are keyed by the nodes' columns, and the response transformer maps them back to API names at every level.
+
+The SQL dialect receives columns, not API names: `QueryDialect.toUnixTimestamp(column)` takes the real column and quotes it itself, in every dialect.
+
+The write path receives records that are already keyed by columns at every level. Adapters never need the API names to write.
+
+## Nested Values
+
+An adapter delivers nested values as objects. A value of a nested `Object` field is an object keyed by the field names of the stored struct, and an `Array` of objects is an array of such objects, even when the engine's wire format is positional. The Trino adapter, for example, zips each positional `ROW` value with the field names from the column's type signature. Lookups from a stored name to its field node are case-insensitive, because Hive stores struct field names in lower case.
+
 ## Normalized Errors
 
 Adapters translate engine errors into a common hierarchy rooted at [`DataSourceError`](/docs/data-sources/overview/api-reference#data-source-error). Each error carries a `category`: `auth`, `query`, `network`, `timeout`, `cancelled`, or `unsupported`. The API layer maps those categories to GraphQL error codes and HTTP statuses, so clients see consistent errors regardless of the engine.

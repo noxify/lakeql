@@ -5,7 +5,7 @@ description: Interactively generate a query endpoint from a remote table.
 cliCommand: pull
 ---
 
-Run `pull` to introspect a remote table and generate its typed endpoint files. It writes the interface, query schema, config, and JSON schema. Run it with no options and it prompts for the source, catalog, schema, and table.
+Run `pull` to introspect a remote table and generate its typed endpoint files. It writes the interface, query schema, config, and the endpoint definition as `endpoint.ts`. Run it with no options and it prompts for the source, catalog, schema, and table.
 
 <Command variant="exec">lakeql-cli pull</Command>
 
@@ -48,9 +48,18 @@ export default [
 <Note>
   `pull` always generates a read-only endpoint (`mutation: false`). It does not
   add a `Mutation` root field or otherwise make the endpoint writable. To enable
-  writes, add a `mutation` block to the generated `endpoint.json` and
-  regenerate. See [Mutations](/docs/lakeql/endpoints/mutations).
+  writes, write a definition with a `mutation` block and generate it with
+  [`create-endpoint`](/docs/cli/commands/create-endpoint). See
+  [Mutations](/docs/lakeql/endpoints/mutations).
 </Note>
+
+## Naming and validation
+
+`pull` names every field from its column. The field name is the column with every character outside `[a-zA-Z0-9_]` replaced by `_`, repeated underscores collapsed and leading and trailing underscores removed. An empty result becomes `field`, and a leading digit gets a `_` prefix (`1abc` becomes `_1abc`). When the name differs from the column, the definition keeps the real column in `column`, so reads and writes still address the data source by the column. Existing API names do not change. The rule applies to nested struct fields too, at every level.
+
+`pull` validates the definition of every table before it generates files. A table is skipped, not generated, when its columns collide after sanitizing (for example `order-id` and `order_id`) or when its definition is invalid, for example a column longer than 128 characters. The message names the table and the problem and points to [`create-endpoint`](/docs/cli/commands/create-endpoint) with an explicit `column` for it. The other tables are generated. At the end, `pull` lists the skipped tables and exits with an error (`BULK_PULL_PARTIAL_FAILURE`). This holds for a single table, for `--bulk` and for the registry update, which still runs.
+
+Pass `--allow-skipped` to print the skipped tables as a warning and exit normally. The option covers validation failures only. Connection and write errors always fail the command.
 
 <Warning>
   `pull` recreates the endpoint's output directory. It recursively deletes the
