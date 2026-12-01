@@ -198,6 +198,7 @@ export class TrinoClient {
 
     async function* streamRows() {
       for (const row of initialData) {
+        TrinoClient.checkAborted(signal, queryId)
         yield row
       }
 
@@ -208,6 +209,7 @@ export class TrinoClient {
         const nextColumns = next.columns ?? columns
         if (next.data) {
           for (const row of next.data) {
+            TrinoClient.checkAborted(signal, queryId)
             yield transform ? transform(row as unknown[], nextColumns) : row
           }
         }
