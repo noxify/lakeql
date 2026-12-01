@@ -38,7 +38,7 @@ export const Step = ({
     className={cn(
       "relative mt-8 mb-2 scroll-m-20 text-base font-semibold tracking-tight",
       "before:bg-muted before:text-muted-foreground before:absolute before:inline-flex before:items-center before:justify-center",
-      "before:left-[-41.5px] before:size-7 before:rounded-full before:text-sm before:font-medium",
+      "before:-left-11.5 before:size-7 before:rounded-full before:text-sm before:font-medium",
       "before:content-[counter(step)] before:ring-background before:ring-4",
       className
     )}
