@@ -1,4 +1,5 @@
 import type { SourceConfig } from "./adapter"
+import type { EndpointFieldNode } from "./field-map"
 
 /**
  * Resolved per-data-source paging limits.
@@ -29,7 +30,7 @@ export interface DataSourceReadInput<
 > {
   /** Table and adapter coordinates for the requested source. */
   sourceConfig: SourceConfig
-  /** Source fields to include in the result. */
+  /** API names of the root fields to include in the result. */
   selectFields: readonly string[]
   /** Adapter- or API-specific filter expression. */
   filter: TFilter
@@ -40,10 +41,12 @@ export interface DataSourceReadInput<
   paging: { page: number; perPage?: number | null }
   /** Adapter- or API-specific sort definitions. */
   sorting: readonly unknown[]
-  /** Mapping from source field names to their result aliases. */
-  transformFields: Readonly<Record<string, string>>
-  /** Fields that require date-specific handling by the adapter. */
-  dateFields: readonly string[]
+  /**
+   * Endpoint field map: per nesting level, each field's API name, column and
+   * type. Filter, sort and select names are API names resolved to columns
+   * through it; root `DateTime` fields receive date conversion.
+   */
+  fields: readonly EndpointFieldNode[]
   /** Schema or selection metadata required by the read implementation. */
   schema: TSchema
   /** Request-scoped context passed through without core interpretation. */

@@ -88,8 +88,11 @@ function validInput(adapter = ADAPTER): DataSourceReadInput {
     filter: {},
     paging: { page: 1, perPage: 10 },
     sorting: [],
-    transformFields: {},
-    dateFields: [],
+    fields: [
+      { column: "id", name: "id", type: "Integer" },
+      { column: "name", name: "name", type: "String" },
+      { column: "created", name: "created", type: "DateTime" },
+    ],
     schema: {},
     context: {},
   }
@@ -278,7 +281,7 @@ describe("read-time validation", () => {
     await expect(strategy.read(input)).resolves.toBeDefined()
   })
 
-  it("warns but does not throw on an unexpected filter shape", async () => {
+  it("warns about an unexpected filter shape before the query builder rejects it", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
 
     const strategy = createSqlReadStrategy({
@@ -291,7 +294,9 @@ describe("read-time validation", () => {
     const input = validInput()
     input.filter = "not-an-object" as unknown as Record<string, unknown>
 
-    await expect(strategy.read(input)).resolves.toBeDefined()
+    // The shape check only warns; the unknown "field" names then fail the
+    // field map lookup of the query builder.
+    await expect(strategy.read(input)).rejects.toThrow("Unknown field")
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("Unexpected filter shape")
     )
@@ -390,14 +395,13 @@ describe("orchestration", () => {
 
     const readInput = validInput()
     readInput.selectFields = ["id", "name"]
-    readInput.dateFields = ["created"]
 
     await strategy.read(readInput)
 
     expect(normCalls).toHaveLength(1)
     expect(normCalls[0]?.response).toBe(rows)
     expect(normCalls[0]?.selectFields).toBe(readInput.selectFields)
-    expect(normCalls[0]?.dateFields).toBe(readInput.dateFields)
+    expect(normCalls[0]?.fields).toBe(readInput.fields)
   })
 })
 
@@ -506,6 +510,15 @@ describe("result construction", () => {
     })
 
     const input = validInput()
+    input.fields = [
+      { column: "id", name: "id", type: "Integer" },
+      {
+        children: [{ column: "keep", name: "keep", type: "String" }],
+        column: "nested",
+        name: "nested",
+        type: "Object",
+      },
+    ]
     input.schema = {
       type: "object",
       properties: {

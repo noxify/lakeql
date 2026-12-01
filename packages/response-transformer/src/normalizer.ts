@@ -1,4 +1,4 @@
-import type { AdapterName } from "@lakeql/datasource"
+import type { AdapterName, EndpointFieldNode } from "@lakeql/datasource"
 
 /**
  * Neutral input shape consumed by {@link ResponseNormalizer.normalize}.
@@ -9,12 +9,13 @@ import type { AdapterName } from "@lakeql/datasource"
 export interface ResponseNormalizationInput {
   /** Raw rows returned by the data source query. */
   response: readonly unknown[]
-  /** Field names selected by the caller. */
+  /** Root API field names selected by the caller. */
   selectFields: readonly string[]
-  /** Mapping from source field names to target field names. */
-  transformFields: Readonly<Record<string, string>>
-  /** Field names that carry date/timestamp values. */
-  dateFields: readonly string[]
+  /**
+   * Endpoint field map. Root fields of type `DateTime` carry date values that
+   * the normalizer converts; rows are keyed by the nodes' columns.
+   */
+  fields: readonly EndpointFieldNode[]
   /** Backend-specific schema used for value interpretation. */
   schema: unknown
 }

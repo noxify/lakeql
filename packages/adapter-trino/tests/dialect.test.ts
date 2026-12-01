@@ -55,8 +55,8 @@ describe("Trino Kysely dialect", () => {
   })
 
   describe("toUnixTimestamp", () => {
-    it("wraps field in to_unixtime()", () => {
-      const builder = trinoDialect.toUnixTimestamp("created_at")
+    it("wraps the quoted column in to_unixtime()", () => {
+      const builder = trinoDialect.toUnixTimestamp("Created-At")
       // Compile the raw builder to verify the SQL fragment
       const db = new Kysely<{ t: { id: number } }>({
         dialect: {
@@ -67,7 +67,7 @@ describe("Trino Kysely dialect", () => {
         },
       })
       const query = db.selectFrom("t").select(builder.as("ts")).compile()
-      expect(query.sql).toContain("to_unixtime(created_at)")
+      expect(query.sql).toContain(String.raw`to_unixtime("Created-At")`)
     })
   })
 

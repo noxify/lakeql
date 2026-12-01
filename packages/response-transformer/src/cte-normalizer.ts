@@ -147,7 +147,8 @@ export interface CteResponseNormalizerOptions {
  *
  * The returned normalizer extracts and validates `total_records`, drops the
  * synthetic count-only row and the internal metadata columns, converts date
- * fields from seconds to milliseconds, and preserves all other values. The
+ * fields from seconds to milliseconds, and preserves all other values. Date
+ * fields are the root `DateTime` fields of the field map. The
  * only adapter-specific behavior is the sentinel predicate.
  *
  * @param options - Adapter name, sentinel predicate and description, and the
@@ -168,7 +169,7 @@ export function createCteResponseNormalizer(
     adapterName,
 
     normalize<T>(input: ResponseNormalizationInput): NormalizedResponse<T> {
-      const { response, dateFields } = input
+      const { response, fields } = input
 
       if (response.length === 0) {
         return { totalCount: 0, data: [] }
@@ -177,7 +178,11 @@ export function createCteResponseNormalizer(
       const firstRow = assertRowObject(response[0], 0, isPlainObject)
       const totalCount = extractTotalCount(firstRow[TOTAL_RECORDS_KEY])
 
-      const dateFieldSet = new Set(dateFields)
+      const dateColumns = new Set(
+        fields
+          .filter((node) => node.type === "DateTime")
+          .map((node) => node.column)
+      )
 
       const data: T[] = []
 
@@ -207,7 +212,7 @@ export function createCteResponseNormalizer(
             continue
           }
 
-          output[key] = dateFieldSet.has(key)
+          output[key] = dateColumns.has(key)
             ? convertDateValue(row[key], key)
             : row[key]
         }

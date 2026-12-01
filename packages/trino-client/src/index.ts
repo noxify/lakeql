@@ -31,6 +31,7 @@ export type {
   Auth,
   BasicAuth,
   BearerAuth,
+  ClientNamedTypeSignature,
   ClientTypeSignature,
   ClientTypeSignatureParameter,
   Column,

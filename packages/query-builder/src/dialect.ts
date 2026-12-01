@@ -24,8 +24,11 @@ export interface QueryDialect {
   createQueryCompiler: () => QueryCompiler
   /** Creates the Kysely database introspector for the target backend. */
   createIntrospector: (db: Kysely<unknown>) => DatabaseIntrospector
-  /** Wraps a column name in the backend-specific timestamp-to-unix conversion function. */
-  toUnixTimestamp: (field: string) => RawBuilder<unknown>
+  /**
+   * Wraps a column in the backend-specific timestamp-to-unix conversion
+   * function. The column name is quoted by the dialect as one identifier.
+   */
+  toUnixTimestamp: (column: string) => RawBuilder<unknown>
   /** Returns a raw SQL fragment for limit/offset pagination. */
   pagination: (limit: number, offset?: number) => RawBuilder<unknown>
   /**

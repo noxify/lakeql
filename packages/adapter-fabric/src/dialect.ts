@@ -32,8 +32,8 @@ export const fabricDialect: QueryDialect = {
   createAdapter: () => new MssqlAdapter(),
   createQueryCompiler: () => new MssqlQueryCompiler(),
   createIntrospector: (db) => new MssqlIntrospector(db),
-  toUnixTimestamp: (field) =>
-    sql.raw(`DATEDIFF(SECOND, '1970-01-01', ${field})`),
+  toUnixTimestamp: (column) =>
+    sql`DATEDIFF(SECOND, '1970-01-01', ${sql.id(column)})`,
   pagination: (limit, offset) =>
     sql.raw(`OFFSET ${offset ?? 0} ROWS FETCH NEXT ${limit} ROWS ONLY`),
   // T-SQL has no boolean literal; use 1 for the record-present sentinel.

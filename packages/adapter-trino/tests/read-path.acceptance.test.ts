@@ -18,9 +18,7 @@ import { trinoResponseNormalizer } from "../src/normalizer"
  * and field names exist only in the column's `typeSignature` (verified against
  * a local Trino with the Hive connector; Hive stores them in lower case).
  *
- * Tests that describe 2.0 behavior are marked `it.fails` until the phase that
- * delivers them; that phase removes the marker. The input uses the 2.0 field
- * map (`fields`), which does not exist in the 1.x read input yet.
+ * The input carries the 2.0 field map (`fields`).
  */
 
 interface FieldNode {
@@ -106,6 +104,7 @@ const shippingSignature = rowSignature([
   ["city", "varchar"],
 ])
 
+const shippingTimestampSignature = rowSignature([["delivered at", "timestamp"]])
 const itemsSignature = {
   rawType: "array",
   arguments: [
@@ -117,32 +116,6 @@ const itemsSignature = {
       ]),
     },
   ],
-}
-
-/**
- * The 1.x read input the generated code passes today: a flat API name → column
- * map across all levels and the raw names of `DateTime` fields. Phase 3
- * removes this helper together with the `it.fails` markers; it keeps the
- * expected failures below about behavior instead of a missing input key.
- */
-function legacyInput(nodes: FieldNode[]) {
-  const transformFields: Record<string, string> = {}
-  const dateFields: string[] = []
-  const visit = (level: FieldNode[]) => {
-    for (const node of level) {
-      if (node.name !== node.column) {
-        transformFields[node.name] = node.column
-      }
-      if (node.type === "DateTime") {
-        dateFields.push(node.column)
-      }
-      if (node.children) {
-        visit(node.children)
-      }
-    }
-  }
-  visit(nodes)
-  return { transformFields, dateFields }
 }
 
 function column(name: string, type: string, typeSignature?: unknown): Column {
@@ -203,7 +176,6 @@ function harness(columns: Column[], values: unknown[]): Harness {
         schema,
         context: {},
         fields,
-        ...legacyInput(fields),
         ...input,
       } as unknown as DataSourceReadInput),
     sql: () => String(query.mock.calls[0]?.[0].sql),
@@ -211,7 +183,7 @@ function harness(columns: Column[], values: unknown[]): Harness {
 }
 
 describe("read path with transformed columns", () => {
-  it.fails("maps a transformed root column to its API name", async () => {
+  it("maps a transformed root column to its API name", async () => {
     const h = harness([column("Order-Line", "varchar")], ["A-1"])
 
     const { nodes } = await h.read({ selectFields: ["order_line"] })
@@ -232,7 +204,7 @@ describe("read path with transformed columns", () => {
     expect(h.sql()).toMatch(/where\s+"Region Code"\s+=/u)
   })
 
-  it.fails("maps a nested Object delivered as a positional ROW", async () => {
+  it("maps a nested Object delivered as a positional ROW", async () => {
     const h = harness(
       [column("shipping", "row(...)", shippingSignature)],
       [["Main Street", "Berlin"]]
@@ -245,7 +217,7 @@ describe("read path with transformed columns", () => {
     })
   })
 
-  it.fails("maps an Array of Object delivered as positional ROW values", async () => {
+  it("maps an Array of Object delivered as positional ROW values", async () => {
     const h = harness(
       [column("items", "array(row(...))", itemsSignature)],
       [
@@ -268,7 +240,7 @@ describe("read path with transformed columns", () => {
 })
 
 describe("read path with date columns", () => {
-  it.fails("converts a DateTime column with a space and a hyphen through a quoted identifier", async () => {
+  it("converts a DateTime column with a space and a hyphen through a quoted identifier", async () => {
     const h = harness(
       [column("Event Time", "double"), column("Created-At", "double")],
       [1_767_323_045.123, 1_767_323_046]
@@ -286,7 +258,7 @@ describe("read path with date columns", () => {
     })
   })
 
-  it.fails("leaves a Date column unconverted", async () => {
+  it("leaves a Date column unconverted", async () => {
     const h = harness([column("Order.Date", "date")], ["2026-01-02"])
 
     const { nodes } = await h.read({ selectFields: ["order_date"] })
@@ -297,7 +269,7 @@ describe("read path with date columns", () => {
 })
 
 describe("read path sorting", () => {
-  it.fails("sorts on a column containing a dot as one quoted identifier", async () => {
+  it("sorts on a column containing a dot as one quoted identifier", async () => {
     const h = harness([column("Order.Date", "date")], ["2026-01-02"])
 
     await h.read({
@@ -308,7 +280,7 @@ describe("read path sorting", () => {
     expect(h.sql()).toMatch(/order by\s+"Order\.Date"\s+asc/iu)
   })
 
-  it.fails("sorts on a column containing a space", async () => {
+  it("sorts on a column containing a space", async () => {
     const h = harness([column("Region Code", "varchar")], ["EU"])
 
     await h.read({
@@ -320,59 +292,51 @@ describe("read path sorting", () => {
   })
 })
 
-describe("how nested values arrive today", () => {
-  /** Today's read input: a flat name map and a date list, no field map. */
-  const todayInput = {
-    fields: undefined,
-    transformFields: {},
-    dateFields: [] as string[],
-  }
-
-  it("passes a nested ROW through as a positional array (no field names)", async () => {
-    const h = harness(
-      [column("shipping", "row(...)", shippingSignature)],
-      [["Main Street", "Berlin"]]
-    )
-
-    const { nodes } = await h.read({
-      ...todayInput,
-      selectFields: ["shipping"],
-      schema: {
-        type: "object",
-        properties: { shipping: { type: "object", properties: {} } },
-      },
-    })
-
-    expect(nodes[0]).toMatchObject({ shipping: ["Main Street", "Berlin"] })
-  })
-
+describe("nested values", () => {
   it("keeps a nested DateTime as the raw Trino timestamp string (not converted)", async () => {
-    // Object values are not what Trino delivers today; this records what the
-    // transformer does with a nested DateTime once an object reaches it:
-    // date conversion applies to top-level columns only (OQ2: known limitation).
+    // Date conversion applies to root columns only (known limitation): a
+    // nested timestamp reaches the response as Trino delivers it.
     const h = harness(
-      [column("shipping", "row(...)", shippingSignature)],
-      [{ delivered_at: "2026-01-02 03:04:05.123" }]
+      [column("shipping", "row(...)", shippingTimestampSignature)],
+      [["2026-01-02 03:04:05.123"]]
     )
-
     const { nodes } = await h.read({
-      ...todayInput,
       selectFields: ["shipping"],
+      fields: [
+        {
+          name: "shipping",
+          column: "shipping",
+          type: "Object",
+          children: [
+            { name: "delivered_at", column: "Delivered At", type: "DateTime" },
+          ],
+        },
+      ],
       schema: {
         type: "object",
         properties: {
           shipping: {
             type: "object",
             properties: {
-              delivered_at: { format: "date-time", type: "string" },
+              "Delivered At": { format: "date-time", type: "string" },
             },
           },
         },
       },
     })
-
     expect(nodes[0]).toMatchObject({
       shipping: { delivered_at: "2026-01-02 03:04:05.123" },
+    })
+  })
+
+  it("keeps a ROW value that already arrives as an object", async () => {
+    const h = harness(
+      [column("shipping", "row(...)", shippingSignature)],
+      [{ "street name": "Main Street", city: "Berlin" }]
+    )
+    const { nodes } = await h.read({ selectFields: ["shipping"] })
+    expect(nodes[0]).toMatchObject({
+      shipping: { street_name: "Main Street", city: "Berlin" },
     })
   })
 })

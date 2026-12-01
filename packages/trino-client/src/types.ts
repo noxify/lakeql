@@ -127,19 +127,21 @@ export interface ClientTypeSignature {
 }
 
 /**
- * Parameter for type signatures (discriminated union).
+ * Named field of a `row` type signature. The field name is absent for
+ * anonymous row fields.
+ */
+export interface ClientNamedTypeSignature {
+  fieldName?: { name: string; delimited?: boolean }
+  typeSignature: ClientTypeSignature
+}
+/**
+ * Parameter for type signatures (discriminated union), as sent on the wire:
+ * every variant carries its payload in `value`.
  */
 export type ClientTypeSignatureParameter =
-  | { kind: "TYPE"; typeSignature: ClientTypeSignature }
-  | { kind: "LONG"; longLiteral: number }
-  | {
-      kind: "VARIABLE"
-      namedTypeSignature: {
-        name?: string
-        typeSignature: ClientTypeSignature
-      }
-    }
-
+  | { kind: "TYPE"; value: ClientTypeSignature }
+  | { kind: "NAMED_TYPE"; value: ClientNamedTypeSignature }
+  | { kind: "LONG"; value: number }
 /**
  * Column definition in query results.
  */

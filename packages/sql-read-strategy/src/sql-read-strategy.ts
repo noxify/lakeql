@@ -139,10 +139,7 @@ export function createSqlReadStrategy(
           direction: "asc" | "desc"
         }[],
         paging: { limit, offset },
-        transformFields: input.transformFields
-          ? Object.fromEntries(Object.entries(input.transformFields))
-          : undefined,
-        dateFields: [...input.dateFields],
+        fields: input.fields,
       })
 
       const { sql } = compiled
@@ -160,21 +157,19 @@ export function createSqlReadStrategy(
       const normalizationInput: ResponseNormalizationInput = {
         response: rows,
         selectFields: input.selectFields,
-        transformFields: input.transformFields,
-        dateFields: input.dateFields,
+        fields: input.fields,
         schema: input.schema,
       }
       const normalized =
         normalizer.normalize<Record<string, unknown>>(normalizationInput)
 
       // 7b. Apply schema-aware transformation to the keyed records.
-      // transformFields maps source field names to result aliases; the
-      // transformer applies it at every schema level (nested fields that
-      // SQL aliases cannot reach).
+      // The field map renames columns to API names at every schema level
+      // (nested fields that SQL aliases cannot reach).
       const transformed = transformRecords({
         records: normalized.data,
         schema: input.schema as TransformSchema,
-        fieldMapping: input.transformFields,
+        fields: input.fields,
       })
 
       // 8. Construct final pageInfo from actual totalCount

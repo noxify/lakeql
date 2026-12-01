@@ -5,13 +5,13 @@
  * and also with helping to solve the type issues <3
  * https://www.answeroverflow.com/m/1228457827572645908
  */
+import type { EndpointFieldNode } from "@lakeql/datasource"
 import type { FieldNode, GraphQLResolveInfo, SelectionNode } from "graphql"
 import { GraphQLError } from "graphql"
 import type {
   BinaryOperator,
   ExpressionBuilder,
   ExpressionWrapper,
-  Selectable,
   SelectExpression,
   SqlBool,
 } from "kysely"
@@ -117,10 +117,10 @@ export interface GenerateQueryProps<TableDefinition> {
   /** The table name to query. */
   table: string
   /**
-   * The column names to select, derived from GraphQL field selections.
+   * The root API field names to select, derived from GraphQL field selections.
    *
    * These are plain field-name strings (as returned by {@link getSelectFields});
-   * they are resolved against the table definition when the query is built.
+   * they are resolved to columns through {@link GenerateQueryProps.fields}.
    */
   selectFields: readonly string[]
   /** The user-provided filter query (WHERE clause). */
@@ -129,10 +129,35 @@ export interface GenerateQueryProps<TableDefinition> {
   paging?: PagingInput
   /** Sort order definitions. */
   sorting: SortInput<TableDefinition>[]
-  /** Maps GraphQL field names to database column names. */
-  transformFields?: Record<string, string>
-  /** Fields that should be wrapped in adapter-specific timestamp conversion. */
-  dateFields?: string[]
+  /**
+   * Endpoint field map. Select, filter and sort names are root API names; they
+   * are resolved to columns here and quoted as identifiers. Root fields of
+   * type `DateTime` are wrapped in the dialect's timestamp conversion.
+   */
+  fields: readonly EndpointFieldNode[]
+}
+
+/**
+ * Resolves root API names to their field nodes.
+ *
+ * @param fields - Root nodes of the endpoint field map.
+ * @returns A function returning the node of an API name.
+ * @throws {Error} When the API name is not a root field of the map.
+ */
+function createFieldResolver(
+  fields: readonly EndpointFieldNode[]
+): (apiName: string) => EndpointFieldNode {
+  const byName = new Map<string, EndpointFieldNode>()
+  for (const node of fields) {
+    byName.set(node.name, node)
+  }
+  return (apiName) => {
+    const node = byName.get(apiName)
+    if (node === undefined) {
+      throw new Error(`Unknown field "${apiName}": not part of the field map`)
+    }
+    return node
+  }
 }
 
 const operatorMap: Record<string, BinaryOperator> = {
@@ -264,11 +289,11 @@ export function getFieldQuery<TableDefinition>({
 function conditionBuilder<TableDefinition>({
   eb,
   query,
-  transformFields,
+  resolveField,
 }: {
   eb: ExpressionBuilder<KyselyDatabase<TableDefinition>, "tablename">
   query: Where
-  transformFields?: Record<string, string>
+  resolveField: (apiName: string) => EndpointFieldNode
 }):
   | ExpressionWrapper<KyselyDatabase<TableDefinition>, "tablename", SqlBool>
   | undefined {
@@ -286,7 +311,7 @@ function conditionBuilder<TableDefinition>({
           const condition = conditionBuilder<TableDefinition>({
             eb,
             query: ele,
-            transformFields,
+            resolveField,
           })
 
           if (condition !== undefined) {
@@ -302,7 +327,7 @@ function conditionBuilder<TableDefinition>({
           const condition = conditionBuilder<TableDefinition>({
             eb,
             query: ele,
-            transformFields,
+            resolveField,
           })
           if (condition) {
             filters.push(condition)
@@ -319,7 +344,7 @@ function conditionBuilder<TableDefinition>({
         ).flat()
 
         // eslint-disable-next-line no-case-declarations
-        const fieldName = transformFields?.[key] ?? key
+        const fieldName = resolveField(key).column
         return getFieldQuery({
           eb,
 
@@ -498,9 +523,9 @@ export function generateQuery<TableDefinition>({
   userQuery,
   sorting,
   paging,
-  transformFields,
-  dateFields = [],
+  fields,
 }: GenerateQueryProps<TableDefinition>) {
+  const resolveField = createFieldResolver(fields)
   // init a kysely instance with the adapter's dialect
   const db = initDb<KyselyDatabase<TableDefinition>>(dialect)
 
@@ -513,8 +538,6 @@ export function generateQuery<TableDefinition>({
     tableName: table,
   })
 
-  // eslint-disable-next-line @typescript-eslint/unbound-method
-  const { ref } = db.dynamic
   const withStatement = db
     // here we calculate the total count based on the user query ( if there is any )
     // the `total_records` will be used later in the graphql `pageInfo`
@@ -531,7 +554,7 @@ export function generateQuery<TableDefinition>({
             const conditions = conditionBuilder<TableDefinition>({
               eb,
               query: normalizedQuery,
-              transformFields,
+              resolveField,
             })
 
             return conditions ?? eb.and([])
@@ -542,42 +565,11 @@ export function generateQuery<TableDefinition>({
       let query = withDb
         .selectFrom(sql.raw(tableName) as unknown as "tablename")
         .select(
-          selectFields.map((field) => {
-            if (dateFields.includes(field as unknown as string)) {
-              if (transformFields?.[field as unknown as string]) {
-                const transformedName = transformFields[
-                  field as unknown as string
-                ] as string
-                return dialect
-                  .toUnixTimestamp(transformedName)
-                  .as(transformedName as unknown as string)
-              }
-
-              return dialect
-                .toUnixTimestamp(field as unknown as string)
-                .as(field as unknown as string)
-            }
-            // use the transformed name, if there is one for the current field
-            if (transformFields?.[field as unknown as string]) {
-              return (
-                sql
-                  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-                  .id(transformFields[field as unknown as string]!)
-                  .as(
-                    transformFields[
-                      field as unknown as string
-                    ] as unknown as string
-                  )
-              )
-            }
-
-            if (typeof field === "string") {
-              return ref<Extract<keyof Selectable<TableDefinition>, string>>(
-                field
-              )
-            }
-
-            return field
+          selectFields.map((apiName) => {
+            const { column, type } = resolveField(apiName)
+            return type === "DateTime"
+              ? dialect.toUnixTimestamp(column).as(column)
+              : sql.id(column).as(column)
           })
         )
         // Sentinel column read back by the response normalizer: after the FULL
@@ -594,7 +586,7 @@ export function generateQuery<TableDefinition>({
             const conditions = conditionBuilder<TableDefinition>({
               eb,
               query: normalizedQuery,
-              transformFields,
+              resolveField,
             })
 
             return conditions ?? eb.and([])
@@ -606,14 +598,12 @@ export function generateQuery<TableDefinition>({
       // otherwise there is a risk that the user
       // will get the same result while using the paging
       for (const sort of sorting) {
-        const fieldName = (transformFields?.[sort.field as unknown as string] ||
-          sort.field) as unknown as string
+        const { column } = resolveField(sort.field as unknown as string)
         query = query.orderBy(
-          fieldName,
+          sql.id(column),
           sort.direction.toLowerCase() as "asc" | "desc"
         )
       }
-
       // add paging using dialect-specific pagination
       const limit = paging?.limit ?? 100
       const offset = paging?.offset

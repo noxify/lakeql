@@ -33,6 +33,7 @@ import { trinoDialect } from "./dialect"
 import { classifyTrinoError } from "./errors"
 import { createTrinoInsertWriteStrategy } from "./insert-write-strategy"
 import { trinoResponseNormalizer } from "./normalizer"
+import { normalizeRowValue } from "./row-values"
 import {
   escapeLiteral,
   parseTrinoColumnType,
@@ -97,6 +98,8 @@ function isRowZipperError(error: unknown): error is RowZipperError {
  *   comparison.
  * - Preserves `null`, `0`, `false`, and empty-string values without
  *   truthiness checks.
+ * - Delivers nested `ROW` values as objects keyed by field name, taken from
+ *   the column's `typeSignature` (see `normalizeRowValue`).
  *
  * @param row     - Positional values from the TrinoClient.
  * @param columns - Column metadata supplied by the TrinoClient for
@@ -130,7 +133,7 @@ function zipRow(row: unknown[], columns: Column[]): Record<string, unknown> {
   for (let i = 0; i < columns.length; i += 1) {
     // Safety: bounds are guarded by the length-match check above.
     const col = columns[i] as Column
-    record[col.name] = row[i]
+    record[col.name] = normalizeRowValue(row[i], col.typeSignature)
   }
 
   return record

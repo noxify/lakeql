@@ -3,12 +3,15 @@
  *
  * Runs after an adapter's `ResponseNormalizer` has decoded the wire protocol
  * into keyed records. Walks each record against a schema, converting nested
- * objects and arrays, applying field mapping, and normalizing null-ish scalar
- * values. It never branches on adapter names and never decodes date/timestamp
- * or timezone information — that stays adapter-owned in the normalizer.
+ * objects and arrays, renaming columns to API names through the endpoint
+ * field map, and normalizing null-ish scalar values. It never branches on
+ * adapter names and never decodes date/timestamp or timezone information —
+ * that stays adapter-owned in the normalizer.
  *
  * @module
  */
+
+import type { EndpointFieldNode } from "@lakeql/datasource"
 
 /**
  * Minimal JSON-Schema subset interpreted by {@link transformRecords}.
@@ -16,7 +19,7 @@
 export interface TransformSchema {
   /** JSON-Schema type. Only `"object"` and `"array"` trigger recursion. */
   type?: string
-  /** Property schemas for `"object"` types, keyed by SOURCE field name. */
+  /** Property schemas for `"object"` types, keyed by the real column. */
   properties?: Record<string, TransformSchema>
   /** Item schema for `"array"` types. */
   items?: TransformSchema
@@ -31,13 +34,11 @@ export interface TransformRecordsInput {
   /** Schema used to interpret nested object/array fields. */
   schema: TransformSchema
   /**
-   * Field renaming, direction SOURCE key → TARGET key.
-   *
-   * Top-level fields are typically already renamed by the query dialect via
-   * SQL aliases, so this mapping is primarily relevant for fields nested
-   * inside object/array structures where SQL aliases cannot reach.
+   * Endpoint field map for the record level. Each schema property is looked
+   * up by its column, case-insensitively, to get the API name and the
+   * children of the next level. Properties without a node are skipped.
    */
-  fieldMapping?: Readonly<Record<string, string>>
+  fields: readonly EndpointFieldNode[]
 }
 
 /**
@@ -49,38 +50,72 @@ function isStructuralType(type: string | undefined): boolean {
 }
 
 /**
+ * Indexes the nodes of one level by their lower-cased column.
+ *
+ * Trino and the Hive metastore store nested field names in lower case, so a
+ * nested value can arrive under a different case than the real column.
+ */
+function indexByColumn(
+  nodes: readonly EndpointFieldNode[]
+): Map<string, EndpointFieldNode> {
+  const index = new Map<string, EndpointFieldNode>()
+  for (const node of nodes) {
+    index.set(node.column.toLowerCase(), node)
+  }
+  return index
+}
+
+/**
+ * Reads the value stored for a column: the exact key first, then a
+ * case-insensitive match.
+ */
+function readColumn(
+  record: Readonly<Record<string, unknown>>,
+  column: string
+): unknown {
+  if (Object.hasOwn(record, column)) {
+    return record[column]
+  }
+  const lowered = column.toLowerCase()
+  for (const key of Object.keys(record)) {
+    if (key.toLowerCase() === lowered) {
+      return record[key]
+    }
+  }
+  return undefined
+}
+
+/**
  * Transforms a single record against an object schema.
  *
  * @param record - The keyed record to transform.
  * @param schema - Object schema whose `properties` drive field iteration.
- * @param fieldMapping - SOURCE → TARGET field renaming applied at this level.
- * @returns A new record with mapped keys and schema-driven nested handling.
+ * @param nodes - Field map nodes of this level.
+ * @returns A new record keyed by API names with schema-driven nested handling.
  */
 function transformObjectRecord(
   record: Record<string, unknown>,
   schema: TransformSchema,
-  fieldMapping: Readonly<Record<string, string>>
+  nodes: readonly EndpointFieldNode[]
 ): Record<string, unknown> {
   const properties = schema.properties ?? {}
+  const byColumn = indexByColumn(nodes)
   const result: Record<string, unknown> = {}
-
   // Iterate schema properties: fields present on the record but absent from
   // the schema are skipped (unknown fields); fields declared in the schema
   // are transformed, with missing scalar values normalized to null.
-  for (const sourceKey of Object.keys(properties)) {
-    const fieldSchema = properties[sourceKey]
-    if (fieldSchema === undefined) {
+  for (const column of Object.keys(properties)) {
+    const fieldSchema = properties[column]
+    const node = byColumn.get(column.toLowerCase())
+    if (fieldSchema === undefined || node === undefined) {
       continue
     }
-
-    const targetKey = fieldMapping[sourceKey] ?? sourceKey
-    result[targetKey] = transformValue(
-      record[sourceKey],
+    result[node.name] = transformValue(
+      readColumn(record, column),
       fieldSchema,
-      fieldMapping
+      node.children ?? []
     )
   }
-
   return result
 }
 
@@ -95,7 +130,7 @@ function transformObjectRecord(
 function transformValue(
   value: unknown,
   schema: TransformSchema,
-  fieldMapping: Readonly<Record<string, string>>
+  nodes: readonly EndpointFieldNode[]
 ): unknown {
   if (schema.type === "object") {
     if (value === null || value === undefined) {
@@ -108,10 +143,9 @@ function transformValue(
     return transformObjectRecord(
       value as Record<string, unknown>,
       schema,
-      fieldMapping
+      nodes
     )
   }
-
   if (schema.type === "array") {
     if (value === null || value === undefined) {
       return null
@@ -119,18 +153,13 @@ function transformValue(
     if (!Array.isArray(value)) {
       return value
     }
-
     const itemSchema = schema.items
     // Arrays of scalars (or no item schema) pass through unchanged.
     if (itemSchema === undefined || !isStructuralType(itemSchema.type)) {
       return value
     }
-
-    return value.map((element) =>
-      transformValue(element, itemSchema, fieldMapping)
-    )
+    return value.map((element) => transformValue(element, itemSchema, nodes))
   }
-
   // Scalar field: normalize null-ish to null, otherwise preserve.
   return value ?? null
 }
@@ -138,15 +167,12 @@ function transformValue(
 /**
  * Transforms keyed raw records against a schema.
  *
- * @param input - Records, schema, and optional field mapping.
- * @returns A new array of transformed records.
+ * @param input - Records, schema, and the field map of the root level.
+ * @returns A new array of transformed records keyed by API names.
  */
 export function transformRecords(
   input: TransformRecordsInput
 ): Record<string, unknown>[] {
-  const { records, schema, fieldMapping = {} } = input
-
-  return records.map((record) =>
-    transformObjectRecord(record, schema, fieldMapping)
-  )
+  const { records, schema, fields } = input
+  return records.map((record) => transformObjectRecord(record, schema, fields))
 }

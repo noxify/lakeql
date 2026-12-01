@@ -33,7 +33,7 @@ export const trinoDialect: QueryDialect = {
   createAdapter: () => new PostgresAdapter(),
   createQueryCompiler: () => new PostgresQueryCompiler(),
   createIntrospector: (db) => new PostgresIntrospector(db),
-  toUnixTimestamp: (field) => sql.raw(`to_unixtime(${field})`),
+  toUnixTimestamp: (column) => sql`to_unixtime(${sql.id(column)})`,
   pagination: (limit, offset) =>
     offset && offset > 0
       ? sql.raw(`FETCH NEXT ${limit} ROWS ONLY`)

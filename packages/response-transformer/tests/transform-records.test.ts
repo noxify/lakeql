@@ -1,7 +1,25 @@
+import type { EndpointFieldNode } from "@lakeql/datasource"
 import { describe, expect, it } from "vitest"
 
 import { transformRecords } from "../src/transform-records"
 import type { TransformSchema } from "../src/transform-records"
+
+/**
+ * Derives a field map where every API name equals its column from a schema.
+ */
+function identityFields(schema: TransformSchema): EndpointFieldNode[] {
+  return Object.entries(schema.properties ?? {}).map(([column, property]) => {
+    const nested = property.type === "array" ? property.items : property
+    const children =
+      nested?.type === "object" ? identityFields(nested) : undefined
+    return {
+      column,
+      name: column,
+      type: property.type === "object" ? "Object" : "String",
+      ...(children === undefined ? {} : { children }),
+    }
+  })
+}
 
 describe(transformRecords, () => {
   describe("scalar fields", () => {
@@ -18,6 +36,7 @@ describe(transformRecords, () => {
       const result = transformRecords({
         records: [{ name: "Alice", age: 30, active: true }],
         schema,
+        fields: identityFields(schema),
       })
 
       expect(result).toStrictEqual([{ name: "Alice", age: 30, active: true }])
@@ -36,6 +55,7 @@ describe(transformRecords, () => {
       const result = transformRecords({
         records: [{ a: null, b: undefined, c: "x" }],
         schema,
+        fields: identityFields(schema),
       })
 
       expect(result).toStrictEqual([{ a: null, b: null, c: "x" }])
@@ -53,6 +73,7 @@ describe(transformRecords, () => {
       const result = transformRecords({
         records: [{ present: "here" }],
         schema,
+        fields: identityFields(schema),
       })
 
       expect(result).toStrictEqual([{ present: "here", absent: null }])
@@ -71,6 +92,7 @@ describe(transformRecords, () => {
       const result = transformRecords({
         records: [{ count: 0, flag: false, label: "" }],
         schema,
+        fields: identityFields(schema),
       })
 
       expect(result).toStrictEqual([{ count: 0, flag: false, label: "" }])
@@ -89,6 +111,7 @@ describe(transformRecords, () => {
       const result = transformRecords({
         records: [{ keep: "yes", drop: "no", extra: 42 }],
         schema,
+        fields: identityFields(schema),
       })
 
       expect(result).toStrictEqual([{ keep: "yes" }])
@@ -119,6 +142,7 @@ describe(transformRecords, () => {
           },
         ],
         schema,
+        fields: identityFields(schema),
       })
 
       expect(result).toStrictEqual([
@@ -140,6 +164,7 @@ describe(transformRecords, () => {
       const result = transformRecords({
         records: [{ nested: null }],
         schema,
+        fields: identityFields(schema),
       })
 
       expect(result).toStrictEqual([{ nested: null }])
@@ -158,6 +183,7 @@ describe(transformRecords, () => {
       const result = transformRecords({
         records: [{ tags: ["a", "b", "c"] }],
         schema,
+        fields: identityFields(schema),
       })
 
       expect(result).toStrictEqual([{ tags: ["a", "b", "c"] }])
@@ -190,6 +216,7 @@ describe(transformRecords, () => {
           },
         ],
         schema,
+        fields: identityFields(schema),
       })
 
       expect(result).toStrictEqual([
@@ -216,6 +243,7 @@ describe(transformRecords, () => {
       const result = transformRecords({
         records: [{ items: [] }],
         schema,
+        fields: identityFields(schema),
       })
 
       expect(result).toStrictEqual([{ items: [] }])
@@ -235,53 +263,55 @@ describe(transformRecords, () => {
       const result = transformRecords({
         records: [{ payload: raw }],
         schema,
+        fields: identityFields(schema),
       })
 
       expect(result).toStrictEqual([{ payload: raw }])
     })
   })
 
-  describe("field mapping (source -> target)", () => {
+  describe("field map (column -> API name)", () => {
     it("renames top-level fields", () => {
       const schema: TransformSchema = {
         type: "object",
-        properties: {
-          user_name: { type: "string" },
-        },
+        properties: { "User-Name": { type: "string" } },
       }
-
       const result = transformRecords({
-        records: [{ user_name: "Alice" }],
+        records: [{ "User-Name": "Alice" }],
         schema,
-        fieldMapping: { user_name: "userName" },
+        fields: [{ column: "User-Name", name: "user_name", type: "String" }],
       })
-
-      expect(result).toStrictEqual([{ userName: "Alice" }])
+      expect(result).toStrictEqual([{ user_name: "Alice" }])
     })
 
-    it("renames nested object fields", () => {
+    it("renames nested object fields through the children", () => {
       const schema: TransformSchema = {
         type: "object",
         properties: {
           addr: {
             type: "object",
-            properties: {
-              zip_code: { type: "string" },
-            },
+            properties: { "Zip Code": { type: "string" } },
           },
         },
       }
-
       const result = transformRecords({
-        records: [{ addr: { zip_code: "10115" } }],
+        records: [{ addr: { "Zip Code": "10115" } }],
         schema,
-        fieldMapping: { addr: "address", zip_code: "zipCode" },
+        fields: [
+          {
+            children: [
+              { column: "Zip Code", name: "zip_code", type: "String" },
+            ],
+            column: "addr",
+            name: "address",
+            type: "Object",
+          },
+        ],
       })
-
-      expect(result).toStrictEqual([{ address: { zipCode: "10115" } }])
+      expect(result).toStrictEqual([{ address: { zip_code: "10115" } }])
     })
 
-    it("renames fields inside array items", () => {
+    it("renames fields inside array items and passes scalar arrays through", () => {
       const schema: TransformSchema = {
         type: "object",
         properties: {
@@ -289,37 +319,71 @@ describe(transformRecords, () => {
             type: "array",
             items: {
               type: "object",
-              properties: { field_a: { type: "string" } },
+              properties: { "Field A": { type: "string" } },
             },
           },
+          tags: { type: "array", items: { type: "string" } },
         },
       }
-
       const result = transformRecords({
-        records: [{ rows: [{ field_a: "x" }, { field_a: "y" }] }],
+        records: [
+          { rows: [{ "Field A": "x" }, { "Field A": "y" }], tags: ["a"] },
+        ],
         schema,
-        fieldMapping: { field_a: "fieldA" },
+        fields: [
+          {
+            children: [{ column: "Field A", name: "field_a", type: "String" }],
+            column: "rows",
+            name: "rows",
+            type: "Array",
+          },
+          { column: "tags", name: "tags", type: "Array" },
+        ],
       })
-
       expect(result).toStrictEqual([
-        { rows: [{ fieldA: "x" }, { fieldA: "y" }] },
+        { rows: [{ field_a: "x" }, { field_a: "y" }], tags: ["a"] },
       ])
     })
 
-    it("uses the original name when no mapping entry exists", () => {
+    it("reads nested values delivered in lower case", () => {
       const schema: TransformSchema = {
         type: "object",
         properties: {
-          kept: { type: "string" },
+          Shipping: {
+            type: "object",
+            properties: { "Street Name": { type: "string" } },
+          },
         },
       }
-
       const result = transformRecords({
-        records: [{ kept: "v" }],
+        records: [{ Shipping: { "street name": "Main Street" } }],
         schema,
-        fieldMapping: { other: "renamed" },
+        fields: [
+          {
+            children: [
+              { column: "Street Name", name: "street_name", type: "String" },
+            ],
+            column: "Shipping",
+            name: "shipping",
+            type: "Object",
+          },
+        ],
       })
+      expect(result).toStrictEqual([
+        { shipping: { street_name: "Main Street" } },
+      ])
+    })
 
+    it("skips schema properties that have no node in the map", () => {
+      const schema: TransformSchema = {
+        type: "object",
+        properties: { kept: { type: "string" }, extra: { type: "string" } },
+      }
+      const result = transformRecords({
+        records: [{ kept: "v", extra: "w" }],
+        schema,
+        fields: [{ column: "kept", name: "kept", type: "String" }],
+      })
       expect(result).toStrictEqual([{ kept: "v" }])
     })
   })
@@ -334,6 +398,7 @@ describe(transformRecords, () => {
       const result = transformRecords({
         records: [{ n: 1 }, { n: 2 }, { n: 3 }],
         schema,
+        fields: identityFields(schema),
       })
 
       expect(result).toStrictEqual([{ n: 1 }, { n: 2 }, { n: 3 }])
@@ -345,7 +410,7 @@ describe(transformRecords, () => {
         properties: { n: { type: "number" } },
       }
 
-      const result = transformRecords({ records: [], schema })
+      const result = transformRecords({ records: [], schema, fields: [] })
 
       expect(result).toStrictEqual([])
     })
