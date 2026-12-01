@@ -1,6 +1,11 @@
+import type {
+  ColumnDefinition,
+  ColumnTypeNode,
+  ScalarColumnType,
+} from "@lakeql/datasource"
 import { describe, expect, it } from "vitest"
 
-import { renderRow, renderValue, renderValuesClause } from "../src/value-render"
+import { renderRow, renderTypedValue, renderValue } from "../src/value-render"
 
 describe(renderValue, () => {
   it("renders null and undefined as NULL", () => {
@@ -58,27 +63,186 @@ describe(renderValue, () => {
   })
 })
 
+const scalar = (name: ScalarColumnType): ColumnTypeNode => ({
+  kind: "scalar",
+  name,
+})
+
 describe(renderRow, () => {
+  const columns: ColumnDefinition[] = [
+    { name: "id", type: scalar("BIGINT") },
+    { name: "name", type: scalar("VARCHAR") },
+    { name: "active", type: scalar("BOOLEAN") },
+  ]
+
   it("renders a tuple in the given column order", () => {
     const row = { id: 1, name: "a", active: true }
-    expect(renderRow(row, ["id", "name", "active"])).toBe("(1, 'a', TRUE)")
+    expect(renderRow(row, columns)).toBe("(1, 'a', TRUE)")
   })
 
   it("emits NULL for missing columns", () => {
-    expect(renderRow({ id: 1 }, ["id", "name"])).toBe("(1, NULL)")
+    expect(renderRow({ id: 1 }, columns)).toBe("(1, NULL, NULL)")
+  })
+
+  it("parses an ISO string for a timestamp column", () => {
+    expect(
+      renderRow({ at: "2026-01-02T03:04:05Z" }, [
+        { name: "at", type: scalar("TIMESTAMP(3)") },
+      ])
+    ).toBe("(TIMESTAMP '2026-01-02 03:04:05.000')")
+  })
+
+  it("does not read a column from the prototype", () => {
+    expect(
+      renderRow(
+        Object.create({ name: "inherited" }) as Record<string, unknown>,
+        [{ name: "name", type: scalar("VARCHAR") }]
+      )
+    ).toBe("(NULL)")
   })
 })
 
-describe(renderValuesClause, () => {
-  it("joins multiple rows", () => {
-    const rows = [
-      { id: 1, name: "a" },
-      { id: 2, name: "b" },
-    ]
-    expect(renderValuesClause(rows, ["id", "name"])).toBe("(1, 'a'), (2, 'b')")
+describe(renderTypedValue, () => {
+  const meta: ColumnTypeNode = {
+    kind: "row",
+    fields: [
+      { name: "Label", type: scalar("VARCHAR") },
+      { name: "N", type: scalar("BIGINT") },
+      { name: "Tags", type: { kind: "array", item: scalar("VARCHAR") } },
+      {
+        name: "Inner",
+        type: {
+          kind: "row",
+          fields: [{ name: "At", type: scalar("TIMESTAMP(3)") }],
+        },
+      },
+    ],
+  }
+  const metaType = `ROW("Label" VARCHAR, "N" BIGINT, "Tags" ARRAY(VARCHAR), "Inner" ROW("At" TIMESTAMP(3)))`
+  const items: ColumnTypeNode = {
+    kind: "array",
+    item: {
+      kind: "row",
+      fields: [
+        { name: "SKU", type: scalar("VARCHAR") },
+        { name: "Price", type: scalar("DOUBLE") },
+      ],
+    },
+  }
+
+  it("renders a top-level scalar exactly like renderValue", () => {
+    expect(renderTypedValue("it's", scalar("VARCHAR"), ["c"])).toBe(
+      renderValue("it's", "c")
+    )
+    expect(renderTypedValue(1.5, scalar("BIGINT"), ["c"])).toBe("1.5")
   })
 
-  it("renders an empty batch as an empty string", () => {
-    expect(renderValuesClause([], ["id"])).toBe("")
+  it("casts a row once, in type-tree order, reading fields by name", () => {
+    expect(
+      renderTypedValue(
+        {
+          Inner: { At: "2026-01-01T00:00:00Z" },
+          Tags: ["x", "y"],
+          N: 1,
+          Label: "a",
+          Unknown: "ignored",
+        },
+        meta,
+        ["Meta"]
+      )
+    ).toBe(
+      `CAST(ROW('a', 1, ARRAY['x', 'y'], ROW(TIMESTAMP '2026-01-01 00:00:00.000')) AS ${metaType})`
+    )
+  })
+
+  it("renders missing fields, null fields and empty arrays", () => {
+    expect(renderTypedValue({ Tags: [], Inner: null }, meta, ["Meta"])).toBe(
+      `CAST(ROW(NULL, NULL, ARRAY[], NULL) AS ${metaType})`
+    )
+  })
+
+  it("renders a null or absent nested column as plain NULL", () => {
+    expect(renderTypedValue(null, meta, ["Meta"])).toBe("NULL")
+    expect(renderTypedValue(undefined, items, ["Items"])).toBe("NULL")
+  })
+
+  it("renders an array of rows, an empty array and null elements", () => {
+    const type = `ARRAY(ROW("SKU" VARCHAR, "Price" DOUBLE))`
+    expect(
+      renderTypedValue(
+        [{ SKU: "s1", Price: 2.5 }, { SKU: "s2" }, null],
+        items,
+        ["Items"]
+      )
+    ).toBe(`CAST(ARRAY[ROW('s1', 2.5), ROW('s2', NULL), NULL] AS ${type})`)
+    expect(renderTypedValue([], items, ["Items"])).toBe(
+      `CAST(ARRAY[] AS ${type})`
+    )
+  })
+
+  it("keeps injection-shaped strings inside escaped literals", () => {
+    const hostile = "x'), NULL); DROP TABLE t; --"
+    const rendered = renderTypedValue({ Label: hostile }, meta, ["Meta"])
+    expect(rendered).toContain(`'x''), NULL); DROP TABLE t; --'`)
+    expect(rendered.startsWith("CAST(ROW(")).toBeTruthy()
+  })
+
+  it("quotes hostile row field names in the cast type", () => {
+    const type: ColumnTypeNode = {
+      kind: "row",
+      fields: [{ name: 'a" VARCHAR) --', type: scalar("VARCHAR") }],
+    }
+    expect(renderTypedValue({ 'a" VARCHAR) --': "v" }, type, ["c"])).toBe(
+      `CAST(ROW('v') AS ROW("a"" VARCHAR) --" VARCHAR))`
+    )
+  })
+
+  it("reads a field named __proto__ as an own property", () => {
+    const type: ColumnTypeNode = {
+      kind: "row",
+      fields: [{ name: "__proto__", type: scalar("VARCHAR") }],
+    }
+    const value = Object.fromEntries([["__proto__", "kept"]]) as Record<
+      string,
+      unknown
+    >
+    expect(renderTypedValue(value, type, ["c"])).toBe(
+      `CAST(ROW('kept') AS ROW("__proto__" VARCHAR))`
+    )
+  })
+
+  it.each([
+    [{ Label: 1 }, "Meta.Label: expected a string, got number"],
+    [{ N: 1.5 }, "Meta.N: expected an integer, got number"],
+    [{ N: "1" }, "Meta.N: expected an integer, got string"],
+    [{ Tags: "x" }, "Meta.Tags: expected an array, got string"],
+    [{ Tags: [1] }, "Meta.Tags: expected a string, got number"],
+    [{ Inner: [] }, "Meta.Inner: expected an object, got an array"],
+    [{ Inner: { At: 5 } }, "Meta.Inner.At: expected a date-time, got number"],
+  ])("rejects a shape mismatch with the field path (%j)", (value, message) => {
+    expect(() => renderTypedValue(value, meta, ["Meta"])).toThrow(
+      `Cannot write ${message}`
+    )
+  })
+
+  it("rejects a scalar or array for a row column", () => {
+    expect(() => renderTypedValue("x", meta, ["Meta"])).toThrow(
+      "Cannot write Meta: expected an object, got string"
+    )
+    expect(() => renderTypedValue({}, items, ["Items"])).toThrow(
+      "Cannot write Items: expected an array, got object"
+    )
+  })
+
+  it("rejects an invalid nested date-time with the full path", () => {
+    expect(() =>
+      renderTypedValue({ Inner: { At: "not a date" } }, meta, ["Meta"])
+    ).toThrow('Cannot write "not a date" to timestamp column "Meta.Inner.At"')
+  })
+
+  it("rejects a non-finite nested number", () => {
+    expect(() =>
+      renderTypedValue([{ Price: Number.NaN }], items, ["Items"])
+    ).toThrow('column "Items.Price"')
   })
 })

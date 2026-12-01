@@ -772,6 +772,7 @@ export const trinoAdapterFactory: AdapterFactory = {
         dataSourceName,
         config: {
           batchSize: insertConfig.batchSize,
+          maxStatementLength: insertConfig.maxStatementLength,
           autoCreateTable: insertConfig.autoCreateTable,
           tableProperties: insertConfig.tableProperties,
         },

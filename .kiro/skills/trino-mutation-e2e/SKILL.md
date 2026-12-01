@@ -204,6 +204,72 @@ curl -s -X POST http://localhost:4000/graphql \
 
 This strategy writes to `mutation_smoke_fla_latest` (replaced each call) and `mutation_smoke_fla_all` (extended each call); it does **not** write the base `mutation_smoke_fla` table.
 
+### Nested values (insert) — `Object`, `Array` of `Object`, scalar `Array`, nested `DateTime`
+
+The insert method writes `Object` fields as `ROW` and `Array` fields as `ARRAY` columns. Add a fourth endpoint as a code-first definition, `.smoke-endpoints/nested.endpoint.ts`:
+
+```ts
+import { defineEndpoint } from "@lakeql/endpoint"
+
+export default defineEndpoint({
+  dataSource: "trino",
+  catalog: "hive",
+  schema: "test",
+  tableName: "mutation_smoke_nested",
+  fields: {
+    id: { type: "Integer", options: { required: true } },
+    meta: {
+      type: "Object",
+      column: "Meta",
+      fields: {
+        label: { type: "String", column: "Label" },
+        seen_at: { type: "DateTime", column: "Seen At" },
+      },
+    },
+    items: {
+      type: "Array",
+      column: "Items",
+      items: {
+        type: "Object",
+        fields: { sku: { type: "String", column: "SKU" } },
+      },
+    },
+    tags: { type: "Array", items: { type: "String" } },
+  },
+  mutation: { loadStrategy: "append", writeMethod: "insert" },
+})
+```
+
+Generate it like the others (`create-endpoint --from-file ./.smoke-endpoints/nested.endpoint.ts --force`), add `mutation_smoke_nested` to the pre-flight reset and cleanup loops, and send the payload from a file to avoid shell quoting (`curl … --data @nested.json`):
+
+```json
+{
+  "query": "mutation($in:[Test_MutationSmokeNestedInput!]!){ createtestMutationSmokeNested(input:$in) }",
+  "variables": {
+    "in": [
+      {
+        "id": 1,
+        "meta": { "label": "it's", "seen_at": "2026-11-25T10:00:00Z" },
+        "items": [{ "sku": "A1" }, { "sku": "B2" }],
+        "tags": ["x"]
+      },
+      { "id": 2, "meta": null, "items": [], "tags": [] }
+    ]
+  }
+}
+```
+
+Verify through GraphQL (the read path zips `ROW` values back into objects), with `sorting` and a `filter`:
+
+```bash
+curl -s -X POST http://localhost:4000/graphql \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer dev-token-1234" \
+  -d '{"query":"{ testMutationSmokeNested(sorting:[{field:id,direction:ASC}], filter:{ id:{ in:[1,2] } }){ totalCount nodes { id meta { label } items { sku } tags } } }"}'
+```
+
+Expect row 1 with the nested object and both items, row 2 with `meta: null` and empty arrays. Do not select a nested `DateTime` (`seen_at`) yet: the read path passes Trino's raw value (`"2026-11-25 10:00:00.000"`) to the GraphQL `DateTime` scalar, which rejects it with a field error (known limitation of the read path, for both write methods). Check the stored value with `pnpm query "SELECT CAST(meta AS JSON) FROM hive.test.mutation_smoke_nested"` instead. `DESCRIBE hive.test.mutation_smoke_nested` shows `meta row(label varchar, seen at timestamp(3))` (Hive lower-cases the names and prints them unquoted), `items array(row(sku varchar))`, `tags array(varchar)`.
+
 ## 7. Verify rows landed
 
 Use `pnpm query` (connects over 8080, empty password — fine for reads):
@@ -256,5 +322,6 @@ Stop the cluster when done: `pnpm mt:stop` (keep volumes) or `pnpm mt:clean` (re
 - **Mutation input is an array** (`[<Model>Input!]!`). Passing a single object used to silently write zero rows while returning `true`; that generator bug is fixed, but always send an array (a single row is a one-element array).
 - **Load strategy is baked at generation time**, not a GraphQL argument. To change it, edit the endpoint JSON's `mutation.loadStrategy` and regenerate.
 - **Field/type names** follow `create<Schema><Table>` (schema lowercased in the field name as emitted) and `<Schema>_<Table>Input`. When in doubt, read the generated `mutation-schema.ts` or introspect the live schema.
+- **`pnpm query` runs every statement twice** (it re-sends the SQL to read the column names). Use it only for reads and idempotent DDL (`DROP … IF EXISTS`, `CREATE SCHEMA IF NOT EXISTS`); an `INSERT` through it writes duplicate rows. Write test data through the GraphQL mutations.
 - **Wait for Trino readiness** (`/v1/info` → 200) after `mt:start` before seeding or querying; "provisioning complete" can precede query readiness.
 - The scaffolded app under `examples/trino-mutation-smoke` is git-ignored (`examples/*`), so nothing here is committed; recreate it from this runbook.
