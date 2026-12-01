@@ -16,10 +16,12 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import type { EditorField, FieldPath } from "@/core"
-import { findFieldPath } from "@/core"
+import type { ColumnDecisionDiagnostic, EditorField, FieldPath } from "@/core"
+import { columnDecisionMessage, findFieldPath } from "@/core"
 
+import { columnNameError } from "./field-meta"
 import { useEditorContext } from "./use-editor"
+import { columnDecisionNoticeId } from "./use-issue-jump"
 import type { ValidationKind } from "./validation-meta"
 import {
   createValidation,
@@ -299,6 +301,101 @@ const OptionToggle = ({
 }
 
 /**
+ * The "Column name" input of the selected field: the real column in the data
+ * source when it differs from the API name. Empty means the field name is the
+ * column. Typing is a continuous edit that settles on blur; entering a column
+ * by hand also settles a pending column decision of an imported field.
+ */
+const ColumnNameInput = ({
+  field,
+  path,
+}: {
+  field: EditorField
+  path: FieldPath
+}) => {
+  const editor = useEditorContext()
+  const inputId = useId()
+  const hintId = `${inputId}-hint`
+  const errorId = `${inputId}-error`
+  const value = field.column ?? ""
+  const error = columnNameError(value)
+
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={inputId}>Column name</Label>
+      <Input
+        id={inputId}
+        value={value}
+        placeholder={field.name}
+        aria-invalid={error !== undefined}
+        aria-describedby={error === undefined ? hintId : `${hintId} ${errorId}`}
+        onChange={(event) => editor.setFieldColumn(path, event.target.value)}
+        onBlur={() => editor.commitEdits()}
+      />
+      <span id={hintId} className="text-muted-foreground text-xs">
+        The real column in the data source. Leave empty to use the field name.
+      </span>
+      {error !== undefined && (
+        <p id={errorId} className="text-destructive text-xs">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The column-decision notice of an imported field that was renamed or moved:
+ * explains what no longer matches and offers the two ways to settle it. It is
+ * focusable, so a blocked export or a Validations jump can land on it. Each
+ * action flushes pending edits and commits one history snapshot.
+ */
+const ColumnDecisionNotice = ({
+  field,
+  decision,
+}: {
+  field: EditorField
+  decision: ColumnDecisionDiagnostic
+}) => {
+  const editor = useEditorContext()
+  const moved = decision.variant === "move"
+
+  return (
+    <div
+      id={columnDecisionNoticeId(field.id)}
+      role="group"
+      aria-label="Column decision"
+      tabIndex={-1}
+      className="border-destructive/40 bg-destructive/5 grid gap-2 rounded-md border p-2 outline-none focus-visible:ring-3"
+    >
+      <span className="text-destructive text-xs font-medium">
+        {columnDecisionMessage(decision)}
+      </span>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => editor.resolveColumnDecision(field.id, "keep")}
+        >
+          {moved
+            ? `Keep column "${decision.importedColumn}" anyway`
+            : `Keep column "${decision.importedColumn}"`}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => editor.resolveColumnDecision(field.id, "new")}
+        >
+          {moved ? "Treat as new column" : `Use "${field.name}" as column`}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/**
  * The field properties panel (task 13), targeting the selected field: the
  * `required`/`readOnly` toggles and the validations editor.
  *
@@ -348,6 +445,9 @@ export const FieldPropertiesPanel = () => {
     editor.state,
     editor.validation,
     field.id
+  ).filter((issue) => issue.target !== "column-decision")
+  const decision = editor.validation.columnDecisions.find(
+    (entry) => entry.fieldId === field.id
   )
 
   return (
@@ -379,6 +479,12 @@ export const FieldPropertiesPanel = () => {
           </span>
         )}
       </div>
+
+      {decision !== undefined && (
+        <ColumnDecisionNotice field={field} decision={decision} />
+      )}
+
+      <ColumnNameInput field={field} path={path} />
 
       {fieldIssues.length > 0 && (
         <div

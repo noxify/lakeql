@@ -1,9 +1,7 @@
 import { CheckCircle2Icon, CircleAlertIcon } from "lucide-react"
 
-import { useFieldFocusContext } from "./canvas/use-field-focus"
-import { metadataInputId } from "./metadata-nav"
-import { useShellView } from "./shell-view"
 import { useEditorContext } from "./use-editor"
+import { useIssueJump } from "./use-issue-jump"
 import type { ReadableIssue } from "./validation-readable"
 import { toReadableIssues } from "./validation-readable"
 
@@ -17,31 +15,10 @@ import { toReadableIssues } from "./validation-readable"
  *   the matching form input, after the view has rendered.
  */
 const NavigableIssue = ({ issue }: { issue: ReadableIssue }) => {
-  const editor = useEditorContext()
-  const fieldFocus = useFieldFocusContext()
-  const { setView } = useShellView()
+  const jumpToIssue = useIssueJump()
 
   const jump = (): void => {
-    const { metadataKey } = issue
-    if (metadataKey !== undefined) {
-      setView("settings")
-      // The Settings view mounts on the render triggered by `setView`, so its
-      // input is not in the DOM yet. Defer focus to the next frame — the same
-      // post-render timing the field path gets from `focusField`'s effect —
-      // rather than focusing synchronously before the input exists.
-      const targetId = metadataInputId(metadataKey)
-      requestAnimationFrame(() => {
-        document.querySelector<HTMLElement>(`#${CSS.escape(targetId)}`)?.focus()
-      })
-      return
-    }
-    const { fieldId } = issue
-    if (fieldId === undefined) {
-      return
-    }
-    setView("fields")
-    editor.selectField(fieldId)
-    fieldFocus.focusField(fieldId)
+    jumpToIssue(issue)
   }
 
   return (

@@ -3,7 +3,9 @@ import type {
   AutoFillPlacementDiagnostic,
   BadNumberDiagnostic,
   BadRegexDiagnostic,
+  ColumnDecisionDiagnostic,
   CompanionPartitionDiagnostic,
+  DuplicateColumnDiagnostic,
   DuplicateDiagnostic,
   EditorState,
   ReservedNameDiagnostic,
@@ -11,7 +13,7 @@ import type {
   UnresolvedPartitionDiagnostic,
   ValidationResult,
 } from "@/core"
-import { fieldNamePath } from "@/core"
+import { columnDecisionMessage, fieldNamePath } from "@/core"
 
 import type { MetadataNavKey } from "./metadata-nav"
 import { isMetadataNavKey } from "./metadata-nav"
@@ -43,6 +45,12 @@ export interface ReadableIssue {
    * such as `version`.
    */
   metadataKey?: MetadataNavKey
+  /**
+   * Set for a pending column decision, whose resolution lives in the field
+   * properties panel: a jump to the issue focuses that notice instead of the
+   * field's name input.
+   */
+  target?: "column-decision"
   /**
    * The field and its ancestry as a breadcrumb label (e.g.
    * `"address › postalCode"`), or a metadata field name for a non-field issue.
@@ -139,6 +147,9 @@ function schemaMessage(issue: SchemaDiagnostic): string {
     case "name": {
       return "Field name is invalid"
     }
+    case "column": {
+      return "Column name is invalid"
+    }
     case "tableName": {
       return "Table name is invalid"
     }
@@ -221,6 +232,51 @@ function fromDuplicate(
     fieldId: duplicate.fieldId,
     label,
     message,
+    navigable: true,
+  }
+}
+
+/**
+ * Maps a duplicate-column diagnostic to a {@link ReadableIssue}. The message is
+ * the shared validator's, which names both spellings of the column.
+ */
+function fromDuplicateColumn(
+  state: EditorState,
+  duplicate: DuplicateColumnDiagnostic,
+  index: number
+): ReadableIssue {
+  if (duplicate.fieldId === undefined) {
+    return {
+      id: `duplicate-column-${index}`,
+      label: labelFromNames([...duplicate.path, duplicate.name]),
+      message: duplicate.message,
+      navigable: false,
+    }
+  }
+  return {
+    id: `duplicate-column-${index}`,
+    fieldId: duplicate.fieldId,
+    label: fieldLabel(state, duplicate.fieldId),
+    message: duplicate.message,
+    navigable: true,
+  }
+}
+
+/**
+ * Maps a pending column decision to a navigable {@link ReadableIssue} whose
+ * target is the decision notice in the field properties panel.
+ */
+function fromColumnDecision(
+  state: EditorState,
+  decision: ColumnDecisionDiagnostic,
+  index: number
+): ReadableIssue {
+  return {
+    id: `column-decision-${index}`,
+    fieldId: decision.fieldId,
+    target: "column-decision",
+    label: fieldLabel(state, decision.fieldId),
+    message: columnDecisionMessage(decision),
     navigable: true,
   }
 }
@@ -489,8 +545,8 @@ function withoutEmptyNameDuplicates(
  *
  * @param state - The live editor state, used to resolve field-keyed labels.
  * @param result - The validity-gate result to reformat.
- * @returns The readable issues in a stable order: schema, duplicate, regex, then
- *   numeric-bound.
+ * @returns The readable issues in a stable order: schema, duplicate field,
+ *   duplicate column, column decision, regex, then numeric-bound and the rest.
  */
 export function toReadableIssues(
   state: EditorState,
@@ -502,6 +558,12 @@ export function toReadableIssues(
     ),
     ...withoutEmptyNameDuplicates(result.duplicates).map((duplicate, index) =>
       fromDuplicate(duplicate, index)
+    ),
+    ...result.duplicateColumns.map((duplicate, index) =>
+      fromDuplicateColumn(state, duplicate, index)
+    ),
+    ...result.columnDecisions.map((decision, index) =>
+      fromColumnDecision(state, decision, index)
     ),
     ...result.badRegex.map((bad, index) => fromBadRegex(state, bad, index)),
     ...result.badNumber.map((bad, index) => fromBadNumber(state, bad, index)),
@@ -580,6 +642,14 @@ export function fieldIdsWithIssues(result: ValidationResult): Set<string> {
     if (duplicate.fieldId !== undefined) {
       ids.add(duplicate.fieldId)
     }
+  }
+  for (const duplicate of result.duplicateColumns) {
+    if (duplicate.fieldId !== undefined) {
+      ids.add(duplicate.fieldId)
+    }
+  }
+  for (const decision of result.columnDecisions) {
+    ids.add(decision.fieldId)
   }
   for (const bad of result.badRegex) {
     ids.add(bad.fieldId)

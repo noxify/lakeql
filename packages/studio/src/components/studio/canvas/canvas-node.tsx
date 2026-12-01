@@ -310,10 +310,23 @@ export const CanvasNode = ({
               aria-label="Field name"
               aria-invalid={nameErr !== undefined}
               aria-describedby={nameErr === undefined ? undefined : nameErrorId}
-              onFocus={() => editor.selectField(field.id)}
+              onFocus={() => {
+                editor.selectField(field.id)
+                // While the name is typed, its column decision stays hidden;
+                // the blur below commits the edit and shows it.
+                editor.setEditingNameFieldId(field.id)
+              }}
               onChange={(event) => editor.renameField(path, event.target.value)}
-              onBlur={() => editor.commitEdits()}
+              onBlur={() => {
+                editor.setEditingNameFieldId(null)
+                editor.commitEdits()
+              }}
             />
+            {field.column !== undefined && field.column !== "" && (
+              <p className="text-muted-foreground text-xs">
+                column: {field.column}
+              </p>
+            )}
             {nameErr !== undefined && (
               <p id={nameErrorId} className="text-destructive text-xs">
                 {nameErr}

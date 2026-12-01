@@ -442,6 +442,10 @@ describe("studio shell — JSON copy", () => {
   it("copies the live JSON to the clipboard", async () => {
     const user = userEvent.setup()
     render(<EndpointBuilder />)
+    // The copy is only offered for a valid definition, so fill the metadata.
+    await user.type(screen.getByLabelText("Table name"), "orders")
+    await user.type(screen.getByLabelText("Catalog"), "hive")
+    await user.type(screen.getByLabelText("Schema"), "sales")
     await gotoView(user, "Output")
 
     // `userEvent.setup()` installs a clipboard stub; spy on its writeText so the

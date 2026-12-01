@@ -13,6 +13,7 @@ import {
   planTypeChange,
   removeField,
   renameField,
+  resolveColumnDecision,
   resolvePartitionString,
   serializePartitionSegments,
   toDefinition,
@@ -165,7 +166,14 @@ describe("id-based partition segments: rename and duplicates", () => {
     expect(exportedPartitioning(renamed)).toBe(
       "written_at:year/written_at:month/written_at:day"
     )
-    expect(evaluate(renamed).validForExport).toBeTruthy()
+    // Renaming an imported field asks for a column decision before export.
+    expect(evaluate(renamed).validForExport).toBeFalsy()
+    const decided = resolveColumnDecision(
+      renamed,
+      defined(renamed.fields[0]).id,
+      "new"
+    )
+    expect(evaluate(decided).validForExport).toBeTruthy()
   })
 
   it("keeps an existing segment unambiguous when another field takes its name", () => {

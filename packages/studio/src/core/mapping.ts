@@ -4,7 +4,10 @@ import type {
   FieldDefinition,
   FieldOptions,
 } from "@lakeql/schema-generator/endpoint-schema"
-import { effectiveWriteMethod } from "@lakeql/schema-generator/endpoint-schema"
+import {
+  effectiveColumn,
+  effectiveWriteMethod,
+} from "@lakeql/schema-generator/endpoint-schema"
 
 import type {
   EditorArrayItem,
@@ -85,8 +88,13 @@ function toDefinitionArrayItem(item: EditorArrayItem): ArrayItemDefinition {
  * children.
  */
 function toDefinitionField(field: EditorField): FieldDefinition {
+  // `column` sits between `name` and `type`, the key order the schema parses
+  // to, so the printed source matches the one the CLI prints.
   const base: FieldDefinition = {
     name: field.name,
+    ...(field.column === undefined || field.column === ""
+      ? {}
+      : { column: field.column }),
     type: field.type,
   }
 
@@ -190,13 +198,19 @@ export function toDefinition(state: EditorState): EndpointDefinitionFormat {
 
 /**
  * Materializes an export array item back into editor shape, assigning fresh
- * `id`s to any `Object` children.
+ * `id`s to any `Object` children. `parentId` is the id of the owning `Array`
+ * field, the container id of the item's children.
  */
-function fromDefinitionArrayItem(item: ArrayItemDefinition): EditorArrayItem {
+function fromDefinitionArrayItem(
+  item: ArrayItemDefinition,
+  parentId: string
+): EditorArrayItem {
   if (item.type === "Object") {
     return {
       type: "Object",
-      fields: (item.fields ?? []).map(fromDefinitionField),
+      fields: (item.fields ?? []).map((child) =>
+        fromDefinitionField(child, parentId)
+      ),
     }
   }
   return { type: item.type }
@@ -205,18 +219,31 @@ function fromDefinitionArrayItem(item: ArrayItemDefinition): EditorArrayItem {
 /**
  * Materializes an export field back into an {@link EditorField}, assigning a
  * fresh client-side `id` and recursing into structural children.
+ *
+ * An import records where the field came from: `importedColumn` is its
+ * effective column and `importedParentId` the id of its container (`null` at
+ * the top level), which the column-decision diagnostic compares against later.
  */
-function fromDefinitionField(field: FieldDefinition): EditorField {
+function fromDefinitionField(
+  field: FieldDefinition,
+  parentId: string | null
+): EditorField {
+  const id = createFieldId()
   const editorField: EditorField = {
-    id: createFieldId(),
+    id,
     name: field.name,
+    ...(field.column === undefined ? {} : { column: field.column }),
+    importedColumn: effectiveColumn(field),
+    importedParentId: parentId,
     type: field.type,
   }
 
   if (field.type === "Object") {
-    editorField.fields = (field.fields ?? []).map(fromDefinitionField)
+    editorField.fields = (field.fields ?? []).map((child) =>
+      fromDefinitionField(child, id)
+    )
   } else if (field.type === "Array" && field.items !== undefined) {
-    editorField.items = fromDefinitionArrayItem(field.items)
+    editorField.items = fromDefinitionArrayItem(field.items, id)
   }
 
   if (field.options !== undefined) {
@@ -273,7 +300,9 @@ function fromDefinitionMutation(
  *
  * Assigns fresh client-side `id`s throughout and materializes the effective
  * defaults into the controls (empty `dataSource` when absent, concrete
- * partitioning values) so the UI shows what each value is. The identity
+ * partitioning values) so the UI shows what each value is. Every imported
+ * field also records its `importedColumn` and `importedParentId` (see
+ * {@link EditorField}). The identity
  * `toDefinition(fromDefinition(def))` is semantically equal to `def`. Partition
  * segments are resolved from names to field ids; a name that is missing or
  * duplicated stays an unresolved segment so it round-trips unchanged.
@@ -282,7 +311,7 @@ function fromDefinitionMutation(
  * @returns A live {@link EditorState} seeded from the definition.
  */
 export function fromDefinition(def: EndpointDefinitionFormat): EditorState {
-  const fields = def.fields.map(fromDefinitionField)
+  const fields = def.fields.map((field) => fromDefinitionField(field, null))
   return {
     version: def.version,
     tableName: def.tableName,

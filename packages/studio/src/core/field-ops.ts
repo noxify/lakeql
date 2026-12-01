@@ -308,6 +308,196 @@ export function renameField(
 }
 
 /**
+ * Finds the id of the container that holds the field `fieldId`: the owning
+ * `Object` / `Array` field's id, or `null` for a top-level field.
+ *
+ * @param fields - The top-level field array to search.
+ * @param fieldId - The client-side id to locate.
+ * @param containerId - The id of the container being searched; `null` at the
+ *   top level. Callers leave the default.
+ * @returns The container id (`null` at the top level), or `undefined` when no
+ *   field has that id.
+ */
+export function findParentId(
+  fields: EditorField[],
+  fieldId: string,
+  containerId: string | null = null
+): string | null | undefined {
+  for (const field of fields) {
+    if (field.id === fieldId) {
+      return containerId
+    }
+    const children = childrenOf(field)
+    if (children !== undefined) {
+      const found = findParentId(children, fieldId, field.id)
+      if (found !== undefined) {
+        return found
+      }
+    }
+  }
+  return undefined
+}
+
+/**
+ * The kind of a pending column decision on an imported field: `rename` when
+ * the name changed while the column stayed implicit, `move` when the field now
+ * sits in another container than at import.
+ */
+export type ColumnDecisionVariant = "rename" | "move"
+
+/**
+ * Evaluates the column-decision rule for one field against its current
+ * container. Pure: reads only the field and the container id.
+ *
+ * - `move`: the field was imported and its container differs from the imported
+ *   one. It wins over `rename`, because the data source path is wrong.
+ * - `rename`: the field was imported without a `column`, its name now differs
+ *   from the imported column, and it is still in its imported container.
+ *
+ * Moving or renaming back makes both conditions false again. Descendants of a
+ * moved parent keep their container id, so they raise nothing.
+ *
+ * @param field - The field to check.
+ * @param parentId - The id of the field's current container (`null` at the top
+ *   level).
+ * @returns The pending variant, or `undefined` when no decision is needed.
+ */
+export function columnDecisionVariant(
+  field: EditorField,
+  parentId: string | null
+): ColumnDecisionVariant | undefined {
+  if (field.importedColumn === undefined) {
+    return undefined
+  }
+  if (parentId !== field.importedParentId) {
+    return "move"
+  }
+  if (field.column === undefined && field.name !== field.importedColumn) {
+    return "rename"
+  }
+  return undefined
+}
+
+/**
+ * Sets (or clears) the `column` of the field addressed by `path`.
+ *
+ * An empty `column` clears it. Entering a column by hand is itself a decision:
+ * for an imported field it moves `importedColumn` and `importedParentId` to the
+ * field's current effective column and container, which resolves both variants
+ * of the column decision.
+ *
+ * @param state - The current editor state.
+ * @param path - Path to the field. Must be non-empty.
+ * @param column - The new column, or `""` to use the field name.
+ * @returns A new {@link EditorState}; the input is not mutated.
+ * @throws {Error} When `path` is empty.
+ */
+export function setFieldColumn(
+  state: EditorState,
+  path: FieldPath,
+  column: string
+): EditorState {
+  if (path.length === 0) {
+    throw new Error("setFieldColumn requires a non-empty path")
+  }
+  const parentPath = path.slice(0, -1)
+  const index = path.at(-1) as number
+  const parent =
+    parentPath.length === 0 ? undefined : fieldAt(state.fields, parentPath)
+  const parentId = parent === undefined ? null : parent.id
+  return {
+    ...state,
+    fields: updateFieldsAt(state.fields, parentPath, (children) =>
+      children.map((child, i) => {
+        if (i !== index) {
+          return child
+        }
+        const { column: _dropped, ...rest } = child
+        const next: EditorField = column === "" ? rest : { ...rest, column }
+        if (child.importedColumn !== undefined) {
+          next.importedColumn = column === "" ? child.name : column
+          next.importedParentId = parentId
+        }
+        return next
+      })
+    ),
+  }
+}
+
+/**
+ * The two ways to settle a column decision: keep the imported column, or treat
+ * the field as a new column.
+ */
+export type ColumnDecisionAction = "keep" | "new"
+
+/**
+ * Applies a column decision to the imported field `fieldId`.
+ *
+ * - `keep`: the field keeps its imported column (`column = importedColumn`,
+ *   omitted when it equals the name). For the `move` variant it also adopts its
+ *   current container as the imported one.
+ * - `new`: the field is a new column; `importedColumn` and `importedParentId`
+ *   are cleared, so the name is the column from now on.
+ *
+ * The result is one state, so one history snapshot undoes the decision. A field
+ * with no pending decision returns the state unchanged.
+ *
+ * @param state - The current editor state.
+ * @param fieldId - The id of the field the decision belongs to.
+ * @param action - Which way to settle the decision.
+ * @returns A new {@link EditorState}, or the same one when nothing is pending.
+ */
+export function resolveColumnDecision(
+  state: EditorState,
+  fieldId: string,
+  action: ColumnDecisionAction
+): EditorState {
+  const path = findFieldPath(state.fields, fieldId)
+  const field = path === undefined ? undefined : fieldAt(state.fields, path)
+  const parentId = findParentId(state.fields, fieldId)
+  if (
+    path === undefined ||
+    field === undefined ||
+    parentId === undefined ||
+    columnDecisionVariant(field, parentId) === undefined
+  ) {
+    return state
+  }
+  const parentPath = path.slice(0, -1)
+  const index = path.at(-1) as number
+  return {
+    ...state,
+    fields: updateFieldsAt(state.fields, parentPath, (children) =>
+      children.map((child, i) => {
+        if (i !== index) {
+          return child
+        }
+        const {
+          column: _column,
+          importedColumn,
+          importedParentId: _importedParentId,
+          ...rest
+        } = child
+        if (action === "new" || importedColumn === undefined) {
+          // A new column keeps whatever `column` the field has and forgets
+          // where it came from.
+          return {
+            ...rest,
+            ...(child.column === undefined ? {} : { column: child.column }),
+          }
+        }
+        return {
+          ...rest,
+          ...(importedColumn === child.name ? {} : { column: importedColumn }),
+          importedColumn,
+          importedParentId: parentId,
+        }
+      })
+    ),
+  }
+}
+
+/**
  * Sets (or clears) the `options` of the field addressed by `path`.
  *
  * Passing `undefined` removes the `options` key entirely. The mapping layer
@@ -935,6 +1125,13 @@ function retypeField(
   const base: EditorField = {
     id: field.id,
     name: field.name,
+    ...(field.column === undefined ? {} : { column: field.column }),
+    ...(field.importedColumn === undefined
+      ? {}
+      : {
+          importedColumn: field.importedColumn,
+          importedParentId: field.importedParentId ?? null,
+        }),
     type: nextType,
     ...(field.options === undefined ? {} : { options: field.options }),
   }

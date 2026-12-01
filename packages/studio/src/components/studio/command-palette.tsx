@@ -42,6 +42,7 @@ import { fieldTypeOptions } from "./field-meta"
 import type { ShellView } from "./shell-view"
 import { useShellView } from "./shell-view"
 import { useEditorContext } from "./use-editor"
+import { useExportGuard } from "./use-issue-jump"
 
 /**
  * Returns whether a keyboard event targets a text-entry control, so the global
@@ -145,6 +146,7 @@ export const CommandPalette = () => {
     return () => cancelAnimationFrame(frame)
   }, [page])
 
+  const guardExport = useExportGuard()
   const { validForExport } = editor.validation
   const issueCount = summarizeDiagnostics(editor.validation).length
 
@@ -347,7 +349,13 @@ export const CommandPalette = () => {
                 <CommandItem
                   value="action:export"
                   disabled={!validForExport}
-                  onSelect={() => run(() => editor.exportFile())}
+                  onSelect={() =>
+                    run(() => {
+                      if (guardExport()) {
+                        editor.exportFile()
+                      }
+                    })
+                  }
                 >
                   <DownloadIcon />
                   {validForExport

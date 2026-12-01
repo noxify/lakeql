@@ -1,4 +1,5 @@
 import type { ValidationResult } from "@/core"
+import { columnDecisionMessage } from "@/core"
 
 /**
  * Flattens the validity-gate diagnostics into human-readable lines for the
@@ -6,8 +7,8 @@ import type { ValidationResult } from "@/core"
  * rendering, and so the summary wording lives in one place.
  *
  * @param validation - The current validity-gate result from the core.
- * @returns One message per diagnostic, across the schema, duplicate, regex,
- *   numeric-bound, the four auto-fill diagnostic kinds, and unresolved
+ * @returns One message per diagnostic, across the schema, duplicate field,
+ *   duplicate column, column decision, regex, numeric-bound, the four auto-fill diagnostic kinds, and unresolved
  *   partition segments, in that order.
  */
 export function summarizeDiagnostics(validation: ValidationResult): string[] {
@@ -20,6 +21,11 @@ export function summarizeDiagnostics(validation: ValidationResult): string[] {
       duplicate.path.length > 0
         ? `Duplicate field "${duplicate.name}" at ${duplicate.path.join(".")}`
         : `Duplicate field "${duplicate.name}"`
+    ),
+    ...validation.duplicateColumns.map((duplicate) => duplicate.message),
+    ...validation.columnDecisions.map(
+      (decision) =>
+        `Field "${decision.name}": ${columnDecisionMessage(decision)}`
     ),
     ...validation.badRegex.map(
       (bad) => `Invalid regex "${bad.pattern}": ${bad.message}`

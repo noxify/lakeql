@@ -8,7 +8,7 @@ import {
 
 import { fromDefinition, toDefinition } from "./mapping"
 import type { EditorState } from "./model"
-import { evaluate } from "./validation"
+import { columnDecisionMessage, evaluate } from "./validation"
 
 /**
  * Outcome of an import attempt.
@@ -139,6 +139,11 @@ export function exportToJson(state: EditorState): ExportResult {
           `Duplicate field name "${duplicate.name}"${
             duplicate.path.length > 0 ? ` at ${duplicate.path.join(".")}` : ""
           }`
+      ),
+      ...result.duplicateColumns.map((duplicate) => duplicate.message),
+      ...result.columnDecisions.map(
+        (decision) =>
+          `Field "${decision.name}": ${columnDecisionMessage(decision)}`
       ),
       ...result.badRegex.map(
         (bad) => `Invalid regex pattern "${bad.pattern}": ${bad.message}`

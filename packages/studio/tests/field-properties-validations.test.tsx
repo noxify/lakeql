@@ -27,6 +27,13 @@ async function addField(user: User, type: string, name: string): Promise<void> {
   await user.tab()
 }
 
+/** Fills the required metadata so the state is valid and the JSON preview shows. */
+async function fillMetadata(user: User): Promise<void> {
+  await user.type(screen.getByLabelText("Table name"), "orders")
+  await user.type(screen.getByLabelText("Catalog"), "hive")
+  await user.type(screen.getByLabelText("Schema"), "sales")
+}
+
 /** The per-node "Select field" buttons, in canvas order. */
 function selectButtons(): HTMLElement[] {
   return screen.getAllByRole("button", { name: "Select field" })
@@ -63,6 +70,7 @@ describe("properties panel add-validation picker", () => {
   it("switching fields after opening the picker adds no validation", async () => {
     const user = userEvent.setup()
     render(<EndpointBuilder />)
+    await fillMetadata(user)
     await user.click(screen.getByRole("button", { name: "Fields" }))
     await addField(user, "String", "field1")
     await addField(user, "Integer", "field2")
@@ -90,6 +98,7 @@ describe("properties panel add-validation picker", () => {
   it("picking a kind still adds that validation to the selected field", async () => {
     const user = userEvent.setup()
     render(<EndpointBuilder />)
+    await fillMetadata(user)
     await user.click(screen.getByRole("button", { name: "Fields" }))
     await addField(user, "String", "field1")
     await addField(user, "Integer", "field2")

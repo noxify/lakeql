@@ -79,6 +79,29 @@ describe("output view", () => {
     writeText.mockRestore()
   })
 
+  it("shows no JSON preview for an invalid state and disables copy and download", async () => {
+    const user = userEvent.setup()
+    render(<EndpointBuilder />)
+    const tableName = screen.getByLabelText("Table name") as HTMLInputElement
+    await user.clear(tableName)
+    await user.type(tableName, "1bad")
+    await user.click(screen.getByRole("button", { name: "Export" }))
+
+    expect(
+      screen.getByText(/JSON is generated for a valid definition only/u)
+    ).toBeDefined()
+    expect(screen.queryByText(/shown for reference/u)).toBeNull()
+    expect(document.querySelector("pre")).toBeNull()
+    expect(
+      (screen.getByRole("button", { name: "Copy JSON" }) as HTMLButtonElement)
+        .disabled
+    ).toBeTruthy()
+    expect(
+      (screen.getByRole("button", { name: "Download" }) as HTMLButtonElement)
+        .disabled
+    ).toBeTruthy()
+  })
+
   it("blocks the download and the TypeScript output for an invalid state", async () => {
     const user = userEvent.setup()
     render(<EndpointBuilder />)

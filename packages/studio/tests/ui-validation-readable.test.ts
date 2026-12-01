@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  fieldIdsWithIssues,
   metadataKeysWithIssues,
   partitioningIssueMessages,
+  readableIssuesForField,
   toReadableIssues,
 } from "@/components/studio/validation-readable"
 import type { EditorState, ValidationResult } from "@/core"
@@ -58,6 +60,8 @@ describe("readable-mapping layer", () => {
         },
       ],
       duplicates: [],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -82,6 +86,8 @@ describe("readable-mapping layer", () => {
       validForExport: false,
       schemaIssues: [],
       duplicates: [{ name: "postalCode", path: ["address"], fieldId: "dup-1" }],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -133,6 +139,8 @@ describe("readable-mapping layer", () => {
       validForExport: false,
       schemaIssues: [],
       duplicates: [{ name: "sku", path: [], fieldId: "dup-1" }],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -251,6 +259,8 @@ describe("readable-mapping layer", () => {
         validForExport: false,
         schemaIssues: [{ path: [...path], message: "Invalid input" }],
         duplicates: [],
+        duplicateColumns: [],
+        columnDecisions: [],
         badRegex: [],
         badNumber: [],
         reservedNames: [],
@@ -276,6 +286,8 @@ describe("readable-mapping layer", () => {
       validForExport: false,
       schemaIssues: [{ path: ["version"], message: "Invalid input" }],
       duplicates: [],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -300,6 +312,8 @@ describe("readable-mapping layer", () => {
       validForExport: false,
       schemaIssues: [{ path: ["somethingElse"], message: "Invalid input" }],
       duplicates: [],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -322,6 +336,8 @@ describe("readable-mapping layer", () => {
       validForExport: false,
       schemaIssues: [{ path: ["tableName"], message: "Invalid input" }],
       duplicates: [],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -345,6 +361,8 @@ describe("readable-mapping layer", () => {
       validForExport: true,
       schemaIssues: [],
       duplicates: [],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -363,6 +381,8 @@ describe("toReadableIssues — unresolved partition segments", () => {
       validForExport: false,
       schemaIssues: [],
       duplicates: [],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -401,6 +421,8 @@ describe("toReadableIssues — partitioning navigation", () => {
       validForExport: false,
       schemaIssues: [],
       duplicates: [],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -427,6 +449,8 @@ describe("toReadableIssues — partitioning navigation", () => {
         { path: ["mutation", "partitioning"], message: "Too small" },
       ],
       duplicates: [],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -448,6 +472,8 @@ describe(partitioningIssueMessages, () => {
       validForExport: false,
       schemaIssues: [],
       duplicates: [],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -476,6 +502,8 @@ describe(metadataKeysWithIssues, () => {
     validForExport: false,
     schemaIssues: [],
     duplicates: [],
+    duplicateColumns: [],
+    columnDecisions: [],
     badRegex: [],
     badNumber: [],
     reservedNames: [],
@@ -538,6 +566,8 @@ describe("partitioningIssueMessages — schema issues", () => {
         },
       ],
       duplicates: [],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -570,6 +600,8 @@ describe("toReadableIssues — auto-fill mutation reasons", () => {
       validForExport: false,
       schemaIssues: [],
       duplicates: [],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -587,5 +619,95 @@ describe("toReadableIssues — auto-fill mutation reasons", () => {
     expect(defined(toReadableIssues(nestedState(), result)[0]).message).toBe(
       message
     )
+  })
+})
+
+describe("column diagnostics", () => {
+  const empty: ValidationResult = {
+    validForExport: false,
+    schemaIssues: [],
+    duplicates: [],
+    duplicateColumns: [],
+    columnDecisions: [],
+    badRegex: [],
+    badNumber: [],
+    reservedNames: [],
+    autoFillPlacement: [],
+    autoFillMutation: [],
+    companionPartition: [],
+    unresolvedPartition: [],
+  }
+
+  it("maps a duplicate column to a navigable field issue", () => {
+    const state = nestedState()
+    const fieldId = postalCodeId(state)
+    const issues = toReadableIssues(state, {
+      ...empty,
+      duplicateColumns: [
+        {
+          name: "postalCode",
+          column: "Zip",
+          path: ["address"],
+          message: 'Field "postalCode" uses column "Zip"',
+          fieldId,
+        },
+      ],
+    })
+    expect(issues).toHaveLength(1)
+    expect(defined(issues[0])).toMatchObject({
+      fieldId,
+      label: "address › postalCode",
+      message: 'Field "postalCode" uses column "Zip"',
+      navigable: true,
+    })
+    expect(defined(issues[0]).target).toBeUndefined()
+  })
+
+  it("keeps a duplicate column without a field id non-navigable", () => {
+    const issues = toReadableIssues(nestedState(), {
+      ...empty,
+      duplicateColumns: [
+        { name: "a", column: "A", path: [], message: "Duplicate column" },
+      ],
+    })
+    expect(defined(issues[0]).navigable).toBeFalsy()
+  })
+
+  it("maps a column decision to a navigable issue that targets its notice", () => {
+    const state = nestedState()
+    const fieldId = postalCodeId(state)
+    const result: ValidationResult = {
+      ...empty,
+      columnDecisions: [
+        {
+          variant: "move",
+          name: "postalCode",
+          importedColumn: "zip",
+          fieldId,
+        },
+      ],
+    }
+    const issues = toReadableIssues(state, result)
+    expect(defined(issues[0])).toMatchObject({
+      fieldId,
+      target: "column-decision",
+      navigable: true,
+      message:
+        "Imported field moved to another level; the data source path no longer matches",
+    })
+    expect(fieldIdsWithIssues(result).has(fieldId)).toBeTruthy()
+    expect(readableIssuesForField(state, result, fieldId)).toHaveLength(1)
+  })
+
+  it("words a schema issue on a column", () => {
+    const state = nestedState()
+    const fieldId = postalCodeId(state)
+    const issues = toReadableIssues(state, {
+      ...empty,
+      schemaIssues: [
+        { path: ["fields", 0, "fields", 0, "column"], message: "x", fieldId },
+      ],
+    })
+    expect(defined(issues[0]).message).toBe("Column name is invalid")
   })
 })

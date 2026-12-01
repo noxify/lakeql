@@ -67,16 +67,21 @@ export type {
   AutoFillPlacementDiagnostic,
   BadNumberDiagnostic,
   BadRegexDiagnostic,
+  ColumnDecisionDiagnostic,
   CompanionPartitionDiagnostic,
+  DuplicateColumnDiagnostic,
   DuplicateDiagnostic,
+  EvaluateOptions,
   ReservedNameDiagnostic,
   UnresolvedPartitionDiagnostic,
   SchemaDiagnostic,
   ValidationResult,
 } from "./validation"
-export { evaluate, isValidForExport } from "./validation"
+export { columnDecisionMessage, evaluate, isValidForExport } from "./validation"
 
 export type {
+  ColumnDecisionAction,
+  ColumnDecisionVariant,
   FieldPath,
   FieldRemovalPlan,
   MovePlan,
@@ -88,12 +93,14 @@ export {
   addField,
   changeArrayItemType,
   changeFieldType,
+  columnDecisionVariant,
   createField,
   enumerateMoveSlots,
   fieldAt,
   fieldNamePath,
   findContainerPath,
   findFieldPath,
+  findParentId,
   moveField,
   planArrayItemTypeChange,
   planFieldRemoval,
@@ -101,6 +108,8 @@ export {
   planTypeChange,
   removeField,
   renameField,
+  resolveColumnDecision,
+  setFieldColumn,
   setFieldOptions,
 } from "./field-ops"
 

@@ -35,6 +35,23 @@ export interface EditorField {
   id: string
   /** Field name. May be empty while the user is still typing it. */
   name: string
+  /**
+   * The real column name in the data source, when it differs from the API
+   * {@link name}. Absent means the effective column is the name.
+   */
+  column?: string
+  /**
+   * The effective column the field had when it was imported from a definition.
+   * Editor-only: persisted with drafts, never exported. Studio-created fields
+   * have none. A future copy operation must drop it with
+   * {@link importedParentId}.
+   */
+  importedColumn?: string
+  /**
+   * The id of the field that contained this field when it was imported (`null`
+   * at the top level). Set together with {@link importedColumn}; editor-only.
+   */
+  importedParentId?: string | null
   /** The field's type. */
   type: EditorFieldType
   /** Child fields, present for `Object` fields. */

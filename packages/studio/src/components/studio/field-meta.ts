@@ -1,4 +1,5 @@
 import {
+  fieldColumnSchema,
   fieldNamePattern,
   metadataFieldPattern,
   primitiveTypes,
@@ -40,6 +41,12 @@ export const FIELD_NAME_RULE =
   "Letters, digits and underscores only, no leading digit, no leading double underscore, max 128 characters."
 
 /**
+ * The inline message shown when a `column` is not a valid column name.
+ */
+export const COLUMN_NAME_RULE =
+  "Any characters except control characters, max 128 characters. Not total_records or __lakeql_record_present."
+
+/**
  * Validates a controlled metadata input against the canonical
  * `metadataFieldPattern`, returning the inline error message, or `undefined`
  * when the value is empty (incomplete, not yet an error) or valid.
@@ -56,6 +63,23 @@ export function metadataFieldError(value: string): string | undefined {
     return undefined
   }
   return metadataFieldPattern.test(value) ? undefined : METADATA_FIELD_RULE
+}
+
+/**
+ * Validates a controlled "Column name" input against the canonical
+ * `fieldColumnSchema`, returning the inline error message, or `undefined` when
+ * the value is empty (the field name is the column) or valid.
+ *
+ * @param value - The current column input value.
+ * @returns The inline error message, or `undefined` when there is none to show.
+ */
+export function columnNameError(value: string): string | undefined {
+  if (value === "") {
+    return undefined
+  }
+  return fieldColumnSchema.safeParse(value).success
+    ? undefined
+    : COLUMN_NAME_RULE
 }
 
 /**

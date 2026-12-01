@@ -10,6 +10,7 @@ import {
 
 import type {
   CoalescingCommitter,
+  ColumnDecisionAction,
   EditorAdapterId,
   EditorArrayItemType,
   EditorField,
@@ -43,6 +44,8 @@ import {
   redo as redoOp,
   removeField as removeFieldOp,
   renameField as renameFieldOp,
+  resolveColumnDecision as resolveColumnDecisionOp,
+  setFieldColumn as setFieldColumnOp,
   setFieldOptions as setFieldOptionsOp,
   undo as undoOp,
 } from "@/core"
@@ -71,8 +74,29 @@ export interface TypeChangeOutcome {
 export interface EditorApi {
   /** The live editor state rendered by the UI. */
   state: EditorState
-  /** The current validity gate result (drives export + diagnostics). */
+  /**
+   * The validity gate result every component reads (banners, buttons, counts,
+   * the live region). It is the plain result of the live state, except that the
+   * column decision of the field whose name is being typed is left out, so the
+   * view does not change per keystroke. Export actions do not rely on it: they
+   * call {@link EditorApi.flushAndEvaluate}.
+   */
   validation: ValidationResult
+  /**
+   * The id of the field whose inline name input has focus, or `null`. Set on
+   * focus and cleared on blur, which also commits the edit.
+   */
+  editingNameFieldId: string | null
+  /** Sets or clears {@link EditorApi.editingNameFieldId}. */
+  setEditingNameFieldId: (fieldId: string | null) => void
+  /**
+   * Flushes any pending edit into a committed snapshot, then evaluates the live
+   * state without any filtering. Every export action calls this, so a decision
+   * hidden while typing blocks the export once the edit is committed.
+   *
+   * @returns The flushed state and its unfiltered validity result.
+   */
+  flushAndEvaluate: () => { state: EditorState; validation: ValidationResult }
   /** Whether persistence degraded to in-memory (storage unavailable). */
   persistenceDegraded: boolean
   /**
@@ -132,6 +156,17 @@ export interface EditorApi {
    * through the core `renameField` op so all field mutation stays in one place.
    */
   renameField: (path: FieldPath, name: string) => void
+  /**
+   * Sets (or clears, with an empty string) the `column` of the field at
+   * `path` as a continuous (coalesced) edit. Entering a column by hand resolves
+   * a pending column decision of the field.
+   */
+  setFieldColumn: (path: FieldPath, column: string) => void
+  /**
+   * Settles the pending column decision of an imported field. Flushes any
+   * pending edit first, then commits one snapshot, so one undo reverts it.
+   */
+  resolveColumnDecision: (fieldId: string, action: ColumnDecisionAction) => void
   /**
    * Sets (or clears, with `undefined`) the options of the field at `path`.
    * Commits immediately — toggling required/readOnly or adding/removing a
@@ -211,6 +246,10 @@ export function useEditor(): EditorApi {
   const { committer, persistence } = store
 
   const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null)
+
+  const [editingNameFieldId, setEditingNameFieldId] = useState<string | null>(
+    null
+  )
 
   const [selectedAdapter, setSelectedAdapter] = useState<EditorAdapterId>(
     DEFAULT_EDITOR_ADAPTER
@@ -343,6 +382,40 @@ export function useEditor(): EditorApi {
     [committer, replaceState]
   )
 
+  const setFieldColumn = useCallback(
+    (path: FieldPath, column: string) => {
+      // Like a rename, typing a column is a continuous edit that settles on
+      // blur.
+      replaceState(
+        setFieldColumnOp(currentState(committer.history), path, column)
+      )
+    },
+    [committer, replaceState]
+  )
+
+  const resolveColumnDecision = useCallback(
+    (fieldId: string, action: ColumnDecisionAction) => {
+      // Flush first so a pending edit is its own snapshot, then the decision is
+      // one more: a single undo reverts exactly the decision.
+      committer.flush()
+      const current = currentState(committer.history)
+      const next = resolveColumnDecisionOp(current, fieldId, action)
+      if (next === current) {
+        bump()
+        return
+      }
+      commit(next)
+    },
+    [committer, commit, bump]
+  )
+
+  const flushAndEvaluate = useCallback(() => {
+    committer.flush()
+    bump()
+    const live = currentState(committer.history)
+    return { state: live, validation: evaluate(live) }
+  }, [committer, bump])
+
   const setFieldOptions = useCallback(
     (path: FieldPath, options: FieldOptions | undefined) => {
       commit(setFieldOptionsOp(currentState(committer.history), path, options))
@@ -414,6 +487,8 @@ export function useEditor(): EditorApi {
   )
 
   const exportFile = useCallback(() => {
+    // Flush first: the download reads the committed live state.
+    committer.flush()
     downloadEndpointJson(currentState(committer.history))
   }, [committer])
 
@@ -423,11 +498,17 @@ export function useEditor(): EditorApi {
     setSelectedAdapter(DEFAULT_EDITOR_ADAPTER)
   }, [replaceState])
 
-  const validation = useMemo(() => evaluate(state), [state])
+  const validation = useMemo(
+    () => evaluate(state, { ignoreColumnDecisionFor: editingNameFieldId }),
+    [state, editingNameFieldId]
+  )
 
   return {
     state,
     validation,
+    editingNameFieldId,
+    setEditingNameFieldId,
+    flushAndEvaluate,
     persistenceDegraded,
     adapter: selectedAdapter,
     setAdapter,
@@ -443,6 +524,8 @@ export function useEditor(): EditorApi {
     moveField,
     removeField,
     renameField,
+    setFieldColumn,
+    resolveColumnDecision,
     setFieldOptions,
     setMutation,
     changeFieldType,

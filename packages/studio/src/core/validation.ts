@@ -3,6 +3,7 @@ import {
   autoFillCompanionNames,
   checkPartitionSegment,
   collapseEmptyPartitioning,
+  collectDuplicateColumnIssues,
   collectDuplicateFieldIssues,
   collectReservedNameIssues,
   endpointDefinitionSchema,
@@ -11,6 +12,8 @@ import {
   effectiveWriteMethod,
 } from "@lakeql/schema-generator/endpoint-schema"
 
+import type { ColumnDecisionVariant } from "./field-ops"
+import { columnDecisionVariant } from "./field-ops"
 import { toDefinition } from "./mapping"
 import type { EditorField, EditorState } from "./model"
 import {
@@ -41,6 +44,41 @@ export interface DuplicateDiagnostic {
   path: string[]
   /** The `id` of the duplicate editor field, when it can be resolved. */
   fieldId?: string
+}
+
+/**
+ * A duplicate effective column, mapped to the offending field's `id`. Two
+ * fields of one level resolve to the same data-source column (compared
+ * case-insensitively), possibly through an auto-fill companion column.
+ */
+export interface DuplicateColumnDiagnostic {
+  /** The name of the field the finding is attributed to. */
+  name: string
+  /** The effective column of that field, as written. */
+  column: string
+  /** The nesting path (field names) of the level holding the duplicate. */
+  path: string[]
+  /** The shared validator's message, which names both spellings. */
+  message: string
+  /** The `id` of the editor field, when it can be resolved. */
+  fieldId?: string
+}
+
+/**
+ * A Studio-only finding for an imported field whose link to its data-source
+ * column is unclear: it was renamed without a `column`, or moved to another
+ * level. It blocks export until the author keeps the imported column or
+ * treats the field as a new column.
+ */
+export interface ColumnDecisionDiagnostic {
+  /** Which decision is pending. */
+  variant: ColumnDecisionVariant
+  /** The field's current name. */
+  name: string
+  /** The effective column the field had when it was imported. */
+  importedColumn: string
+  /** The `id` of the editor field. */
+  fieldId: string
 }
 
 /**
@@ -185,6 +223,13 @@ export interface ValidationResult {
   schemaIssues: SchemaDiagnostic[]
   /** Duplicate field names, empty when there are none. */
   duplicates: DuplicateDiagnostic[]
+  /** Duplicate effective columns at one level, empty when there are none. */
+  duplicateColumns: DuplicateColumnDiagnostic[]
+  /**
+   * Pending column decisions of imported fields (renamed or moved), empty when
+   * none is open.
+   */
+  columnDecisions: ColumnDecisionDiagnostic[]
   /** Unconstructible regex patterns, empty when all are constructible. */
   badRegex: BadRegexDiagnostic[]
   /** Non-finite `min`/`max` bounds, empty when every bound is finite. */
@@ -707,6 +752,67 @@ function collapseEmptyPartitionSelection(
 }
 
 /**
+ * Collects the pending column decisions of imported fields, in tree order. A
+ * field is checked against the container it sits in now, so a descendant of a
+ * moved parent raises nothing.
+ */
+function collectColumnDecisions(
+  fields: EditorField[],
+  parentId: string | null,
+  findings: ColumnDecisionDiagnostic[] = []
+): ColumnDecisionDiagnostic[] {
+  for (const field of fields) {
+    const variant = columnDecisionVariant(field, parentId)
+    if (variant !== undefined && field.importedColumn !== undefined) {
+      findings.push({
+        variant,
+        name: field.name,
+        importedColumn: field.importedColumn,
+        fieldId: field.id,
+      })
+    }
+    const children =
+      field.type === "Object"
+        ? field.fields
+        : field.type === "Array" && field.items?.type === "Object"
+          ? field.items.fields
+          : undefined
+    if (children !== undefined) {
+      collectColumnDecisions(children, field.id, findings)
+    }
+  }
+  return findings
+}
+
+/**
+ * The readable wording of a pending column decision, without the field name
+ * (callers add their own label or prefix).
+ *
+ * @param decision - The pending decision.
+ * @returns The sentence describing what the author has to settle.
+ */
+export function columnDecisionMessage(
+  decision: ColumnDecisionDiagnostic
+): string {
+  return decision.variant === "move"
+    ? "Imported field moved to another level; the data source path no longer matches"
+    : `Imported field was renamed; its data source column is "${decision.importedColumn}"`
+}
+
+/**
+ * Options of {@link evaluate}.
+ */
+export interface EvaluateOptions {
+  /**
+   * The id of a field whose name is being typed. Its column decision is left
+   * out of the result and `validForExport` is recomputed without it, so a
+   * rename in progress does not flash a diagnostic per keystroke. The state is
+   * not touched: the finding returns once the edit is committed.
+   */
+  ignoreColumnDecisionFor?: string | null
+}
+
+/**
  * Evaluates the "valid for export" gate for the current editor state.
  *
  * Builds the candidate definition via {@link toDefinition}, then composes the
@@ -727,11 +833,20 @@ function collapseEmptyPartitionSelection(
  * are mapped to editor field ids here. The definition is valid for export only
  * when every check passes.
  *
+ * The column checks sit alongside: `duplicate_column` comes from the shared
+ * validator and is keyed to the field its index path names, and the Studio-only
+ * column decision (a renamed or moved imported field) is derived from the
+ * state itself. `evaluate` stays pure: the same state gives the same result.
+ *
  * @param state - The live editor state to evaluate.
+ * @param options - See {@link EvaluateOptions}.
  * @returns A {@link ValidationResult} with the gate result and field-keyed
  *   diagnostics.
  */
-export function evaluate(state: EditorState): ValidationResult {
+export function evaluate(
+  state: EditorState,
+  options: EvaluateOptions = {}
+): ValidationResult {
   const candidate = toDefinition(state)
 
   const parsed = endpointDefinitionSchema.safeParse(candidate)
@@ -762,6 +877,23 @@ export function evaluate(state: EditorState): ValidationResult {
       ...(fieldId === undefined ? {} : { fieldId }),
     }
   })
+
+  const duplicateColumns: DuplicateColumnDiagnostic[] =
+    collectDuplicateColumnIssues(candidate).map((duplicate) => {
+      const field = resolveFieldByIndexPath(state, duplicate.path)
+      return {
+        name: duplicate.name,
+        column: duplicate.column,
+        path: duplicate.level,
+        message: duplicate.message,
+        ...(field === undefined ? {} : { fieldId: field.id }),
+      }
+    })
+
+  const ignored = options.ignoreColumnDecisionFor ?? null
+  const columnDecisions = collectColumnDecisions(state.fields, null).filter(
+    (decision) => decision.fieldId !== ignored
+  )
 
   const badRegex: BadRegexDiagnostic[] = findUncompilablePatterns(
     candidate
@@ -796,6 +928,8 @@ export function evaluate(state: EditorState): ValidationResult {
   const validForExport =
     parsed.success &&
     duplicates.length === 0 &&
+    duplicateColumns.length === 0 &&
+    columnDecisions.length === 0 &&
     badRegex.length === 0 &&
     badNumber.length === 0 &&
     reservedNames.length === 0 &&
@@ -808,6 +942,8 @@ export function evaluate(state: EditorState): ValidationResult {
     validForExport,
     schemaIssues,
     duplicates,
+    duplicateColumns,
+    columnDecisions,
     badRegex,
     badNumber,
     reservedNames,

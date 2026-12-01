@@ -15,6 +15,7 @@ import { JsonView } from "./json-view"
 import type { OutputFormat } from "./output-format"
 import { useOutputFormat } from "./output-format"
 import { useEditorContext } from "./use-editor"
+import { useExportGuard } from "./use-issue-jump"
 
 /** One entry of the Output view's secondary navigation. */
 interface OutputFormatEntry {
@@ -102,8 +103,14 @@ const CopyButton = ({
   disabled?: boolean
 }) => {
   const [copied, setCopied] = useState(false)
+  const guardExport = useExportGuard()
 
   const copy = useCallback(async (): Promise<void> => {
+    // Flush pending edits and re-evaluate the live state; a blocked state
+    // focuses its diagnostic instead of copying.
+    if (!guardExport()) {
+      return
+    }
     const value = text()
     if (value === null) {
       return
@@ -115,7 +122,7 @@ const CopyButton = ({
     } catch {
       setCopied(false)
     }
-  }, [text])
+  }, [guardExport, text])
 
   return (
     <Button
@@ -137,6 +144,7 @@ const CopyButton = ({
 /** The JSON output: live preview, copy, download and how the file is used. */
 const JsonOutput = () => {
   const editor = useEditorContext()
+  const guardExport = useExportGuard()
   const valid = editor.validation.validForExport
   const json = useCallback(
     () => JSON.stringify(toDefinition(editor.state), null, 2),
@@ -148,13 +156,17 @@ const JsonOutput = () => {
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-medium">JSON</h2>
         <div className="flex items-center gap-2">
-          <CopyButton subject="JSON" text={json} />
+          <CopyButton subject="JSON" text={json} disabled={!valid} />
           <Button
             type="button"
             size="sm"
             disabled={!valid}
             aria-disabled={!valid}
-            onClick={() => editor.exportFile()}
+            onClick={() => {
+              if (guardExport()) {
+                editor.exportFile()
+              }
+            }}
           >
             <DownloadIcon />
             Download

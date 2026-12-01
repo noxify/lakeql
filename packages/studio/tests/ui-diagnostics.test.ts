@@ -12,6 +12,8 @@ describe("diagnostic summary", () => {
       validForExport: true,
       schemaIssues: [],
       duplicates: [],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -28,6 +30,8 @@ describe("diagnostic summary", () => {
       validForExport: false,
       schemaIssues: [{ path: ["fields", 0, "name"], message: "Invalid input" }],
       duplicates: [],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -46,6 +50,8 @@ describe("diagnostic summary", () => {
       validForExport: false,
       schemaIssues: [],
       duplicates: [{ name: "id", path: [] }],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [
         { pattern: "(", message: "Unterminated group", fieldId: "f1" },
       ],
@@ -67,6 +73,8 @@ describe("diagnostic summary", () => {
       validForExport: false,
       schemaIssues: [],
       duplicates: [],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [{ kind: "min", value: Number.NaN, fieldId: "f1" }],
       reservedNames: [],
@@ -113,6 +121,8 @@ describe("diagnostic summary — unresolved partition segments", () => {
       validForExport: false,
       schemaIssues: [],
       duplicates: [],
+      duplicateColumns: [],
+      columnDecisions: [],
       badRegex: [],
       badNumber: [],
       reservedNames: [],
@@ -127,6 +137,65 @@ describe("diagnostic summary — unresolved partition segments", () => {
     expect(summarizeDiagnostics(result)).toStrictEqual([
       'Partition field "ghost" does not exist',
       'Partition field "dup" matches more than one field',
+    ])
+  })
+})
+
+describe("column diagnostics in the summary", () => {
+  const base: ValidationResult = {
+    validForExport: false,
+    schemaIssues: [],
+    duplicates: [],
+    duplicateColumns: [],
+    columnDecisions: [],
+    badRegex: [],
+    badNumber: [],
+    reservedNames: [],
+    autoFillPlacement: [],
+    autoFillMutation: [],
+    companionPartition: [],
+    unresolvedPartition: [],
+  }
+
+  it("lists a duplicate column with the validator's message", () => {
+    const result: ValidationResult = {
+      ...base,
+      duplicateColumns: [
+        {
+          name: "second",
+          column: "same",
+          path: [],
+          message: 'Field "second" uses column "same"',
+          fieldId: "f_1",
+        },
+      ],
+    }
+    expect(summarizeDiagnostics(result)).toStrictEqual([
+      'Field "second" uses column "same"',
+    ])
+  })
+
+  it("lists both column decision variants", () => {
+    const result: ValidationResult = {
+      ...base,
+      columnDecisions: [
+        {
+          variant: "rename",
+          name: "state",
+          importedColumn: "status",
+          fieldId: "f_1",
+        },
+        {
+          variant: "move",
+          name: "city",
+          importedColumn: "city",
+          fieldId: "f_2",
+        },
+      ],
+    }
+    expect(summarizeDiagnostics(result)).toStrictEqual([
+      'Field "state": Imported field was renamed; its data source column is "status"',
+      'Field "city": Imported field moved to another level; the data source path no longer matches',
     ])
   })
 })
