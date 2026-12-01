@@ -75,6 +75,20 @@ describe(executePull, () => {
     )
   })
 
+  it("records the pulled data source in the definition", async () => {
+    await executePull({
+      ...makePullParams(["good"], []),
+      dataSourceName: "warehouse",
+    })
+
+    expect(mockGenerateEndpoint).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        dataSourceName: "warehouse",
+        definition: expect.objectContaining({ dataSource: "warehouse" }),
+      })
+    )
+  })
+
   it("skips a table whose columns collide and still pulls the others", async () => {
     const skipped: SkippedPullTable[] = []
     await executePull(makePullParams(["collides", "also_good"], skipped))

@@ -9,10 +9,11 @@ import {
   hasWritePermission,
 } from "./auth"
 import type { ApiRuntimeConfig } from "./config"
+import { assertEndpointSources } from "./endpoint-sources"
 import { env } from "./env"
 import { createErrorLoggingPlugin } from "./error-logging-plugin"
 import { entraIdIdentityResolver } from "./identity"
-import { loadSchema } from "./schema"
+import { loadEndpointSources, loadSchema } from "./schema"
 
 export interface ApiYoga {
   fetch: ReturnType<typeof createYoga>["fetch"]
@@ -32,12 +33,20 @@ export async function createYogaServer(
   const yogaConfig = options.yogaConfig ?? {}
   const permissions = options.permissions ?? []
 
-  const schema = await loadSchema({
+  const schemaOptions = {
     baseDir: options.baseDir,
     schemaPath: options.schemaPath,
-  })
+  }
+  const schema = await loadSchema(schemaOptions)
 
   const { runtime } = options
+
+  // Fail before serving requests when a generated endpoint references an
+  // unknown data source or one with a different adapter. Without a runtime
+  // there is nothing to check against; every query then fails on its own.
+  if (runtime) {
+    assertEndpointSources(await loadEndpointSources(schemaOptions), runtime)
+  }
 
   return createYoga({
     context: async ({ request }) => {

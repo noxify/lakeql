@@ -157,6 +157,8 @@ function objectToFieldDefinitions(
  * @param options.schema - The schema name.
  * @param options.parsedColumns - Output of `parseColumns()`.
  * @param options.typeMapper - Adapter-specific type mapper (`dataSource.typeMapper`).
+ * @param options.dataSource - Configured data-source name the table was pulled
+ *   from. Recorded in the definition so regenerating `endpoint.ts` keeps it.
  * @returns An endpoint definition. Each field's `name` is the column
  *   sanitized for the API; `column` is set only when it differs. The result is
  *   not validated.
@@ -169,11 +171,14 @@ export function columnsToDefinition(options: {
   schema: string
   parsedColumns: Record<string, JSONType>
   typeMapper: TypeMapper
+  dataSource?: string
 }): EndpointDefinitionFormat {
-  const { tableName, catalog, schema, parsedColumns, typeMapper } = options
+  const { tableName, catalog, schema, parsedColumns, typeMapper, dataSource } =
+    options
 
   return {
     version: ENDPOINT_SCHEMA_VERSION,
+    ...(dataSource === undefined ? {} : { dataSource }),
     tableName,
     catalog,
     schema,

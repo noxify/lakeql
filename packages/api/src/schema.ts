@@ -39,10 +39,80 @@ export class SchemaFilesNotFoundError extends Error {
   }
 }
 
-const schemaCache = new Map<
-  string,
-  Promise<ReturnType<typeof builder.toSchema>>
->()
+/**
+ * The data-source binding of one generated endpoint, read from the
+ * `sourceConfig` export of the `config` module next to its schema files.
+ */
+export interface EndpointSourceBinding {
+  /** Absolute path of the `config` module the binding was read from. */
+  configPath: string
+  /** Configured data-source name the endpoint queries. */
+  dataSource: string
+  /** Adapter the endpoint was generated for. */
+  adapter: string
+}
+
+interface LoadedSchema {
+  schema: ReturnType<typeof builder.toSchema>
+  sources: EndpointSourceBinding[]
+}
+
+const schemaCache = new Map<string, Promise<LoadedSchema>>()
+
+/** Reads the `sourceConfig` binding from a loaded config module, if any. */
+function toSourceBinding(
+  configPath: string,
+  module: unknown
+): EndpointSourceBinding | undefined {
+  if (typeof module !== "object" || module === null) {
+    return undefined
+  }
+  const { sourceConfig } = module as { sourceConfig?: unknown }
+  if (typeof sourceConfig !== "object" || sourceConfig === null) {
+    return undefined
+  }
+  const { dataSource, adapter } = sourceConfig as {
+    dataSource?: unknown
+    adapter?: unknown
+  }
+  if (typeof dataSource !== "string" || typeof adapter !== "string") {
+    return undefined
+  }
+  return { configPath, dataSource, adapter }
+}
+
+/**
+ * Loads the `sourceConfig` of every generated endpoint folder that contains
+ * one of the given schema files. Hand-written schema folders without a
+ * `config` module, or whose `config` has no `sourceConfig`, are skipped.
+ */
+async function loadSourceBindings(
+  schemaFiles: string[]
+): Promise<EndpointSourceBinding[]> {
+  const folders = [...new Set(schemaFiles.map((file) => path.dirname(file)))]
+  const sources: EndpointSourceBinding[] = []
+
+  for (const folder of folders) {
+    // oxlint-disable-next-line no-await-in-loop
+    const [configPath] = await globby(["config.{ts,js,mjs}"], {
+      absolute: true,
+      cwd: folder,
+      onlyFiles: true,
+    })
+    if (configPath === undefined) {
+      continue
+    }
+    // The schema files already imported this module, so this hits the cache.
+    // oxlint-disable-next-line no-await-in-loop
+    const configModule: unknown = await import(pathToFileURL(configPath).href)
+    const binding = toSourceBinding(configPath, configModule)
+    if (binding) {
+      sources.push(binding)
+    }
+  }
+
+  return sources
+}
 
 function resolveSchemaDir({ baseDir, schemaPath }: SchemaLoadOptions = {}) {
   const base = baseDir ?? process.cwd()
@@ -61,7 +131,7 @@ function resolveSchemaDir({ baseDir, schemaPath }: SchemaLoadOptions = {}) {
   return path.resolve(base, schemaPath)
 }
 
-async function buildSchema(schemaDir: string) {
+async function buildSchema(schemaDir: string): Promise<LoadedSchema> {
   const schemaFiles = await globby(
     [
       "schemas/**/query-schema.{ts,js,mjs}",
@@ -98,16 +168,47 @@ async function buildSchema(schemaDir: string) {
     await import(pathToFileURL(filePath).href)
   }
 
-  return builder.toSchema()
+  const sources = await loadSourceBindings(uniqueSchemaFiles)
+
+  return { schema: builder.toSchema(), sources }
 }
 
-export async function loadSchema(options: SchemaLoadOptions = {}) {
+function loadCached(options: SchemaLoadOptions): Promise<LoadedSchema> {
   const schemaDir = resolveSchemaDir(options)
 
-  if (!schemaCache.has(schemaDir)) {
-    schemaCache.set(schemaDir, buildSchema(schemaDir))
+  let loaded = schemaCache.get(schemaDir)
+  if (!loaded) {
+    loaded = buildSchema(schemaDir)
+    schemaCache.set(schemaDir, loaded)
   }
+  return loaded
+}
 
-  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-  return schemaCache.get(schemaDir)!
+/**
+ * Imports every generated query and mutation schema file under the schema
+ * directory and builds the GraphQL schema. The result is cached per directory.
+ *
+ * @param options - Base directory and optional schema path.
+ * @returns The built GraphQL schema.
+ * @throws {SchemaFilesNotFoundError} When no schema files are found.
+ */
+export async function loadSchema(options: SchemaLoadOptions = {}) {
+  const { schema } = await loadCached(options)
+  return schema
+}
+
+/**
+ * Returns the data-source binding of every generated endpoint under the schema
+ * directory, read from each folder's `config` module. Shares the cache of
+ * {@link loadSchema}, so the schema files are imported only once.
+ *
+ * @param options - Base directory and optional schema path.
+ * @returns One binding per generated endpoint folder that has a `sourceConfig`.
+ * @throws {SchemaFilesNotFoundError} When no schema files are found.
+ */
+export async function loadEndpointSources(
+  options: SchemaLoadOptions = {}
+): Promise<EndpointSourceBinding[]> {
+  const { sources } = await loadCached(options)
+  return sources
 }

@@ -86,6 +86,7 @@ export async function executePull(params: PullActionParams): Promise<void> {
           schema,
           parsedColumns,
           typeMapper: dataSource.typeMapper,
+          dataSource: dataSourceName,
         })
       } catch (error) {
         if (error instanceof PullNamingError) {

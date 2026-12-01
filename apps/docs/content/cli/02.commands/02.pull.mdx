@@ -5,7 +5,7 @@ description: Interactively generate a query endpoint from a remote table.
 cliCommand: pull
 ---
 
-Run `pull` to introspect a remote table and generate its typed endpoint files. It writes the interface, query schema, config, and the endpoint definition as `endpoint.ts`. Run it with no options and it prompts for the source, catalog, schema, and table.
+Run `pull` to introspect a remote table and generate its typed endpoint files. It writes the interface, query schema, config, and the endpoint definition as `endpoint.ts`. The definition records the data source it was pulled from. Run it with no options and it prompts for the source, catalog, schema, and table.
 
 <Command variant="exec">lakeql-cli pull</Command>
 
