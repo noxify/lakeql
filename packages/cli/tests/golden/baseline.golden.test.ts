@@ -328,9 +328,37 @@ function fieldNames(endpoint: GeneratedEndpoint, type: string): string[] {
 const baselineFixtures = [
   "pulled-mixed",
   "pulled-integer-like",
-  "custom-nested",
-  "custom-equal-nested-names",
 ] as const satisfies FixtureName[]
+
+/**
+ * Nested input fields whose required flag differs from 1.x: 1.x made every
+ * field inside an `Object` or `Array` item required (the lookup only knew
+ * top-level names); 2.0 follows `options.required` at each level. Values are
+ * the input field lists as 2.0 generates them.
+ */
+const nestedInputFields2: Partial<
+  Record<FixtureName, Record<string, [string, string][]>>
+> = {
+  "custom-nested": {
+    [`${ROOT}_ShippingInput`]: [
+      ["street", "string!"],
+      ["city", "string"],
+      ["geo", `${ROOT}_GeoInput`],
+    ],
+    [`${ROOT}_GeoInput`]: [
+      ["lat", "float"],
+      ["lon", "float"],
+    ],
+    [`${ROOT}_ItemsInput`]: [
+      ["sku_code", "string"],
+      ["quantity", "int"],
+      ["discount", "float"],
+    ],
+  },
+  "custom-equal-nested-names": {
+    [`${ROOT}_AddressInput`]: [["zip", "string"]],
+  },
+}
 
 const baselineFixtureNames = Object.keys(fixtures).filter(
   (name) => name !== "custom-integer-like"
@@ -361,6 +389,34 @@ describe("golden comparison of generated output", () => {
       await expect(
         `${JSON.stringify(await surfaceOf(endpoint), null, 2)}\n`
       ).toMatchFileSnapshot(path.join(goldenDir, `${name}.surface.golden`))
+    }
+  )
+
+  it.each(Object.keys(nestedInputFields2) as FixtureName[])(
+    "%s: equals the baseline except the required flags of nested input fields",
+    async (name) => {
+      const endpoint = await load(name)
+      const baseline = JSON.parse(
+        await readFile(path.join(goldenDir, `${name}.surface.golden`), "utf-8")
+      ) as Awaited<ReturnType<typeof surfaceOf>>
+      const surface = await surfaceOf(endpoint)
+      const changes = nestedInputFields2[name] ?? {}
+
+      for (const [type, fields] of Object.entries(changes)) {
+        // 1.x marked every nested field required; the names stay the same.
+        const before = baseline.types[type]?.fields ?? []
+        expect(before.map(([field]) => field)).toStrictEqual(
+          fields.map(([field]) => field)
+        )
+        expect(before.every(([, kind]) => kind.endsWith("!"))).toBeTruthy()
+        expect(surface.types[type]?.fields).toStrictEqual(fields)
+        baseline.types[type] = {
+          ...baseline.types[type],
+          fields,
+        } as (typeof baseline.types)[string]
+      }
+
+      expect(structuredClone(surface)).toStrictEqual(baseline)
     }
   )
 

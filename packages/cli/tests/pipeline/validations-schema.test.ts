@@ -160,7 +160,7 @@ describe(generateValidationsSchema, () => {
     expect(output).toContain("z.number().int().min(0).max(150)")
   })
 
-  it("adds .nullable() when options.required is false", () => {
+  it("adds .nullish() when options.required is false", () => {
     const fields: FieldDefinition[] = [
       {
         name: "email",
@@ -171,10 +171,10 @@ describe(generateValidationsSchema, () => {
 
     const result = generateValidationsSchema(fields)
     const output = printNodes(result as ts.Node[])
-    expect(output).toContain("z.string().email().nullable()")
+    expect(output).toContain("z.string().email().nullish()")
   })
 
-  it("adds .nullable() when options.required is not set", () => {
+  it("adds .nullish() when options.required is not set", () => {
     const fields: FieldDefinition[] = [
       {
         name: "website",
@@ -185,10 +185,10 @@ describe(generateValidationsSchema, () => {
 
     const result = generateValidationsSchema(fields)
     const output = printNodes(result as ts.Node[])
-    expect(output).toContain("z.string().url().nullable()")
+    expect(output).toContain("z.string().url().nullish()")
   })
 
-  it("does not add .nullable() when options.required is true", () => {
+  it("does not add .nullish() when options.required is true", () => {
     const fields: FieldDefinition[] = [
       {
         name: "email",
@@ -200,7 +200,7 @@ describe(generateValidationsSchema, () => {
     const result = generateValidationsSchema(fields)
     const output = printNodes(result as ts.Node[])
     expect(output).toContain("z.string().email()")
-    expect(output).not.toContain("nullable")
+    expect(output).not.toContain("nullish")
   })
 
   it("handles regex validation with pattern", () => {
@@ -283,7 +283,7 @@ describe(generateValidationsSchema, () => {
 
     expect(output).toContain("z.object(")
     expect(output).toContain("email: z.string().email()")
-    expect(output).toContain("age: z.number().int().min(0).max(150).nullable()")
+    expect(output).toContain("age: z.number().int().min(0).max(150).nullish()")
   })
 
   it("returns null when only nested fields exist but none have validations", () => {
@@ -328,7 +328,26 @@ describe(generateValidationsSchema, () => {
     expect(output).not.toContain("source:")
   })
 
-  it("wraps a nested Object in .nullable() when the parent is not required", () => {
+  it("accepts an omitted optional field and null, and still validates a present value", async () => {
+    const fields: FieldDefinition[] = [
+      {
+        name: "website",
+        type: "String",
+        options: { validations: [{ type: "url" }] },
+      },
+    ]
+    const output = printNodes(generateValidationsSchema(fields) as ts.Node[])
+    const expression = /website: (?<zod>.+),?$/mu.exec(output)?.groups?.zod
+    expect(expression).toBe("z.string().url().nullish()")
+
+    const { z } = await import("zod")
+    const schema = z.object({ website: z.string().url().nullish() })
+    expect(schema.safeParse({}).success).toBeTruthy()
+    expect(schema.safeParse({ website: null }).success).toBeTruthy()
+    expect(schema.safeParse({ website: "not a url" }).success).toBeFalsy()
+  })
+
+  it("wraps a nested Object in .nullish() when the parent is not required", () => {
     const fields: FieldDefinition[] = [
       {
         name: "metadata",
@@ -346,7 +365,7 @@ describe(generateValidationsSchema, () => {
     const result = generateValidationsSchema(fields)
     const output = printNodes(result as ts.Node[])
     expect(output).toContain("metadata: z.object(")
-    expect(output).toContain(".nullable()")
+    expect(output).toContain(".nullish()")
   })
 
   it("emits validations for a field nested inside an Array-of-Object", () => {

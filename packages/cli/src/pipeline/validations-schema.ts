@@ -115,14 +115,15 @@ function buildObjectZodExpression(fields: FieldDefinition[]): ts.Expression {
 }
 
 /**
- * Adds `.nullable()` to an expression when the field is not required.
+ * Adds `.nullish()` to an expression when the field is not required, so an
+ * optional field may be `null` or left out of the GraphQL input.
  */
 function wrapOptional(
   expression: ts.Expression,
   field: FieldDefinition
 ): ts.Expression {
   if (!field.options?.required) {
-    return methodCall(expression, "nullable")
+    return methodCall(expression, "nullish")
   }
   return expression
 }
@@ -182,7 +183,7 @@ export function generateValidationsSchema(
  * - Boolean → z.boolean()
  * - DateTime → z.string().datetime()
  *
- * Then chains validation refinements and adds .nullable() when not required.
+ * Then chains validation refinements and adds .nullish() when not required.
  */
 function buildFieldZodExpression(field: FieldDefinition): ts.Expression {
   let expression = getBaseZodType(field.type)
@@ -194,9 +195,10 @@ function buildFieldZodExpression(field: FieldDefinition): ts.Expression {
     }
   }
 
-  // Add .nullable() when options.required is false or not set
+  // Add .nullish() when options.required is false or not set: an optional
+  // field may be null or absent (GraphQL leaves an omitted input key out).
   if (!field.options?.required) {
-    expression = methodCall(expression, "nullable")
+    expression = methodCall(expression, "nullish")
   }
 
   return expression
