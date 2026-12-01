@@ -293,9 +293,9 @@ describe("read path sorting", () => {
 })
 
 describe("nested values", () => {
-  it("keeps a nested DateTime as the raw Trino timestamp string (not converted)", async () => {
-    // Date conversion applies to root columns only (known limitation): a
-    // nested timestamp reaches the response as Trino delivers it.
+  it("delivers a nested DateTime as an ISO UTC string the DateTime scalar accepts", async () => {
+    // Root DateTime columns go through to_unixtime in SQL; a nested timestamp
+    // arrives as Trino's text and the row zipper converts it to ISO.
     const h = harness(
       [column("shipping", "row(...)", shippingTimestampSignature)],
       [["2026-01-02 03:04:05.123"]]
@@ -325,7 +325,7 @@ describe("nested values", () => {
       },
     })
     expect(nodes[0]).toMatchObject({
-      shipping: { delivered_at: "2026-01-02 03:04:05.123" },
+      shipping: { delivered_at: "2026-01-02T03:04:05.123Z" },
     })
   })
 

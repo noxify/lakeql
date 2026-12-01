@@ -265,10 +265,10 @@ Verify through GraphQL (the read path zips `ROW` values back into objects), with
 curl -s -X POST http://localhost:4000/graphql \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer dev-token-1234" \
-  -d '{"query":"{ testMutationSmokeNested(sorting:[{field:id,direction:ASC}], filter:{ id:{ in:[1,2] } }){ totalCount nodes { id meta { label } items { sku } tags } } }"}'
+  -d '{"query":"{ testMutationSmokeNested(sorting:[{field:id,direction:ASC}], filter:{ id:{ in:[1,2] } }){ totalCount nodes { id meta { label seen_at } items { sku } tags } } }"}'
 ```
 
-Expect row 1 with the nested object and both items, row 2 with `meta: null` and empty arrays. Do not select a nested `DateTime` (`seen_at`) yet: the read path passes Trino's raw value (`"2026-11-25 10:00:00.000"`) to the GraphQL `DateTime` scalar, which rejects it with a field error (known limitation of the read path, for both write methods). Check the stored value with `pnpm query "SELECT CAST(meta AS JSON) FROM hive.test.mutation_smoke_nested"` instead. `DESCRIBE hive.test.mutation_smoke_nested` shows `meta row(label varchar, seen at timestamp(3))` (Hive lower-cases the names and prints them unquoted), `items array(row(sku varchar))`, `tags array(varchar)`.
+Expect row 1 with the nested object and both items (`seen_at` as `"2026-11-25T10:00:00.000Z"`), row 2 with `meta: null` and empty arrays. The stored value is visible with `pnpm query "SELECT CAST(meta AS JSON) FROM hive.test.mutation_smoke_nested"`. `DESCRIBE hive.test.mutation_smoke_nested` shows `meta row(label varchar, seen at timestamp(3))` (Hive lower-cases the names and prints them unquoted), `items array(row(sku varchar))`, `tags array(varchar)`.
 
 ## 7. Verify rows landed
 
