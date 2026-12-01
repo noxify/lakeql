@@ -22,11 +22,8 @@ import type { GeneratedEndpoint } from "../support/generated-surface"
  * The generated `query-schema.ts` and `mutation-schema.ts` are executed for
  * real: `@lakeql/api` is replaced by a recording builder, so the test sees
  * exactly what the generated resolvers hand to the read and write strategies.
- * Each test describes the 2.0 behavior and is marked `it.fails` until the
- * phase that delivers it; the phase removes the marker.
- *
- * The definition uses the 2.0 `column` key. It does not exist in the 1.x
- * types yet, so the fixture is cast.
+ * Each test describes the 2.0 behavior of the generated read and mutation
+ * resolvers.
  */
 
 vi.mock("@lakeql/api/builder", async () => {
@@ -99,7 +96,7 @@ const definition = {
       options: { autoFill: "write_timestamp" },
     },
   ],
-} as unknown as EndpointDefinitionFormat
+} satisfies EndpointDefinitionFormat
 
 /** What `endpointFieldMap` must produce for {@link definition}. */
 const expectedFieldMap = [
@@ -188,7 +185,7 @@ describe("generated endpoint code", () => {
     )
 
   describe("generated read resolver", () => {
-    it.fails("passes the field map instead of transformFields and dateFields", async () => {
+    it("passes the field map instead of transformFields and dateFields", async () => {
       const input = await runRead()
 
       expect(input.fields).toEqual(expectedFieldMap)
@@ -214,7 +211,7 @@ describe("generated endpoint code", () => {
       items: [{ sku_code: "SKU 1", quantity: 2 }],
     }
 
-    it.fails("maps API names to columns at every level", async () => {
+    it("maps API names to columns at every level", async () => {
       const input = await captureWriteInput(endpoint, [apiRecord])
 
       expect(input.records).toStrictEqual([
@@ -230,7 +227,7 @@ describe("generated endpoint code", () => {
       ])
     })
 
-    it.fails("creates no keys for absent optional fields", async () => {
+    it("creates no keys for absent optional fields", async () => {
       const input = await captureWriteInput(endpoint, [
         { order_id: 1, order_line: "A-1", region: "EU" },
       ])
@@ -246,7 +243,7 @@ describe("generated endpoint code", () => {
       expect(input.schema).toEqual(expectedJsonSchema)
     })
 
-    it.fails("partitions by the real columns as structured segments", async () => {
+    it("partitions by the real columns as structured segments", async () => {
       const input = await captureWriteInput(endpoint, [apiRecord])
 
       expect(input.config.partitioning).toStrictEqual([
@@ -255,12 +252,77 @@ describe("generated endpoint code", () => {
       ])
     })
 
-    it.fails("auto-fills by the effective column of the auto-fill field", async () => {
+    it("auto-fills by the effective column of the auto-fill field", async () => {
       const input = await captureWriteInput(endpoint, [apiRecord])
 
       expect(input.config.autoFillFields).toStrictEqual([
         { name: "Loaded-At", kind: "write_timestamp" },
       ])
     })
+  })
+})
+
+/** Renamed fields with validations, a read-only field and a required field. */
+const validated = {
+  version: "2.0",
+  tableName: "order_line_items",
+  catalog: "hive",
+  schema: "analytics_sales",
+  mutation: {
+    loadStrategy: "append",
+    writeMethod: "insert",
+    partitioning: false,
+  },
+  fields: [
+    {
+      name: "order_line",
+      type: "String",
+      column: "Order-Line",
+      options: { required: true, validations: [{ type: "min", value: 3 }] },
+    },
+    { name: "note", type: "String", column: "Note Text" },
+    {
+      name: "internal_note",
+      type: "String",
+      column: "Internal-Note",
+      options: { readOnly: true },
+    },
+  ],
+} satisfies EndpointDefinitionFormat
+
+describe("generated mutation resolver for renamed fields", () => {
+  let endpoint: GeneratedEndpoint
+
+  beforeAll(async () => {
+    endpoint = await generateAndLoad(validated, import.meta.dirname)
+  })
+
+  afterAll(async () => {
+    await endpoint.dispose()
+  })
+
+  it("keys required and read-only lookups by API name", () => {
+    expect(
+      endpoint.types["AnalyticsSales_OrderLineItemsInput"]?.fields
+    ).toStrictEqual([
+      ["order_line", "string!"],
+      ["note", "string"],
+    ])
+  })
+
+  it("validates API keys first, then maps to columns", async () => {
+    const input = await captureWriteInput(endpoint, [
+      { order_line: "abc", note: "x" },
+    ])
+
+    expect(input.records).toStrictEqual([
+      { "Order-Line": "abc", "Note Text": "x" },
+    ])
+  })
+
+  it("rejects an invalid record before anything is written", async () => {
+    await expect(
+      captureWriteInput(endpoint, [{ order_line: "ab" }])
+    ).rejects.toThrow(/too small/iu)
   })
 })

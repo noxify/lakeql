@@ -1,52 +1,67 @@
-import type { JSONSchema7 } from "json-schema"
 import { describe, expect, it } from "vitest"
 
-import {
-  generateFieldDefinition,
-  generateModel,
-  sanitizeFieldName,
-} from "../src/graphql-schema"
+import type { FieldDefinition } from "../src/endpoint-schema"
+import { ensureUniqueFieldName, sanitizeFieldName } from "../src/field-name"
+import { generateFieldDefinition, generateModel } from "../src/graphql-schema"
+import { generateJsonSchemaFromFields } from "../src/json-schema"
+
+function modelsOf(fields: FieldDefinition[], name: string) {
+  return generateModel({
+    fields,
+    isRoot: true,
+    models: {},
+    name,
+    schema: generateJsonSchemaFromFields(fields),
+  })
+}
 
 /**
  * Characterization test pinning the schema generator's `toCapitalize`-dependent
  * output across the `lodash-es` → `es-toolkit` migration.
  *
- * `generateFieldDefinition` capitalizes the sanitized field name via
- * `@lakeql/helpers`'s `toCapitalize`, and nested model keys are built as
- * `${parent}_${toCapitalize(name)}`. `sanitizeFieldName` first maps the German
- * umlauts/ligatures it knows (`ü`→`ue`, `ß`→`ss`, …) and then replaces every
- * remaining non-`[A-Za-z0-9_]` character with `_`, so the string reaching
- * `toCapitalize` is always ASCII. The expectations below were captured from the
- * previously installed `lodash-es@4.18.1` `capitalize` and must stay identical
- * now that `toCapitalize` sources from `es-toolkit/compat` — both produce the
- * same result on ASCII input.
+ * `generateFieldDefinition` capitalizes the field name via `@lakeql/helpers`'s
+ * `toCapitalize`, and nested model keys are built as
+ * `${parent}_${toCapitalize(name)}`. `pull` derives the names with
+ * `sanitizeFieldName`, which maps the German umlauts/ligatures it knows
+ * (`ü`→`ue`, `ß`→`ss`, …) and replaces every remaining non-`[A-Za-z0-9_]`
+ * character with `_`, so the string reaching `toCapitalize` is always ASCII.
+ * The expectations below were captured from the previously installed
+ * `lodash-es@4.18.1` `capitalize` and must stay identical now that
+ * `toCapitalize` sources from `es-toolkit/compat` — both produce the same
+ * result on ASCII input.
  *
- * Field names deliberately carry diacritics (`caféField`, `naïve_obj`,
- * `überCount`) to exercise the sanitize → capitalize path end-to-end.
+ * The fields are built the way `pull` builds them: `name` is the sanitized
+ * column, `column` the raw one. The names deliberately carry diacritics
+ * (`caféField`, `naïve_obj`, `überCount`) to exercise the sanitize →
+ * capitalize path end-to-end.
  */
 describe("schema generator capitalize characterization (vs lodash-es@4.18.1)", () => {
   it("produces stable names for diacritic field names", () => {
-    const jsonSchema: JSONSchema7 = {
-      properties: {
-        caféField: { type: "string" },
-        naïve_obj: {
-          properties: { überCount: { type: "integer" } },
-          type: "object",
+    const models = modelsOf(
+      [
+        {
+          name: sanitizeFieldName("caféField"),
+          column: "caféField",
+          type: "String",
         },
-      },
-      type: "object",
-    }
-
-    const models = generateModel({
-      isRoot: true,
-      models: {},
-      name: "Diacritics",
-      source: jsonSchema,
-    })
+        {
+          name: sanitizeFieldName("naïve_obj"),
+          column: "naïve_obj",
+          type: "Object",
+          fields: [
+            {
+              name: sanitizeFieldName("überCount"),
+              column: "überCount",
+              type: "Integer",
+            },
+          ],
+        },
+      ],
+      "Diacritics"
+    )
 
     expect(models).toStrictEqual({
       Diacritics: {
-        dateTimeFields: [],
         fields: {
           caf_Field: {
             filter: true,
@@ -58,7 +73,6 @@ describe("schema generator capitalize characterization (vs lodash-es@4.18.1)", (
             name: "caf_Field",
             nullable: true,
             rawFieldName: "caféField",
-            transformed: true,
           },
           na_ve_obj: {
             filter: false,
@@ -70,19 +84,13 @@ describe("schema generator capitalize characterization (vs lodash-es@4.18.1)", (
             name: "na_ve_obj",
             nullable: true,
             rawFieldName: "naïve_obj",
-            transformed: true,
           },
         },
         interfaceName: "DiacriticsInterface",
         modelName: "Diacritics",
         root: true,
-        transformFields: [
-          ["caf_Field", "caféField"],
-          ["na_ve_obj", "naïve_obj"],
-        ],
       },
       Diacritics_Na_ve_obj: {
-        dateTimeFields: [],
         fields: {
           ueberCount: {
             filter: true,
@@ -94,18 +102,16 @@ describe("schema generator capitalize characterization (vs lodash-es@4.18.1)", (
             name: "ueberCount",
             nullable: true,
             rawFieldName: "überCount",
-            transformed: true,
           },
         },
         interfaceName: "Diacritics_Na_ve_objInterface",
         modelName: "Diacritics_Na_ve_obj",
         root: false,
-        transformFields: [["ueberCount", "überCount"]],
       },
     })
   })
 
-  it("capitalizes a sanitized diacritic field name into nested type references", () => {
+  it("capitalizes a diacritic field name into nested type references", () => {
     // sanitizeFieldName("caféField") === "caf_Field"; lodash capitalize → "Caf_field"
     const field = generateFieldDefinition({
       fieldDefinition: { type: "object", properties: {} },
@@ -116,13 +122,13 @@ describe("schema generator capitalize characterization (vs lodash-es@4.18.1)", (
 
     expect(field.graphqlType).toBe("Parent_Caf_field")
     expect(field.interfaceName).toBe("Parent_Caf_fieldInterface")
+    expect(field.nested).toBeTruthy()
   })
 })
 
 /**
  * Golden baseline of the 1.x naming rules, recorded before the 2.0 refactor.
- * `pull` keeps producing exactly these API names (D4); the cases marked as
- * expected differences change on purpose (FR4.1, D9).
+ * `pull` keeps producing exactly these API names (D4).
  */
 describe("golden baseline of API names (1.x)", () => {
   it.each([
@@ -145,95 +151,94 @@ describe("golden baseline of API names (1.x)", () => {
     expect(sanitizeFieldName(raw)).toBe(expected)
   })
 
-  it("lists integer-like columns first (expected difference: definition order in 2.0)", () => {
-    const models = generateModel({
-      isRoot: true,
-      models: {},
-      name: "OrderLineItems",
-      source: {
-        properties: {
-          order_id: { type: "integer" },
-          "2023": { type: "number" },
-          status: { type: "string" },
-          "2024": { type: "number" },
-        },
-        type: "object",
-      } satisfies JSONSchema7,
-    })
+  it("rejects a collision after normalization", () => {
+    const used = new Set<string>()
+    ensureUniqueFieldName(sanitizeFieldName("Order-Line"), used, "Order-Line")
 
-    expect(Object.keys(models.OrderLineItems?.fields ?? {})).toStrictEqual([
-      "_2023",
-      "_2024",
+    expect(() =>
+      ensureUniqueFieldName(sanitizeFieldName("Order Line"), used, "Order Line")
+    ).toThrow('Field name collision after normalization: "Order Line"')
+  })
+
+  it("keeps integer-like columns at their definition position", () => {
+    const models = modelsOf(
+      [
+        { name: "order_id", type: "Integer" },
+        { name: "_2023", column: "2023", type: "Float" },
+        { name: "status", type: "String" },
+        { name: "_2024", column: "2024", type: "Float" },
+      ],
+      "OrderLineItems"
+    )
+
+    expect(Object.keys(models["OrderLineItems"]?.fields ?? {})).toStrictEqual([
       "order_id",
+      "_2023",
       "status",
+      "_2024",
     ])
   })
 
-  it("exposes a custom name with edge underscores rewritten (expected difference: kept as written in 2.0)", () => {
-    const models = generateModel({
-      isRoot: true,
-      models: {},
-      name: "OrderLineItems",
-      source: {
-        properties: {
-          _id: { type: "string" },
-          value_: { type: "integer" },
-        },
-        type: "object",
-      } satisfies JSONSchema7,
-    })
+  it("exposes a custom name with edge underscores as written", () => {
+    const models = modelsOf(
+      [
+        { name: "_id", type: "String" },
+        { name: "value_", type: "Integer" },
+      ],
+      "OrderLineItems"
+    )
 
-    expect(models.OrderLineItems?.transformFields).toStrictEqual([
-      ["id", "_id"],
-      ["value", "value_"],
+    expect(Object.keys(models["OrderLineItems"]?.fields ?? {})).toStrictEqual([
+      "_id",
+      "value_",
     ])
   })
 
-  it("sanitizes nested names containing `--` and `(`", () => {
-    const models = generateModel({
-      isRoot: true,
-      models: {},
-      name: "OrderLineItems",
-      source: {
-        properties: {
-          shipping: {
-            properties: { "Street--Name(x)": { type: "string" } },
-            type: "object",
-          },
+  it("reads nested names with `--` and `(` from their column", () => {
+    const models = modelsOf(
+      [
+        {
+          name: "shipping",
+          type: "Object",
+          fields: [
+            {
+              name: sanitizeFieldName("Street--Name(x)"),
+              column: "Street--Name(x)",
+              type: "String",
+            },
+          ],
         },
-        type: "object",
-      } satisfies JSONSchema7,
-    })
+      ],
+      "OrderLineItems"
+    )
 
-    expect(models.OrderLineItems_Shipping?.transformFields).toStrictEqual([
-      ["Street_Name_x", "Street--Name(x)"],
-    ])
+    expect(
+      models["OrderLineItems_Shipping"]?.fields["Street_Name_x"]?.rawFieldName
+    ).toBe("Street--Name(x)")
   })
 
   it("merges equally named nested objects at different levels into one model", () => {
-    const models = generateModel({
-      isRoot: true,
-      models: {},
-      name: "OrderLineItems",
-      source: {
-        properties: {
-          address: {
-            properties: { street: { type: "string" } },
-            type: "object",
-          },
-          shipping: {
-            properties: {
-              address: {
-                properties: { zip: { type: "string" } },
-                type: "object",
-              },
-            },
-            type: "object",
-          },
+    const models = modelsOf(
+      [
+        {
+          name: "address",
+          type: "Object",
+          fields: [{ name: "street", type: "String" }],
         },
-        type: "object",
-      } satisfies JSONSchema7,
-    })
+        {
+          name: "shipping",
+          type: "Object",
+          fields: [
+            {
+              name: "address",
+              type: "Object",
+              fields: [{ name: "zip", type: "String" }],
+            },
+          ],
+        },
+      ],
+      "OrderLineItems"
+    )
 
     expect(Object.keys(models).toSorted()).toStrictEqual([
       "OrderLineItems",
@@ -241,7 +246,7 @@ describe("golden baseline of API names (1.x)", () => {
       "OrderLineItems_Shipping",
     ])
     expect(
-      Object.keys(models.OrderLineItems_Address?.fields ?? {})
+      Object.keys(models["OrderLineItems_Address"]?.fields ?? {})
     ).toStrictEqual(["zip"])
   })
 })

@@ -1,60 +1,22 @@
-import { parseColumns } from "@lakeql/column-parser"
+import type { FieldDefinition } from "@lakeql/schema-generator/endpoint-schema"
 import { generateModel } from "@lakeql/schema-generator/graphql-schema"
-import { generateJsonSchema } from "@lakeql/schema-generator/json-schema"
-import type { JSONSchema7 } from "json-schema"
+import { generateJsonSchemaFromFields } from "@lakeql/schema-generator/json-schema"
 import { describe, expect, it } from "vitest"
 
 import { generateCode } from "../src"
 import { generateQuerySchema } from "../src/query-schema"
 
-async function buildSimpleQueryCode() {
-  const parsedColumns = parseColumns([
-    { description: "", extra: "", name: "stringField", type: "varchar" },
-    {
-      description: "",
-      extra: "",
-      name: "integerField",
-      type: "integer",
-    },
-    {
-      description: "",
-      extra: "",
-      name: "booleanField",
-      type: "boolean",
-    },
-    {
-      description: "",
-      extra: "",
-      name: "arrayField",
-      type: "array(varchar)",
-    },
-    {
-      description: "",
-      extra: "",
-      name: "dateField",
-      type: "date",
-    },
-    {
-      description: "",
-      extra: "",
-      name: "timestampField",
-      type: "timestamp(3)",
-    },
-    {
-      description: "",
-      extra: "",
-      name: "bigintField",
-      type: "bigint",
-    },
-  ])
-
-  const jsonSchema = generateJsonSchema(parsedColumns)
-
+async function buildQueryCode(
+  fields: FieldDefinition[],
+  name: string,
+  queryName: string
+) {
   const models = generateModel({
+    fields,
     isRoot: true,
     models: {},
-    name: "Simple",
-    source: jsonSchema,
+    name,
+    schema: generateJsonSchemaFromFields(fields),
   })
 
   const mainModel = Object.values(models).find((ele) => ele.root === true)
@@ -71,79 +33,44 @@ async function buildSimpleQueryCode() {
   const filterTypes = [...new Set(filterFields.map((ele) => ele.type))]
 
   const generatedFactoryCode = generateQuerySchema({
-    dateTimeFields: [],
     filterFields,
     filterTypes,
     models,
-    queryName: "test",
-    transformFields: [],
+    queryName,
   })
 
-  const generatedCodeFromFactory = await generateCode({
+  return await generateCode({
     fileName: "vitest_query-schema.ts",
     nodes: generatedFactoryCode,
   })
-
-  return generatedCodeFromFactory
 }
 
-async function buildUserQueryCode() {
-  const parsedColumns = parseColumns([
-    { description: "", extra: "", name: "firstName", type: "varchar" },
-    {
-      description: "",
-      extra: "",
-      name: "createdAt",
-      type: "timestamp(3)",
-    },
-    {
-      description: "",
-      extra: "",
-      name: "updatedAt",
-      type: "timestamp(3)",
-    },
-  ])
-
-  const jsonSchema = generateJsonSchema(parsedColumns)
-
-  const models = generateModel({
-    isRoot: true,
-    models: {},
-    name: "User",
-    source: jsonSchema,
-  })
-
-  const mainModel = Object.values(models).find((ele) => ele.root === true)
-
-  const filterFields = mainModel?.fields
-    ? Object.values(mainModel.fields)
-        .filter((ele) => ele.filter === true)
-        .map((ele) => ({
-          name: ele.name,
-          type: ele.graphqlType,
-        }))
-    : []
-
-  const filterTypes = [...new Set(filterFields.map((ele) => ele.type))]
-
-  const generatedFactoryCode = generateQuerySchema({
-    dateTimeFields: ["createdAt", "updatedAt"],
-    filterFields,
-    filterTypes,
-    models,
-    queryName: "users",
-    transformFields: [
-      ["first_name", "firstName"],
-      ["created_at", "createdAt"],
+function buildSimpleQueryCode() {
+  return buildQueryCode(
+    [
+      { name: "stringField", type: "String" },
+      { name: "integerField", type: "Integer" },
+      { name: "booleanField", type: "Boolean" },
+      { name: "arrayField", type: "Array", items: { type: "String" } },
+      { name: "dateField", type: "Date" },
+      { name: "timestampField", type: "DateTime" },
+      { name: "bigintField", type: "Integer" },
     ],
-  })
+    "Simple",
+    "test"
+  )
+}
 
-  const generatedCodeFromFactory = await generateCode({
-    fileName: "vitest_query-schema.ts",
-    nodes: generatedFactoryCode,
-  })
-
-  return generatedCodeFromFactory
+function buildUserQueryCode() {
+  return buildQueryCode(
+    [
+      { name: "first_name", column: "firstName", type: "String" },
+      { name: "created_at", column: "createdAt", type: "DateTime" },
+      { name: "updated_at", column: "updatedAt", type: "DateTime" },
+    ],
+    "User",
+    "users"
+  )
 }
 
 describe("query-schema file generator", () => {
@@ -181,11 +108,23 @@ describe("query-schema file generator", () => {
       expect(code).toContain("SimpleInterface")
     })
 
-    it("generates config and json-schema imports", async () => {
+    it("generates config and endpoint imports", async () => {
       const { text: code } = await buildSimpleQueryCode()
       expect(code).toContain('from "./config"')
       expect(code).toContain("sourceConfig")
-      expect(code).toContain('import jsonSchema from "./json-schema.json"')
+      expect(code).toContain('import definition from "./endpoint"')
+      expect(code).toContain(
+        'import { endpointFieldMap, endpointJsonSchema } from "@lakeql/endpoint"'
+      )
+      expect(code).not.toContain("json-schema.json")
+    })
+
+    it("derives the JSON Schema and field map once at module level", async () => {
+      const { text: code } = await buildSimpleQueryCode()
+      expect(code).toContain(
+        "const jsonSchema = endpointJsonSchema(definition)"
+      )
+      expect(code).toContain("const fields = endpointFieldMap(definition)")
     })
 
     it("resolver resolves the read strategy via context, not a global runtime", async () => {
@@ -262,12 +201,12 @@ describe("query-schema file generator", () => {
       )
     })
 
-    it("generates transformFields and dateFields constants", async () => {
+    it("passes the field map to the read strategy, not transformFields or dateFields", async () => {
       const { text: code } = await buildSimpleQueryCode()
-      expect(code).toContain(
-        "const transformFields: Record<string, string> = {}"
-      )
-      expect(code).toContain("const dateFields: string[] = [")
+      expect(code).toMatch(/\n\s+fields,\n/u)
+      expect(code).toContain("schema: jsonSchema")
+      expect(code).not.toContain("transformFields")
+      expect(code).not.toContain("dateFields")
     })
 
     it("generates queryFields with queryName", async () => {
@@ -277,23 +216,18 @@ describe("query-schema file generator", () => {
     })
   })
 
-  describe("query with transform fields and datetime fields", () => {
+  describe("query with names that differ from their columns", () => {
     it("generates correct fileName", async () => {
       const generatedCodeFromFactory = await buildUserQueryCode()
       expect(generatedCodeFromFactory.fileName).toBe("vitest_query-schema.ts")
     })
 
-    it("generates transformFields with correct key/value pairs", async () => {
+    it("exposes the API names, not the columns", async () => {
       const { text: code } = await buildUserQueryCode()
-      expect(code).toContain('first_name: "firstName"')
-      expect(code).toContain('created_at: "createdAt"')
-    })
-
-    it("generates dateFields array with field names", async () => {
-      const { text: code } = await buildUserQueryCode()
-      expect(code).toContain('"createdAt"')
-      expect(code).toContain('"updatedAt"')
-      expect(code).toContain("const dateFields: string[] = [")
+      expect(code).toContain('"first_name"')
+      expect(code).toContain('"created_at"')
+      expect(code).not.toContain("firstName")
+      expect(code).not.toContain("createdAt")
     })
 
     it("generates queryFields with correct queryName", async () => {
@@ -314,128 +248,6 @@ describe("query-schema file generator", () => {
       expect(code).toContain('builder.objectRef<UserInterface>("User")')
       expect(code).toContain(
         'builder.objectRef<ConnectionInterface<UserInterface>>("UserConnection")'
-      )
-    })
-
-    it("deduplicates transform fields with the same key", async () => {
-      const parsedColumns = parseColumns([
-        { description: "", extra: "", name: "fullName", type: "varchar" },
-      ])
-
-      const jsonSchema = generateJsonSchema(parsedColumns)
-
-      const models = generateModel({
-        isRoot: true,
-        models: {},
-        name: "User",
-        source: jsonSchema,
-      })
-
-      const generatedFactoryCode = generateQuerySchema({
-        dateTimeFields: [],
-        filterFields: [],
-        filterTypes: [],
-        models,
-        queryName: "users",
-        transformFields: [
-          ["full_name", "fullName"],
-          ["full_name", "fullName"],
-        ],
-      })
-
-      const generatedCodeFromFactory = await generateCode({
-        fileName: "vitest_query-schema.ts",
-        nodes: generatedFactoryCode,
-      })
-
-      const occurrences =
-        generatedCodeFromFactory.text.match(/full_name:/gu)?.length ?? 0
-
-      expect(occurrences).toBe(1)
-    })
-
-    it("throws on conflicting transform field mappings", () => {
-      const jsonSchema: JSONSchema7 = {
-        additionalProperties: false,
-        properties: {
-          fieldName: {
-            type: "string",
-          },
-        },
-        type: "object",
-      }
-
-      const models = generateModel({
-        isRoot: true,
-        models: {},
-        name: "Conflicting",
-        source: jsonSchema,
-      })
-
-      expect(() =>
-        generateQuerySchema({
-          dateTimeFields: [],
-          filterFields: [],
-          filterTypes: [],
-          models,
-          queryName: "conflicting",
-          transformFields: [
-            ["full_name", "fullName"],
-            ["full_name", "fullName2"],
-          ],
-        })
-      ).toThrow(
-        'Conflicting transform field mapping for "full_name": "fullName" vs "fullName2".'
-      )
-    })
-
-    it("types empty dateFields as string array", async () => {
-      const jsonSchema: JSONSchema7 = {
-        additionalProperties: false,
-        properties: {
-          fieldName: {
-            type: "string",
-          },
-        },
-        type: "object",
-      }
-
-      const models = generateModel({
-        isRoot: true,
-        models: {},
-        name: "NoDates",
-        source: jsonSchema,
-      })
-
-      const mainModel = Object.values(models).find((ele) => ele.root === true)
-
-      const filterFields = mainModel?.fields
-        ? Object.values(mainModel.fields)
-            .filter((ele) => ele.filter === true)
-            .map((ele) => ({
-              name: ele.name,
-              type: ele.graphqlType,
-            }))
-        : []
-
-      const filterTypes = [...new Set(filterFields.map((ele) => ele.type))]
-
-      const generatedFactoryCode = generateQuerySchema({
-        dateTimeFields: [],
-        filterFields,
-        filterTypes,
-        models,
-        queryName: "noDates",
-        transformFields: [],
-      })
-
-      const generatedCodeFromFactory = await generateCode({
-        fileName: "vitest_query-schema.ts",
-        nodes: generatedFactoryCode,
-      })
-
-      expect(generatedCodeFromFactory.text).toContain(
-        "const dateFields: string[] = []"
       )
     })
   })

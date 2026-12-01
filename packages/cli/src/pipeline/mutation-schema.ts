@@ -7,7 +7,6 @@ import {
   constStatement,
   fieldsFunction,
   id,
-  importDefault,
   importNames,
   methodCall,
   objectLiteral,
@@ -16,6 +15,10 @@ import {
   stringLiteral,
 } from "@lakeql/file-generator/ast-builders"
 import type { StorageConfigProps } from "@lakeql/file-generator/config"
+import {
+  endpointDerivations,
+  endpointImports,
+} from "@lakeql/file-generator/endpoint-module"
 import { autoFillCompanionNames } from "@lakeql/schema-generator/endpoint-schema"
 import type {
   FieldDefinition,
@@ -92,6 +95,7 @@ export function generateMutationSchema({
   // mutationConfig is a config object — generate a real resolver
   return [
     ...generateRealResolverImports(hasValidations),
+    ...endpointDerivations(),
     ...nestedModels.map((model) =>
       generateInputType(model, models, requiredMap, excludedSet)
     ),
@@ -161,7 +165,7 @@ function generateRealResolverImports(
   const imports: ts.ImportDeclaration[] = [
     importNames("@lakeql/api/builder", ["builder"]),
     importNames("./config", ["sourceConfig", "storageConfig"]),
-    importDefault("./json-schema.json", "jsonSchema"),
+    ...endpointImports(["toColumns"]),
   ]
 
   if (hasValidations) {
@@ -396,11 +400,19 @@ function generateRealMutationFields(
     )
   }
 
-  // await writeStrategy.write({ records: input, schema: jsonSchema, config: {...} })
+  // await writeStrategy.write({ records: input.map(toColumns), schema: jsonSchema, config: {...} })
   const writeCall = ts.factory.createAwaitExpression(
     methodCall("writeStrategy", "write", [
       objectLiteral([
-        property("records", id("input")),
+        property(
+          "records",
+          methodCall("input", "map", [
+            arrowFunction(
+              [parameter("record")],
+              call(id("toColumns"), [id("record"), id("fields")])
+            ),
+          ])
+        ),
         property("schema", id("jsonSchema")),
         property("config", objectLiteral(configProperties)),
       ]),

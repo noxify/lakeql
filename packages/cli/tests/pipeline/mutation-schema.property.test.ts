@@ -146,7 +146,6 @@ function buildTestData(
     modelFields[field.name] = {
       name: field.name,
       rawFieldName: field.name,
-      transformed: false,
       interfaceType: "string",
       graphqlType: field.graphqlType,
       graphqlTplType: `'${field.graphqlType}'`,
@@ -171,8 +170,6 @@ function buildTestData(
       modelName: "TestModel",
       interfaceName: "TestModelInterface",
       fields: modelFields,
-      transformFields: [],
-      dateTimeFields: [],
     },
   }
 

@@ -115,7 +115,7 @@ describe("config file generator", () => {
     expect(generatedCodeFromFactory.fileName).toBe("vitest_config.ts")
   })
 
-  it("config file w/ storageConfig autoFill partition string", async () => {
+  it("config file w/ storageConfig autoFill partition segments", async () => {
     const generatedFactoryCode = generateConfig({
       adapter: "trino",
       dataSourceName: "test",
@@ -128,8 +128,11 @@ describe("config file generator", () => {
         writeMethod: "storage",
         loadStrategy: "full_load_append",
         basePath: "data/events",
-        partitioning: "load_timestamp:year/load_timestamp:month",
-        autoFillFields: [{ name: "load_timestamp", kind: "write_timestamp" }],
+        partitioning: [
+          { column: "Load-Timestamp", component: "year" },
+          { column: "Load-Timestamp", component: "month" },
+        ],
+        autoFillFields: [{ name: "Load-Timestamp", kind: "write_timestamp" }],
       },
     })
 
@@ -158,8 +161,11 @@ describe("config file generator", () => {
         writeMethod: "storage",
         loadStrategy: "full_load_append",
         basePath: "data/events",
-        partitioning: "load_timestamp:year/load_timestamp:month",
-        autoFillFields: [{ name: "load_timestamp", kind: "write_timestamp" }],
+        partitioning: [
+          { column: "Load-Timestamp", component: "year" },
+          { column: "Load-Timestamp", component: "month" },
+        ],
+        autoFillFields: [{ name: "Load-Timestamp", kind: "write_timestamp" }],
       } as const
     `)
 
@@ -215,7 +221,7 @@ describe("config file generator", () => {
     expect(generatedCodeFromFactory.text).toBe(expectedCode)
   })
 
-  it("config file w/ storageConfig partitioning: field name string", async () => {
+  it("config file w/ storageConfig partitioning: bare column segment", async () => {
     const generatedFactoryCode = generateConfig({
       adapter: "trino",
       dataSourceName: "test",
@@ -228,7 +234,7 @@ describe("config file generator", () => {
         writeMethod: "storage",
         loadStrategy: "append",
         basePath: "data/events",
-        partitioning: "event_date",
+        partitioning: [{ column: "Event Date" }],
       },
     })
 
@@ -257,7 +263,7 @@ describe("config file generator", () => {
         writeMethod: "storage",
         loadStrategy: "append",
         basePath: "data/events",
-        partitioning: "event_date",
+        partitioning: [{ column: "Event Date" }],
       } as const
     `)
 
@@ -277,7 +283,7 @@ describe("config file generator", () => {
         writeMethod: "storage",
         loadStrategy: "full_load_append",
         basePath: "data/events",
-        partitioning: "event_date",
+        partitioning: [{ column: "Event Date" }],
       },
     })
 
@@ -306,7 +312,7 @@ describe("config file generator", () => {
         writeMethod: "storage",
         loadStrategy: "full_load_append",
         basePath: "data/events",
-        partitioning: "event_date",
+        partitioning: [{ column: "Event Date" }],
       } as const
     `)
 

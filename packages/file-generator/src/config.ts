@@ -10,6 +10,17 @@ import {
 } from "./ast-builders"
 
 /**
+ * One directory level of the partition layout in the generated storage
+ * config: a real column and, for date columns, the date component to use.
+ */
+export interface PartitionSegmentProps {
+  /** The effective column the segment reads from each record. */
+  column: string
+  /** The date component, when the segment partitions by a date part. */
+  component?: string
+}
+
+/**
  * Storage configuration for the mutation write pipeline.
  * Only contains per-endpoint concerns — infrastructure fields (bucket, type, region, endpoint)
  * are now part of the DataSource storage config.
@@ -25,14 +36,14 @@ export interface StorageConfigProps {
   /** Base path for endpoint data. Emitted only when present (storage). */
   basePath?: string
   /**
-   * Partitioning mode: `false` (off) or a partition-field/custom string. The
-   * legacy boolean-`true` "partition by write timestamp" mode is gone — a
-   * write-timestamp column is now an explicit `autoFill` field (C7).
+   * Partitioning: `false` (off) or the directory levels as segments over the
+   * real columns. A write-timestamp column is an explicit `autoFill` field.
    */
-  partitioning?: false | string
+  partitioning?: false | readonly PartitionSegmentProps[]
   /**
    * Declared auto-fill directives threaded into the generated `storageConfig`
    * so the runtime populates these columns on every schema-writing load.
+   * `name` is the effective column of the auto-fill field.
    */
   autoFillFields?: { name: string; kind: "write_timestamp" }[]
 }
@@ -143,7 +154,28 @@ export function generateConfig(props: GenerateConfigProps) {
         )
       } else {
         storageProperties.push(
-          property("partitioning", stringLiteral(storageConfig.partitioning))
+          property(
+            "partitioning",
+            ts.factory.createArrayLiteralExpression(
+              storageConfig.partitioning.map((segment) =>
+                objectLiteral(
+                  [
+                    property("column", stringLiteral(segment.column)),
+                    ...(segment.component === undefined
+                      ? []
+                      : [
+                          property(
+                            "component",
+                            stringLiteral(segment.component)
+                          ),
+                        ]),
+                  ],
+                  false
+                )
+              ),
+              false
+            )
+          )
         )
       }
     }

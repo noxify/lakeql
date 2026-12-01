@@ -50,7 +50,6 @@ describe(generateMutationSchema, () => {
           event_id: {
             name: "event_id",
             rawFieldName: "event_id",
-            transformed: false,
             interfaceType: "string",
             graphqlType: "String",
             graphqlTplType: "'String'",
@@ -61,7 +60,6 @@ describe(generateMutationSchema, () => {
           user_count: {
             name: "user_count",
             rawFieldName: "user_count",
-            transformed: false,
             interfaceType: "number",
             graphqlType: "Int",
             graphqlTplType: "'Int'",
@@ -70,8 +68,6 @@ describe(generateMutationSchema, () => {
             filter: true,
           },
         },
-        transformFields: [],
-        dateTimeFields: [],
       },
     }
 
@@ -93,7 +89,6 @@ describe(generateMutationSchema, () => {
           source: {
             name: "source",
             rawFieldName: "source",
-            transformed: false,
             interfaceType: "string",
             graphqlType: "String",
             graphqlTplType: "'String'",
@@ -104,7 +99,6 @@ describe(generateMutationSchema, () => {
           version: {
             name: "version",
             rawFieldName: "version",
-            transformed: false,
             interfaceType: "number",
             graphqlType: "Float",
             graphqlTplType: "'Float'",
@@ -113,8 +107,6 @@ describe(generateMutationSchema, () => {
             filter: true,
           },
         },
-        transformFields: [],
-        dateTimeFields: [],
       },
       Tracking_UserEvents: {
         root: true,
@@ -124,7 +116,6 @@ describe(generateMutationSchema, () => {
           event_id: {
             name: "event_id",
             rawFieldName: "event_id",
-            transformed: false,
             interfaceType: "string",
             graphqlType: "String",
             graphqlTplType: "'String'",
@@ -135,7 +126,6 @@ describe(generateMutationSchema, () => {
           metadata: {
             name: "metadata",
             rawFieldName: "metadata",
-            transformed: false,
             interfaceType: "Tracking_UserEvents_Metadata",
             graphqlType: "Tracking_UserEvents_Metadata",
             graphqlTplType: "Tracking_UserEvents_Metadata",
@@ -145,8 +135,6 @@ describe(generateMutationSchema, () => {
             filter: false,
           },
         },
-        transformFields: [],
-        dateTimeFields: [],
       },
     }
 
@@ -185,7 +173,6 @@ describe(generateMutationSchema, () => {
           tags: {
             name: "tags",
             rawFieldName: "tags",
-            transformed: false,
             interfaceType: "string[]",
             graphqlType: "[String]",
             graphqlTplType: "['String']",
@@ -194,8 +181,6 @@ describe(generateMutationSchema, () => {
             filter: false,
           },
         },
-        transformFields: [],
-        dateTimeFields: [],
       },
     }
 
@@ -223,7 +208,6 @@ describe(generateMutationSchema, () => {
           key: {
             name: "key",
             rawFieldName: "key",
-            transformed: false,
             interfaceType: "string",
             graphqlType: "String",
             graphqlTplType: "'String'",
@@ -234,7 +218,6 @@ describe(generateMutationSchema, () => {
           value: {
             name: "value",
             rawFieldName: "value",
-            transformed: false,
             interfaceType: "string",
             graphqlType: "String",
             graphqlTplType: "'String'",
@@ -243,8 +226,6 @@ describe(generateMutationSchema, () => {
             filter: true,
           },
         },
-        transformFields: [],
-        dateTimeFields: [],
       },
       Tracking_UserEvents: {
         root: true,
@@ -254,7 +235,6 @@ describe(generateMutationSchema, () => {
           dimensions: {
             name: "dimensions",
             rawFieldName: "dimensions",
-            transformed: false,
             interfaceType: "Tracking_UserEvents_Dimensions[]",
             graphqlType: "[Tracking_UserEvents_Dimensions]",
             graphqlTplType: "[Tracking_UserEvents_Dimensions]",
@@ -264,8 +244,6 @@ describe(generateMutationSchema, () => {
             filter: false,
           },
         },
-        transformFields: [],
-        dateTimeFields: [],
       },
     }
 
@@ -312,7 +290,6 @@ describe(generateMutationSchema, () => {
           id: {
             name: "id",
             rawFieldName: "id",
-            transformed: false,
             interfaceType: "string",
             graphqlType: "String",
             graphqlTplType: "'String'",
@@ -321,8 +298,6 @@ describe(generateMutationSchema, () => {
             filter: true,
           },
         },
-        transformFields: [],
-        dateTimeFields: [],
       },
     }
 
@@ -355,7 +330,6 @@ describe(generateMutationSchema, () => {
           id: {
             name: "id",
             rawFieldName: "id",
-            transformed: false,
             interfaceType: "string",
             graphqlType: "String",
             graphqlTplType: "'String'",
@@ -364,8 +338,6 @@ describe(generateMutationSchema, () => {
             filter: true,
           },
         },
-        transformFields: [],
-        dateTimeFields: [],
       },
     }
 
@@ -388,7 +360,6 @@ describe(generateMutationSchema, () => {
           id: {
             name: "id",
             rawFieldName: "id",
-            transformed: false,
             interfaceType: "string",
             graphqlType: "String",
             graphqlTplType: "'String'",
@@ -397,8 +368,6 @@ describe(generateMutationSchema, () => {
             filter: true,
           },
         },
-        transformFields: [],
-        dateTimeFields: [],
       },
     }
 
@@ -418,7 +387,15 @@ describe(generateMutationSchema, () => {
     expect(output).toContain(
       'import { sourceConfig, storageConfig } from "./config"'
     )
-    expect(output).toContain('import jsonSchema from "./json-schema.json"')
+    expect(output).toContain('import definition from "./endpoint"')
+    expect(output).toContain(
+      'import { endpointFieldMap, endpointJsonSchema, toColumns } from "@lakeql/endpoint"'
+    )
+    expect(output).not.toContain("json-schema.json")
+    expect(output).toContain(
+      "const jsonSchema = endpointJsonSchema(definition)"
+    )
+    expect(output).toContain("const fields = endpointFieldMap(definition)")
     expect(output).not.toContain("@lakeql/trino-client")
     expect(output).not.toContain("TrinoClient")
     expect(output).not.toContain("executeWritePipeline")
@@ -431,7 +408,9 @@ describe(generateMutationSchema, () => {
       "context.getWriteStrategy(sourceConfig.dataSource)"
     )
     expect(output).toContain("writeStrategy.write")
-    expect(output).toContain("records: input")
+    expect(output).toMatch(
+      /records: input\.map\(\(?record\)? => toColumns\(record, fields\)\)/u
+    )
     expect(output).toContain("schema: jsonSchema")
 
     // The input arg is an array type so the resolver receives a batch of records
@@ -463,7 +442,6 @@ describe(generateMutationSchema, () => {
           id: {
             name: "id",
             rawFieldName: "id",
-            transformed: false,
             interfaceType: "string",
             graphqlType: "String",
             graphqlTplType: "'String'",
@@ -472,8 +450,6 @@ describe(generateMutationSchema, () => {
             filter: true,
           },
         },
-        transformFields: [],
-        dateTimeFields: [],
       },
     }
 
@@ -498,6 +474,7 @@ describe(generateMutationSchema, () => {
           basePath: "warehouse/test/data",
           partitioning: "event_date:year/event_date:month/event_date:day",
         },
+        fieldDefinitions: [{ name: "event_date", type: "DateTime" }],
       })
     )
     expect(withPartitioning).toContain("storageConfig.partitioning")
@@ -514,7 +491,6 @@ describe(generateMutationSchema, () => {
           email: {
             name: "email",
             rawFieldName: "email",
-            transformed: false,
             interfaceType: "string",
             graphqlType: "String",
             graphqlTplType: "'String'",
@@ -523,8 +499,6 @@ describe(generateMutationSchema, () => {
             filter: true,
           },
         },
-        transformFields: [],
-        dateTimeFields: [],
       },
     }
 
@@ -559,7 +533,6 @@ describe(generateMutationSchema, () => {
           id: {
             name: "id",
             rawFieldName: "id",
-            transformed: false,
             interfaceType: "string",
             graphqlType: "String",
             graphqlTplType: "'String'",
@@ -568,8 +541,6 @@ describe(generateMutationSchema, () => {
             filter: true,
           },
         },
-        transformFields: [],
-        dateTimeFields: [],
       },
     }
 

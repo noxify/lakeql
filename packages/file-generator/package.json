@@ -49,6 +49,10 @@
       "types": "./dist/config-registry.d.mts",
       "import": "./dist/config-registry.mjs"
     },
+    "./endpoint-module": {
+      "types": "./dist/endpoint-module.d.mts",
+      "import": "./dist/endpoint-module.mjs"
+    },
     "./interface": {
       "types": "./dist/interface.d.mts",
       "import": "./dist/interface.mjs"

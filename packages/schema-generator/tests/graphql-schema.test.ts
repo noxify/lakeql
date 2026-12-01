@@ -1,294 +1,104 @@
-import type { JSONSchema7 } from "json-schema"
 import { describe, expect, it } from "vitest"
 
+import type { FieldDefinition } from "../src/endpoint-schema"
+import { deriveAutoFillColumns } from "../src/endpoint-schema"
 import { generateModel } from "../src/graphql-schema"
+import { generateJsonSchemaFromFields } from "../src/json-schema"
+
+/** Generates the models of `fields` the way `generateEndpoint` does. */
+function modelsOf(fields: FieldDefinition[], name = "Simple") {
+  const codegenFields = [...fields, ...fields.flatMap(deriveAutoFillColumns)]
+  return generateModel({
+    fields: codegenFields,
+    isRoot: true,
+    models: {},
+    name,
+    schema: generateJsonSchemaFromFields(codegenFields),
+  })
+}
 
 describe(generateModel, () => {
   describe("primitives", () => {
-    it("string", () => {
-      const jsonSchema: JSONSchema7 = {
-        additionalProperties: false,
-        properties: {
-          fieldName: {
-            type: "string",
-          },
+    it.each([
+      [
+        { name: "fieldName", type: "String" },
+        {
+          graphqlTplType: "'String'",
+          graphqlType: "String",
+          interfaceType: "string",
         },
-        type: "object",
-      }
-
-      const models = generateModel({
-        isRoot: true,
-        models: {},
-        name: "Simple",
-        source: jsonSchema,
-      })
-
-      expect(models).toStrictEqual({
-        Simple: {
-          dateTimeFields: [],
-          fields: {
-            fieldName: {
-              filter: true,
-              graphqlTplType: "'String'",
-              graphqlType: "String",
-              interfaceName: undefined,
-              interfaceType: "string",
-              isArray: false,
-              name: "fieldName",
-              nullable: true,
-              rawFieldName: "fieldName",
-              transformed: false,
+      ],
+      [
+        { name: "fieldName", type: "Float" },
+        {
+          graphqlTplType: "'Float'",
+          graphqlType: "Float",
+          interfaceType: "number",
+        },
+      ],
+      [
+        { name: "fieldName", type: "Integer" },
+        {
+          graphqlTplType: "'Int'",
+          graphqlType: "Int",
+          interfaceType: "number",
+        },
+      ],
+      [
+        { name: "fieldName", type: "Boolean" },
+        {
+          graphqlTplType: "'Boolean'",
+          graphqlType: "Boolean",
+          interfaceType: "boolean",
+        },
+      ],
+      [
+        { name: "fieldName", type: "DateTime" },
+        {
+          graphqlTplType: "'DateTime'",
+          graphqlType: "DateTime",
+          interfaceType: "Date",
+        },
+      ],
+      [
+        { name: "fieldName", type: "Date" },
+        {
+          graphqlTplType: "'Date'",
+          graphqlType: "Date",
+          interfaceType: "Date",
+        },
+      ],
+    ] satisfies [FieldDefinition, Record<string, string>][])(
+      "%j",
+      (field, expected) => {
+        expect(modelsOf([field])).toStrictEqual({
+          Simple: {
+            fields: {
+              fieldName: {
+                filter: true,
+                ...expected,
+                interfaceName: undefined,
+                isArray: false,
+                name: "fieldName",
+                nullable: true,
+                rawFieldName: "fieldName",
+              },
             },
+            interfaceName: "SimpleInterface",
+            modelName: "Simple",
+            root: true,
           },
-          interfaceName: "SimpleInterface",
-          modelName: "Simple",
-          root: true,
-          transformFields: [],
-        },
-      })
-    })
-
-    it("number", () => {
-      const jsonSchema: JSONSchema7 = {
-        additionalProperties: false,
-        properties: {
-          fieldName: {
-            type: "number",
-          },
-        },
-        type: "object",
+        })
       }
-
-      const models = generateModel({
-        isRoot: true,
-        models: {},
-        name: "Simple",
-        source: jsonSchema,
-      })
-
-      expect(models).toStrictEqual({
-        Simple: {
-          dateTimeFields: [],
-          fields: {
-            fieldName: {
-              filter: true,
-              graphqlTplType: "'Float'",
-              graphqlType: "Float",
-              interfaceName: undefined,
-              interfaceType: "number",
-              isArray: false,
-              name: "fieldName",
-              nullable: true,
-              rawFieldName: "fieldName",
-              transformed: false,
-            },
-          },
-          interfaceName: "SimpleInterface",
-          modelName: "Simple",
-          root: true,
-          transformFields: [],
-        },
-      })
-    })
-
-    it("integer", () => {
-      const jsonSchema: JSONSchema7 = {
-        additionalProperties: false,
-        properties: {
-          fieldName: {
-            type: "integer",
-          },
-        },
-        type: "object",
-      }
-
-      const models = generateModel({
-        isRoot: true,
-        models: {},
-        name: "Simple",
-        source: jsonSchema,
-      })
-
-      expect(models).toStrictEqual({
-        Simple: {
-          dateTimeFields: [],
-          fields: {
-            fieldName: {
-              filter: true,
-              graphqlTplType: "'Int'",
-              graphqlType: "Int",
-              interfaceName: undefined,
-              interfaceType: "number",
-              isArray: false,
-              name: "fieldName",
-              nullable: true,
-              rawFieldName: "fieldName",
-              transformed: false,
-            },
-          },
-          interfaceName: "SimpleInterface",
-          modelName: "Simple",
-          root: true,
-          transformFields: [],
-        },
-      })
-    })
-
-    it("boolean", () => {
-      const jsonSchema: JSONSchema7 = {
-        additionalProperties: false,
-        properties: {
-          fieldName: {
-            type: "boolean",
-          },
-        },
-        type: "object",
-      }
-
-      const models = generateModel({
-        isRoot: true,
-        models: {},
-        name: "Simple",
-        source: jsonSchema,
-      })
-
-      expect(models).toStrictEqual({
-        Simple: {
-          dateTimeFields: [],
-          fields: {
-            fieldName: {
-              filter: true,
-              graphqlTplType: "'Boolean'",
-              graphqlType: "Boolean",
-              interfaceName: undefined,
-              interfaceType: "boolean",
-              isArray: false,
-              name: "fieldName",
-              nullable: true,
-              rawFieldName: "fieldName",
-              transformed: false,
-            },
-          },
-          interfaceName: "SimpleInterface",
-          modelName: "Simple",
-          root: true,
-          transformFields: [],
-        },
-      })
-    })
-
-    it("datetime", () => {
-      const jsonSchema: JSONSchema7 = {
-        additionalProperties: false,
-        properties: {
-          fieldName: {
-            format: "date-time",
-            type: "string",
-          },
-        },
-        type: "object",
-      }
-
-      const models = generateModel({
-        isRoot: true,
-        models: {},
-        name: "Simple",
-        source: jsonSchema,
-      })
-
-      expect(models).toStrictEqual({
-        Simple: {
-          dateTimeFields: ["fieldName"],
-          fields: {
-            fieldName: {
-              filter: true,
-              graphqlTplType: "'DateTime'",
-              graphqlType: "DateTime",
-              interfaceName: undefined,
-              interfaceType: "Date",
-              isArray: false,
-              name: "fieldName",
-              nullable: true,
-              rawFieldName: "fieldName",
-              transformed: false,
-            },
-          },
-          interfaceName: "SimpleInterface",
-          modelName: "Simple",
-          root: true,
-          transformFields: [],
-        },
-      })
-    })
-
-    it("date", () => {
-      const jsonSchema: JSONSchema7 = {
-        additionalProperties: false,
-        properties: {
-          fieldName: {
-            format: "date",
-            type: "string",
-          },
-        },
-        type: "object",
-      }
-
-      const models = generateModel({
-        isRoot: true,
-        models: {},
-        name: "Simple",
-        source: jsonSchema,
-      })
-
-      expect(models).toStrictEqual({
-        Simple: {
-          dateTimeFields: [],
-          fields: {
-            fieldName: {
-              filter: true,
-              graphqlTplType: "'Date'",
-              graphqlType: "Date",
-              interfaceName: undefined,
-              interfaceType: "Date",
-              isArray: false,
-              name: "fieldName",
-              nullable: true,
-              rawFieldName: "fieldName",
-              transformed: false,
-            },
-          },
-          interfaceName: "SimpleInterface",
-          modelName: "Simple",
-          root: true,
-          transformFields: [],
-        },
-      })
-    })
+    )
 
     it("simple array", () => {
-      const jsonSchema: JSONSchema7 = {
-        additionalProperties: false,
-        properties: {
-          fieldName: {
-            items: {
-              type: "string",
-            },
-            type: "array",
-          },
-        },
-        type: "object",
-      }
-
-      const models = generateModel({
-        isRoot: true,
-        models: {},
-        name: "Simple",
-        source: jsonSchema,
-      })
-
-      expect(models).toStrictEqual({
+      expect(
+        modelsOf([
+          { name: "fieldName", type: "Array", items: { type: "String" } },
+        ])
+      ).toStrictEqual({
         Simple: {
-          dateTimeFields: [],
           fields: {
             fieldName: {
               filter: false,
@@ -300,13 +110,11 @@ describe(generateModel, () => {
               name: "fieldName",
               nullable: true,
               rawFieldName: "fieldName",
-              transformed: false,
             },
           },
           interfaceName: "SimpleInterface",
           modelName: "Simple",
           root: true,
-          transformFields: [],
         },
       })
     })
@@ -314,385 +122,245 @@ describe(generateModel, () => {
 
   describe("complex", () => {
     it("objects", () => {
-      const jsonSchema: JSONSchema7 = {
-        properties: {
-          fieldName: {
-            type: "string",
+      const models = modelsOf(
+        [
+          { name: "fieldName", type: "String" },
+          {
+            name: "objField",
+            type: "Object",
+            fields: [
+              { name: "fieldName1", type: "String" },
+              { name: "fieldName2", type: "Integer" },
+            ],
           },
-          objField: {
-            properties: {
-              fieldName1: {
-                type: "string",
-              },
-              fieldName2: {
-                type: "integer",
-              },
-            },
-            type: "object",
-          },
-        },
-        type: "object",
-      }
-
-      const models = generateModel({
-        isRoot: true,
-        models: {},
-        name: "Objects",
-        source: jsonSchema,
-      })
+        ],
+        "Objects"
+      )
 
       expect(Object.keys(models)).toHaveLength(2)
-      expect(models).toStrictEqual({
-        Objects: {
-          dateTimeFields: [],
-          fields: {
-            fieldName: {
-              filter: true,
-              graphqlTplType: "'String'",
-              graphqlType: "String",
-              interfaceName: undefined,
-              interfaceType: "string",
-              isArray: false,
-              name: "fieldName",
-              nullable: true,
-              rawFieldName: "fieldName",
-              transformed: false,
-            },
-
-            objField: {
-              filter: false,
-              graphqlTplType: "Objects_Objfield",
-              graphqlType: "Objects_Objfield",
-              interfaceName: "Objects_ObjfieldInterface",
-              interfaceType: "Objects_Objfield",
-              isArray: false,
-              name: "objField",
-              nullable: true,
-              rawFieldName: "objField",
-              transformed: false,
-            },
+      expect(models["Objects"]?.fields["objField"]).toStrictEqual({
+        filter: false,
+        graphqlTplType: "Objects_Objfield",
+        graphqlType: "Objects_Objfield",
+        interfaceName: "Objects_ObjfieldInterface",
+        interfaceType: "Objects_Objfield",
+        isArray: false,
+        name: "objField",
+        nullable: true,
+        rawFieldName: "objField",
+      })
+      expect(models["Objects_Objfield"]).toStrictEqual({
+        fields: {
+          fieldName1: {
+            filter: true,
+            graphqlTplType: "'String'",
+            graphqlType: "String",
+            interfaceName: undefined,
+            interfaceType: "string",
+            isArray: false,
+            name: "fieldName1",
+            nullable: true,
+            rawFieldName: "fieldName1",
           },
-          interfaceName: "ObjectsInterface",
-          modelName: "Objects",
-          root: true,
-          transformFields: [],
-        },
-        Objects_Objfield: {
-          dateTimeFields: [],
-          fields: {
-            fieldName1: {
-              filter: true,
-              graphqlTplType: "'String'",
-              graphqlType: "String",
-              interfaceName: undefined,
-              interfaceType: "string",
-              isArray: false,
-              name: "fieldName1",
-              nullable: true,
-              rawFieldName: "fieldName1",
-              transformed: false,
-            },
-            fieldName2: {
-              filter: true,
-              graphqlTplType: "'Int'",
-              graphqlType: "Int",
-              interfaceName: undefined,
-              interfaceType: "number",
-              isArray: false,
-              name: "fieldName2",
-              nullable: true,
-              rawFieldName: "fieldName2",
-              transformed: false,
-            },
+          fieldName2: {
+            filter: true,
+            graphqlTplType: "'Int'",
+            graphqlType: "Int",
+            interfaceName: undefined,
+            interfaceType: "number",
+            isArray: false,
+            name: "fieldName2",
+            nullable: true,
+            rawFieldName: "fieldName2",
           },
-          interfaceName: "Objects_ObjfieldInterface",
-          modelName: "Objects_Objfield",
-          root: false,
-          transformFields: [],
         },
+        interfaceName: "Objects_ObjfieldInterface",
+        modelName: "Objects_Objfield",
+        root: false,
       })
     })
 
     it("array of objects", () => {
-      const jsonSchema: JSONSchema7 = {
-        properties: {
-          fieldName: {
-            type: "string",
-          },
-          objField: {
+      const models = modelsOf(
+        [
+          { name: "fieldName", type: "String" },
+          {
+            name: "objField",
+            type: "Array",
             items: {
-              properties: {
-                fieldName1: {
-                  type: "string",
-                },
-                fieldName2: {
-                  type: "integer",
-                },
-              },
-              type: "object",
+              type: "Object",
+              fields: [
+                { name: "fieldName1", type: "String" },
+                { name: "fieldName2", type: "Integer" },
+              ],
             },
-            type: "array",
           },
-        },
-        type: "object",
-      }
-
-      const models = generateModel({
-        isRoot: true,
-        models: {},
-        name: "Objects",
-        source: jsonSchema,
-      })
+        ],
+        "Objects"
+      )
 
       expect(Object.keys(models)).toHaveLength(2)
-      expect(models).toStrictEqual({
-        Objects: {
-          dateTimeFields: [],
-          fields: {
-            fieldName: {
-              filter: true,
-              graphqlTplType: "'String'",
-              graphqlType: "String",
-              interfaceName: undefined,
-              interfaceType: "string",
-              isArray: false,
-              name: "fieldName",
-              nullable: true,
-              rawFieldName: "fieldName",
-              transformed: false,
-            },
-
-            objField: {
-              filter: false,
-              graphqlTplType: "[Objects_Objfield]",
-              graphqlType: "[Objects_Objfield]",
-              interfaceName: "Objects_ObjfieldInterface[]",
-              interfaceType: "Objects_Objfield[]",
-              isArray: true,
-              name: "objField",
-              nullable: true,
-              rawFieldName: "objField",
-              transformed: false,
-            },
-          },
-          interfaceName: "ObjectsInterface",
-          modelName: "Objects",
-          root: true,
-          transformFields: [],
-        },
-        Objects_Objfield: {
-          dateTimeFields: [],
-          fields: {
-            fieldName1: {
-              filter: true,
-              graphqlTplType: "'String'",
-              graphqlType: "String",
-              interfaceName: undefined,
-              interfaceType: "string",
-              isArray: false,
-              name: "fieldName1",
-              nullable: true,
-              rawFieldName: "fieldName1",
-              transformed: false,
-            },
-            fieldName2: {
-              filter: true,
-              graphqlTplType: "'Int'",
-              graphqlType: "Int",
-              interfaceName: undefined,
-              interfaceType: "number",
-              isArray: false,
-              name: "fieldName2",
-              nullable: true,
-              rawFieldName: "fieldName2",
-              transformed: false,
-            },
-          },
-          interfaceName: "Objects_ObjfieldInterface",
-          modelName: "Objects_Objfield",
-          root: false,
-          transformFields: [],
-        },
+      expect(models["Objects"]?.fields["objField"]).toStrictEqual({
+        filter: false,
+        graphqlTplType: "[Objects_Objfield]",
+        graphqlType: "[Objects_Objfield]",
+        interfaceName: "Objects_ObjfieldInterface[]",
+        interfaceType: "Objects_Objfield[]",
+        isArray: true,
+        name: "objField",
+        nullable: true,
+        rawFieldName: "objField",
       })
+      expect(
+        Object.keys(models["Objects_Objfield"]?.fields ?? {})
+      ).toStrictEqual(["fieldName1", "fieldName2"])
     })
+  })
 
-    it("special characters", () => {
-      const jsonSchema: JSONSchema7 = {
-        properties: {
-          fieldName: {
-            type: "string",
+  describe("name and column", () => {
+    it("uses the name as API name and the column as raw name at every level", () => {
+      const models = modelsOf(
+        [
+          { name: "order_line", column: "Order-Line", type: "String" },
+          {
+            name: "shipping",
+            column: "Shipping Info",
+            type: "Object",
+            fields: [
+              { name: "street_name", column: "Street-Name", type: "String" },
+            ],
           },
-          flußöffnung: {
+          {
+            name: "items",
+            type: "Array",
             items: {
-              properties: {
-                Hörgerät: {
-                  type: "string",
-                },
-                fieldName2: {
-                  type: "integer",
-                },
-              },
-              type: "object",
-            },
-            type: "array",
-          },
-        },
-        type: "object",
-      }
-
-      const models = generateModel({
-        isRoot: true,
-        models: {},
-        name: "Objects",
-        source: jsonSchema,
-      })
-
-      expect(Object.keys(models)).toHaveLength(2)
-      expect(models).toStrictEqual({
-        Objects: {
-          dateTimeFields: [],
-          fields: {
-            fieldName: {
-              filter: true,
-              graphqlTplType: "'String'",
-              graphqlType: "String",
-              interfaceName: undefined,
-              interfaceType: "string",
-              isArray: false,
-              name: "fieldName",
-              nullable: true,
-              rawFieldName: "fieldName",
-              transformed: false,
-            },
-
-            flussoeffnung: {
-              filter: false,
-              graphqlTplType: "[Objects_Flussoeffnung]",
-              graphqlType: "[Objects_Flussoeffnung]",
-              interfaceName: "Objects_FlussoeffnungInterface[]",
-              interfaceType: "Objects_Flussoeffnung[]",
-              isArray: true,
-              name: "flussoeffnung",
-              nullable: true,
-              rawFieldName: "flußöffnung",
-              transformed: true,
+              type: "Object",
+              fields: [
+                { name: "sku_code", column: "Sku Code", type: "String" },
+              ],
             },
           },
-          interfaceName: "ObjectsInterface",
-          modelName: "Objects",
-          root: true,
-          transformFields: [["flussoeffnung", "flußöffnung"]],
-        },
-        Objects_Flussoeffnung: {
-          dateTimeFields: [],
-          fields: {
-            Hoergeraet: {
-              filter: true,
-              graphqlTplType: "'String'",
-              graphqlType: "String",
-              interfaceName: undefined,
-              interfaceType: "string",
-              isArray: false,
-              name: "Hoergeraet",
-              nullable: true,
-              rawFieldName: "Hörgerät",
-              transformed: true,
-            },
-            fieldName2: {
-              filter: true,
-              graphqlTplType: "'Int'",
-              graphqlType: "Int",
-              interfaceName: undefined,
-              interfaceType: "number",
-              isArray: false,
-              name: "fieldName2",
-              nullable: true,
-              rawFieldName: "fieldName2",
-              transformed: false,
-            },
-          },
-          interfaceName: "Objects_FlussoeffnungInterface",
-          modelName: "Objects_Flussoeffnung",
-          root: false,
-          transformFields: [["Hoergeraet", "Hörgerät"]],
-        },
-      })
+        ],
+        "Orders"
+      )
+
+      expect(Object.keys(models).toSorted()).toStrictEqual([
+        "Orders",
+        "Orders_Items",
+        "Orders_Shipping",
+      ])
+      expect(models["Orders"]?.fields["order_line"]?.rawFieldName).toBe(
+        "Order-Line"
+      )
+      expect(models["Orders"]?.fields["shipping"]?.rawFieldName).toBe(
+        "Shipping Info"
+      )
+      expect(
+        models["Orders_Shipping"]?.fields["street_name"]?.rawFieldName
+      ).toBe("Street-Name")
+      expect(models["Orders_Items"]?.fields["sku_code"]?.rawFieldName).toBe(
+        "Sku Code"
+      )
     })
 
-    it("normalizes invalid identifiers", () => {
-      const jsonSchema: JSONSchema7 = {
-        properties: {
-          "   ": {
-            type: "string",
-          },
-          "status des preises": {
-            type: "string",
-          },
-          "datum preisermittlung": {
-            type: "integer",
-          },
+    it("keeps a name exactly as written, including edge underscores", () => {
+      const models = modelsOf([
+        { name: "_id", type: "String" },
+        { name: "value_", type: "Integer" },
+        { name: "order__line", type: "String" },
+      ])
+
+      expect(Object.keys(models["Simple"]?.fields ?? {})).toStrictEqual([
+        "_id",
+        "value_",
+        "order__line",
+      ])
+    })
+
+    it("keeps definition order, also for integer-like columns", () => {
+      const models = modelsOf([
+        { name: "order_id", type: "Integer" },
+        { name: "_2023", column: "2023", type: "Float" },
+        { name: "status", type: "String" },
+        { name: "_2024", column: "2024", type: "Float" },
+      ])
+
+      expect(Object.keys(models["Simple"]?.fields ?? {})).toStrictEqual([
+        "order_id",
+        "_2023",
+        "status",
+        "_2024",
+      ])
+    })
+
+    it("appends auto-fill companions after the declared fields", () => {
+      const models = modelsOf([
+        {
+          name: "loaded_at",
+          column: "Loaded-At",
+          type: "DateTime",
+          options: { autoFill: "write_timestamp" },
         },
-        type: "object",
-      }
+        { name: "status", type: "String" },
+      ])
 
-      const models = generateModel({
-        isRoot: true,
-        models: {},
-        name: "Objects",
-        source: jsonSchema,
-      })
+      expect(Object.keys(models["Simple"]?.fields ?? {})).toStrictEqual([
+        "loaded_at",
+        "status",
+        "loaded_at_year",
+        "loaded_at_month",
+      ])
+      expect(models["Simple"]?.fields["loaded_at_year"]?.rawFieldName).toBe(
+        "Loaded-At_year"
+      )
+    })
 
-      expect(models).toStrictEqual({
-        Objects: {
-          dateTimeFields: [],
-          fields: {
-            field: {
-              filter: true,
-              graphqlTplType: "'String'",
-              graphqlType: "String",
-              interfaceName: undefined,
-              interfaceType: "string",
-              isArray: false,
-              name: "field",
-              nullable: true,
-              rawFieldName: "   ",
-              transformed: true,
-            },
-            status_des_preises: {
-              filter: true,
-              graphqlTplType: "'String'",
-              graphqlType: "String",
-              interfaceName: undefined,
-              interfaceType: "string",
-              isArray: false,
-              name: "status_des_preises",
-              nullable: true,
-              rawFieldName: "status des preises",
-              transformed: true,
-            },
-            datum_preisermittlung: {
-              filter: true,
-              graphqlTplType: "'Int'",
-              graphqlType: "Int",
-              interfaceName: undefined,
-              interfaceType: "number",
-              isArray: false,
-              name: "datum_preisermittlung",
-              nullable: true,
-              rawFieldName: "datum preisermittlung",
-              transformed: true,
-            },
+    it("merges equally named nested objects at different levels into one model", () => {
+      const models = modelsOf(
+        [
+          {
+            name: "address",
+            type: "Object",
+            fields: [{ name: "street", type: "String" }],
           },
-          interfaceName: "ObjectsInterface",
-          modelName: "Objects",
-          root: true,
-          transformFields: [
-            ["field", "   "],
-            ["status_des_preises", "status des preises"],
-            ["datum_preisermittlung", "datum preisermittlung"],
+          {
+            name: "shipping",
+            type: "Object",
+            fields: [
+              {
+                name: "address",
+                type: "Object",
+                fields: [{ name: "zip", type: "String" }],
+              },
+            ],
+          },
+        ],
+        "Orders"
+      )
+
+      expect(Object.keys(models).toSorted()).toStrictEqual([
+        "Orders",
+        "Orders_Address",
+        "Orders_Shipping",
+      ])
+    })
+
+    it("throws when a field has no property for its column in the schema", () => {
+      expect(() =>
+        generateModel({
+          fields: [
+            { name: "order_line", column: "Order-Line", type: "String" },
           ],
-        },
-      })
+          isRoot: true,
+          models: {},
+          name: "Simple",
+          schema: generateJsonSchemaFromFields([
+            { name: "order_line", type: "String" },
+          ]),
+        })
+      ).toThrow(
+        'No JSON Schema property for column "Order-Line" of field "order_line".'
+      )
     })
   })
 })

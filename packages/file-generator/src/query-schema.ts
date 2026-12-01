@@ -18,7 +18,6 @@ import {
   fieldsFunction,
   id,
   implement,
-  importDefault,
   importNames,
   objectLiteral,
   parameter,
@@ -30,6 +29,7 @@ import {
   tField,
   typeRef,
 } from "./ast-builders"
+import { endpointDerivations, endpointImports } from "./endpoint-module"
 
 /**
  * Parameters for generateQuerySchema.
@@ -39,14 +39,10 @@ export interface GenerateQuerySchemaProps {
   models: Record<string, ModelResponse>
   /** The GraphQL query name for this table. */
   queryName: string
-  /** Field name mappings for transformed fields (original to renamed). */
-  transformFields: string[][]
   /** Filter field definitions for the query input. */
   filterFields: FilterFieldInput[]
   /** The GraphQL scalar types used in filters. */
   filterTypes: string[]
-  /** Field names that contain date-time values. */
-  dateTimeFields: string[]
 }
 
 /**
@@ -55,10 +51,8 @@ export interface GenerateQuerySchemaProps {
 export function generateQuerySchema({
   models,
   queryName,
-  transformFields,
   filterFields,
   filterTypes,
-  dateTimeFields,
 }: GenerateQuerySchemaProps): ts.Node[] {
   const rootModel = Object.values(models).find((model) => model.root)
 
@@ -68,13 +62,12 @@ export function generateQuerySchema({
 
   return [
     ...generateImports({ filterTypes, models }),
+    ...endpointDerivations(),
     ...generateFilterInput({ filterFields, rootModel }),
     ...generateSortFields({ filterFields, rootModel }),
     ...generateSortingInput({ rootModel }),
     ...generateObjectRefs({ models, rootModel }),
     ...generateModelImplement({ models }),
-    ...generateTransformFields({ transformFields }),
-    ...generateDateFields({ dateTimeFields }),
     ...generateQueryFields({
       queryName,
       nodeInterfaceName: rootModel.interfaceName,
@@ -137,7 +130,7 @@ function generateImports({
       { typeOnly: true }
     ),
     importNames("./config", ["sourceConfig"]),
-    importDefault("./json-schema.json", "jsonSchema"),
+    ...endpointImports(),
   ]
 }
 
@@ -321,81 +314,6 @@ function generateModelImplement({
     })
 }
 
-function generateTransformFields({
-  transformFields,
-}: {
-  transformFields: string[][]
-}): ts.Node[] {
-  const uniqueTransformFields = new Map<string, string>()
-
-  for (const entry of transformFields) {
-    const [key, value] = entry
-
-    if (key === undefined || value === undefined) {
-      continue
-    }
-
-    const existingValue = uniqueTransformFields.get(key)
-
-    if (existingValue !== undefined && existingValue !== value) {
-      throw new Error(
-        `Conflicting transform field mapping for "${key}": "${existingValue}" vs "${value}".`
-      )
-    }
-
-    uniqueTransformFields.set(key, value)
-  }
-
-  return [
-    ts.factory.createVariableStatement(
-      undefined,
-      ts.factory.createVariableDeclarationList(
-        [
-          ts.factory.createVariableDeclaration(
-            ts.factory.createIdentifier("transformFields"),
-            undefined,
-            ts.factory.createTypeReferenceNode("Record", [
-              ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword),
-              ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword),
-            ]),
-            objectLiteral(
-              [...uniqueTransformFields.entries()].map(([key, value]) =>
-                property(key, stringLiteral(value))
-              )
-            )
-          ),
-        ],
-        ts.NodeFlags.Const
-      )
-    ),
-  ]
-}
-
-function generateDateFields({
-  dateTimeFields,
-}: {
-  dateTimeFields: string[]
-}): ts.Node[] {
-  return [
-    ts.factory.createVariableStatement(
-      undefined,
-      ts.factory.createVariableDeclarationList(
-        [
-          ts.factory.createVariableDeclaration(
-            ts.factory.createIdentifier("dateFields"),
-            undefined,
-            ts.factory.createArrayTypeNode(
-              ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword)
-            ),
-            arrayLiteral(dateTimeFields.map((field) => stringLiteral(field)))
-          ),
-        ],
-        ts.NodeFlags.Const
-      )
-    ),
-  ]
-}
-
 function createArgField(
   name: string,
   type: ts.Expression,
@@ -451,8 +369,7 @@ function createAuthScopes(): ts.ObjectLiteralExpression {
  *     filter: args.filter ?? {},
  *     paging: { page: args.paging?.page ?? 1, perPage: args.paging?.perPage },
  *     sorting: args.sorting,
- *     transformFields,
- *     dateFields,
+ *     fields,
  *     schema: jsonSchema,
  *     context,
  *   })
@@ -534,8 +451,7 @@ function createResolver(nodeInterfaceName: string): ts.ArrowFunction {
               )
             ),
             property("sorting", access("args", "sorting")),
-            shorthand("transformFields"),
-            shorthand("dateFields"),
+            shorthand("fields"),
             property("schema", id("jsonSchema")),
             shorthand("context"),
           ]),

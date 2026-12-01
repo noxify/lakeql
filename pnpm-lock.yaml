@@ -688,6 +688,9 @@ importers:
       '@lakeql/datasource':
         specifier: workspace:*
         version: link:../datasource
+      '@lakeql/endpoint':
+        specifier: workspace:*
+        version: link:../endpoint
       '@lakeql/file-generator':
         specifier: workspace:*
         version: link:../file-generator
@@ -731,9 +734,6 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@lakeql/endpoint':
-        specifier: workspace:*
-        version: link:../endpoint
       '@lakeql/tsconfig':
         specifier: workspace:*
         version: link:../../tooling/typescript

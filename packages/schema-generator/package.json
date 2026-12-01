@@ -37,6 +37,10 @@
       "types": "./dist/endpoint-schema.d.mts",
       "import": "./dist/endpoint-schema.mjs"
     },
+    "./field-name": {
+      "types": "./dist/field-name.d.mts",
+      "import": "./dist/field-name.mjs"
+    },
     "./graphql-schema": {
       "types": "./dist/graphql-schema.d.mts",
       "import": "./dist/graphql-schema.mjs"

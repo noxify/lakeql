@@ -1,12 +1,14 @@
-import replaceSpecialCharacters from "@lakeql/helpers/special-characters"
 import { toCapitalize } from "@lakeql/helpers/string-case"
-import { omit } from "es-toolkit"
 import type { JSONSchema7 } from "json-schema"
 
+import { effectiveColumn } from "./endpoint-schema"
+import type { FieldDefinition } from "./endpoint-schema"
+
 export interface CurrentModelResponse {
+  /** API name of the field. */
   name: string
+  /** Effective column of the field in the data source. */
   rawFieldName: string
-  transformed: boolean
   interfaceType: string
   graphqlType: string
   graphqlTplType: string
@@ -21,8 +23,6 @@ export interface ModelResponse {
   modelName: string
   interfaceName: string
   fields: Record<string, CurrentModelResponse>
-  transformFields: string[][]
-  dateTimeFields: string[]
 }
 
 export interface FilterFieldInput {
@@ -30,32 +30,28 @@ export interface FilterFieldInput {
   type: string
 }
 
-export type FieldDefinitionResponse =
-  | {
-      graphqlType: string
-      graphqlTplType: string
-      interfaceType: string
-      isArray?: boolean
-      interfaceName?: string
-      subModel: false
-      filter: boolean
-    }
-  | {
-      graphqlType: string
-      graphqlTplType: string
-      interfaceType: string
-      isArray?: boolean
-      interfaceName?: string
-      subModel: JSONSchema7
-      filter: boolean
-    }
+export interface FieldDefinitionResponse {
+  graphqlType: string
+  graphqlTplType: string
+  interfaceType: string
+  isArray?: boolean
+  interfaceName?: string
+  /** Whether the field has child fields that need a model of their own. */
+  nested: boolean
+  filter: boolean
+}
 
 /**
  * Parameters for generateModel.
  */
 export interface GenerateModelProps {
-  /** The JSON Schema source definition to generate a model from. */
-  source: JSONSchema7
+  /**
+   * The definition fields of this level in definition order. At the root these
+   * are the declared fields followed by the derived auto-fill companions.
+   */
+  fields: readonly FieldDefinition[]
+  /** The JSON Schema fragment of this level, keyed by effective column. */
+  schema: JSONSchema7
   /** The name of the model being generated. */
   name: string
   /** The parent model name for nested models. */
@@ -66,92 +62,93 @@ export interface GenerateModelProps {
   isRoot: boolean
 }
 
-/**
- * Sanitizes a raw field name into a valid GraphQL/TypeScript identifier-like key.
- */
-export function sanitizeFieldName(rawFieldName: string): string {
-  const normalizedFieldName = replaceSpecialCharacters(rawFieldName)
-    .replaceAll(/[^a-zA-Z0-9_]/gu, "_")
-    .replaceAll(/_+/gu, "_")
-    .replaceAll(/^_+|_+$/gu, "")
-
-  if (normalizedFieldName.length === 0) {
-    return "field"
+/** The child definitions and schema fragment of a nested field, if it has any. */
+function nestedLevel(
+  field: FieldDefinition,
+  fragment: JSONSchema7
+): { fields: readonly FieldDefinition[]; schema: JSONSchema7 } | undefined {
+  if (field.type === "Object") {
+    return { fields: field.fields ?? [], schema: fragment }
   }
-
-  return normalizedFieldName.replace(/^(?<digit>\d)/u, "_$<digit>")
-}
-
-function ensureUniqueFieldName(
-  candidateFieldName: string,
-  usedFieldNames: Set<string>,
-  rawFieldName: string
-): string {
-  if (!usedFieldNames.has(candidateFieldName)) {
-    usedFieldNames.add(candidateFieldName)
-    return candidateFieldName
+  if (field.type === "Array" && field.items?.type === "Object") {
+    return {
+      fields: field.items.fields ?? [],
+      schema: fragment.items as JSONSchema7,
+    }
   }
-
-  throw new Error(
-    `Field name collision after normalization: "${rawFieldName}" -> "${candidateFieldName}".`
-  )
+  return undefined
 }
 
 /**
- * Generates a GraphQL model definition from JSON Schema.
+ * Generates the GraphQL model definitions of one level and, recursively, of
+ * its nested levels.
+ *
+ * Fields are visited in definition order. Each field's type information comes
+ * from `schema.properties[effectiveColumn(field)]`; its `name` is the API name
+ * and its effective column the raw name.
+ *
+ * @param props - The level's definition fields and JSON Schema fragment, the
+ * model name and the accumulated models.
+ * @returns The accumulated models including this level.
+ * @throws {Error} When a field has no property for its effective column in the schema.
  */
 export const generateModel = ({
-  source,
+  fields,
+  schema,
   name,
   parent,
   models = {},
   isRoot = true,
 }: GenerateModelProps) => {
-  const currentElement = omit(source, ["additionalProperties"])
   const nestedModels: Record<string, ModelResponse> = { ...models }
-  const usedFieldNames = new Set<string>()
-
   const currentModel: Record<string, CurrentModelResponse> = {}
-  for (const [rawFieldName, fieldDefinition] of Object.entries(
-    currentElement.properties as JSONSchema7
-  )) {
-    const fieldName = ensureUniqueFieldName(
-      sanitizeFieldName(rawFieldName),
-      usedFieldNames,
-      rawFieldName
-    )
+
+  for (const definition of fields) {
+    const column = effectiveColumn(definition)
+    const fragment = Object.hasOwn(schema.properties ?? {}, column)
+      ? (schema.properties?.[column] as JSONSchema7)
+      : undefined
+
+    if (fragment === undefined) {
+      throw new Error(
+        `No JSON Schema property for column "${column}" of field "${definition.name}".`
+      )
+    }
 
     const field = generateFieldDefinition({
-      fieldDefinition: fieldDefinition as JSONSchema7,
-      fieldName,
+      fieldDefinition: fragment,
+      fieldName: definition.name,
       parent: parent ?? name,
-      rawFieldName,
+      rawFieldName: column,
     })
-    currentModel[fieldName] = {
+
+    currentModel[definition.name] = {
       filter: field.filter,
       graphqlTplType: field.graphqlTplType,
       graphqlType: field.graphqlType,
       interfaceName: field.interfaceName,
       interfaceType: field.interfaceType,
       isArray: field.isArray ?? false,
-      name: fieldName,
+      name: definition.name,
       nullable: true,
-      rawFieldName,
-      transformed: fieldName !== rawFieldName,
+      rawFieldName: column,
     }
 
-    if (field.subModel === false) {
+    const level = field.nested ? nestedLevel(definition, fragment) : undefined
+
+    if (level === undefined) {
       continue
     }
 
     Object.assign(
       nestedModels,
       generateModel({
+        fields: level.fields,
         isRoot: false,
         models: nestedModels,
-        name: fieldName,
+        name: definition.name,
         parent: parent ?? name,
-        source: field.subModel,
+        schema: level.schema,
       })
     )
   }
@@ -159,16 +156,10 @@ export const generateModel = ({
   const modelKey = isRoot ? name : `${parent}_${toCapitalize(name)}`
 
   nestedModels[modelKey] = {
-    dateTimeFields: Object.values(currentModel)
-      .filter((ele) => ele.graphqlType === "DateTime")
-      .map((ele) => ele.rawFieldName),
     fields: currentModel,
     interfaceName: `${modelKey}Interface`,
     modelName: modelKey,
     root: isRoot,
-    transformFields: Object.values(currentModel)
-      .filter((ele) => ele.transformed)
-      .map((ele) => [ele.name, ele.rawFieldName]),
   }
 
   return nestedModels
@@ -178,9 +169,9 @@ export const generateModel = ({
  * Parameters for generateFieldDefinition.
  */
 export interface GenerateFieldDefinitionProps {
-  /** The sanitized field name. */
+  /** The API name of the field. */
   fieldName: string
-  /** The original raw field name from the schema. */
+  /** The effective column of the field in the data source. */
   rawFieldName: string
   /** The JSON Schema definition for this field. */
   fieldDefinition: JSONSchema7
@@ -207,7 +198,7 @@ export const generateFieldDefinition = ({
             graphqlTplType: "'Date'",
             graphqlType: "Date",
             interfaceType: "Date",
-            subModel: false,
+            nested: false,
           }
         }
 
@@ -217,7 +208,7 @@ export const generateFieldDefinition = ({
             graphqlTplType: "'DateTime'",
             graphqlType: "DateTime",
             interfaceType: "Date",
-            subModel: false,
+            nested: false,
           }
         }
         default: {
@@ -226,7 +217,7 @@ export const generateFieldDefinition = ({
             graphqlTplType: "'String'",
             graphqlType: "String",
             interfaceType: "string",
-            subModel: false,
+            nested: false,
           }
         }
       }
@@ -238,7 +229,7 @@ export const generateFieldDefinition = ({
         graphqlTplType: "'Float'",
         graphqlType: "Float",
         interfaceType: "number",
-        subModel: false,
+        nested: false,
       }
     }
 
@@ -248,7 +239,7 @@ export const generateFieldDefinition = ({
         graphqlTplType: "'Int'",
         graphqlType: "Int",
         interfaceType: "number",
-        subModel: false,
+        nested: false,
       }
     }
 
@@ -258,7 +249,7 @@ export const generateFieldDefinition = ({
         graphqlTplType: "'Boolean'",
         graphqlType: "Boolean",
         interfaceType: "boolean",
-        subModel: false,
+        nested: false,
       }
     }
 
@@ -276,7 +267,7 @@ export const generateFieldDefinition = ({
           graphqlType: `[${subType.graphqlType}]`,
           interfaceType: `${subType.interfaceType}[]`,
           isArray: true,
-          subModel: false,
+          nested: false,
         }
       }
       return {
@@ -286,7 +277,7 @@ export const generateFieldDefinition = ({
         interfaceName: `${parent}_${capitalizedName}Interface[]`,
         interfaceType: `${parent}_${capitalizedName}[]`,
         isArray: true,
-        subModel: fieldDefinition.items as JSONSchema7,
+        nested: true,
       }
     }
 
@@ -297,7 +288,7 @@ export const generateFieldDefinition = ({
         graphqlType: `${parent}_${capitalizedName}`,
         interfaceName: `${parent}_${capitalizedName}Interface`,
         interfaceType: `${parent}_${capitalizedName}`,
-        subModel: fieldDefinition,
+        nested: true,
       }
     }
 
@@ -307,7 +298,7 @@ export const generateFieldDefinition = ({
         graphqlTplType: "Null",
         graphqlType: "Null",
         interfaceType: "null",
-        subModel: false,
+        nested: false,
       }
     }
   }

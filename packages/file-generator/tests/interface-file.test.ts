@@ -1,56 +1,35 @@
-import { parseColumns } from "@lakeql/column-parser"
 import formatCode from "@lakeql/helpers/format-code"
+import type { FieldDefinition } from "@lakeql/schema-generator/endpoint-schema"
 import { generateModel } from "@lakeql/schema-generator/graphql-schema"
-import { generateJsonSchema } from "@lakeql/schema-generator/json-schema"
+import { generateJsonSchemaFromFields } from "@lakeql/schema-generator/json-schema"
 import { describe, expect, it } from "vitest"
 
 import { generateCode } from "../src"
 import { generateInterface } from "../src/interface"
 
+function modelsOf(fields: FieldDefinition[], name: string) {
+  return generateModel({
+    fields,
+    isRoot: true,
+    models: {},
+    name,
+    schema: generateJsonSchemaFromFields(fields),
+  })
+}
+
 describe("interface file generator", () => {
   it("simple interface", async () => {
-    const parsedColumns = parseColumns([
-      { description: "", extra: "", name: "stringField", type: "varchar" },
-      {
-        description: "",
-        extra: "",
-        name: "integerField",
-        type: "integer",
-      },
-      {
-        description: "",
-        extra: "",
-        name: "booleanField",
-        type: "boolean",
-      },
-      {
-        description: "",
-        extra: "",
-        name: "arrayField",
-        type: "array(varchar)",
-      },
-      {
-        description: "",
-        extra: "",
-        name: "timestampField",
-        type: "timestamp(3)",
-      },
-      {
-        description: "",
-        extra: "",
-        name: "bigintField",
-        type: "bigint",
-      },
-    ])
-
-    const jsonSchema = generateJsonSchema(parsedColumns)
-
-    const models = generateModel({
-      isRoot: true,
-      models: {},
-      name: "Simple",
-      source: jsonSchema,
-    })
+    const models = modelsOf(
+      [
+        { name: "stringField", type: "String" },
+        { name: "integerField", type: "Integer" },
+        { name: "booleanField", type: "Boolean" },
+        { name: "arrayField", type: "Array", items: { type: "String" } },
+        { name: "timestampField", type: "DateTime" },
+        { name: "bigintField", type: "Integer" },
+      ],
+      "Simple"
+    )
 
     const generatedFactoryCode = generateInterface(models)
 
@@ -83,24 +62,21 @@ describe("interface file generator", () => {
   })
 
   it("interface w/ object", async () => {
-    const parsedColumns = parseColumns([
-      { description: "", extra: "", name: "stringField", type: "varchar" },
-      {
-        description: "",
-        extra: "",
-        name: "objField",
-        type: "row(sub1 varchar, sub2 integer, sub3 boolean)",
-      },
-    ])
-
-    const jsonSchema = generateJsonSchema(parsedColumns)
-
-    const models = generateModel({
-      isRoot: true,
-      models: {},
-      name: "Object",
-      source: jsonSchema,
-    })
+    const models = modelsOf(
+      [
+        { name: "stringField", type: "String" },
+        {
+          name: "objField",
+          type: "Object",
+          fields: [
+            { name: "sub1", type: "String" },
+            { name: "sub2", type: "Integer" },
+            { name: "sub3", type: "Boolean" },
+          ],
+        },
+      ],
+      "Object"
+    )
 
     const generatedFactoryCode = generateInterface(models)
 
@@ -131,24 +107,24 @@ describe("interface file generator", () => {
   })
 
   it("interface w/ array of object", async () => {
-    const parsedColumns = parseColumns([
-      { description: "", extra: "", name: "stringField", type: "varchar" },
-      {
-        description: "",
-        extra: "",
-        name: "arrayField",
-        type: "array(row(sub1 varchar, sub2 integer, sub3 boolean))",
-      },
-    ])
-
-    const jsonSchema = generateJsonSchema(parsedColumns)
-
-    const models = generateModel({
-      isRoot: true,
-      models: {},
-      name: "ArrayObject",
-      source: jsonSchema,
-    })
+    const models = modelsOf(
+      [
+        { name: "stringField", type: "String" },
+        {
+          name: "arrayField",
+          type: "Array",
+          items: {
+            type: "Object",
+            fields: [
+              { name: "sub1", type: "String" },
+              { name: "sub2", type: "Integer" },
+              { name: "sub3", type: "Boolean" },
+            ],
+          },
+        },
+      ],
+      "ArrayObject"
+    )
 
     const generatedFactoryCode = generateInterface(models)
 
@@ -176,5 +152,27 @@ describe("interface file generator", () => {
 
     expect(generatedCodeFromFactory.text).toBe(expectedCode)
     expect(generatedCodeFromFactory.fileName).toBe("vitest_interface.ts")
+  })
+
+  it("keeps the interface members in definition order", async () => {
+    const models = modelsOf(
+      [
+        { name: "order_id", type: "Integer" },
+        { name: "_2023", column: "2023", type: "Float" },
+        { name: "status", type: "String" },
+      ],
+      "Ordered"
+    )
+
+    const generated = await generateCode({
+      fileName: "vitest_interface.ts",
+      nodes: generateInterface(models),
+    })
+
+    const members = [
+      ...generated.text.matchAll(/^ {2}(?<member>\w+)\?:/gmu),
+    ].map((match) => match.groups?.["member"])
+
+    expect(members).toStrictEqual(["order_id", "_2023", "status"])
   })
 })
