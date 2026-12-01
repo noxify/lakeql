@@ -1,3 +1,4 @@
+import { TriangleAlertIcon } from "lucide-react"
 import { useId } from "react"
 
 import { Input } from "@/components/ui/input"
@@ -101,6 +102,10 @@ export const MetadataForm = () => {
   // A stable, deterministic id so the Validations jump can target the data
   // source input; `version` has no navigable target so it keeps a `useId()`.
   const dataSourceId = metadataInputId("dataSource")
+  const dataSourceHintId = `${dataSourceId}-hint`
+  // An empty data source is valid and omitted from the export, but
+  // create-endpoint then targets "default". Say so, without blocking export.
+  const dataSourceEmpty = editor.state.dataSource.trim() === ""
   const versionId = useId()
   const adapterId = useId()
 
@@ -144,7 +149,8 @@ export const MetadataForm = () => {
         <Input
           id={dataSourceId}
           value={editor.state.dataSource}
-          placeholder="Optional — omitted from export when empty"
+          placeholder="Name from lakeql.config.ts, e.g. warehouse"
+          aria-describedby={dataSourceEmpty ? dataSourceHintId : undefined}
           onChange={(event) => {
             editor.replaceState({
               ...editor.state,
@@ -153,6 +159,22 @@ export const MetadataForm = () => {
           }}
           onBlur={() => editor.commitEdits()}
         />
+        {dataSourceEmpty && (
+          <p
+            id={dataSourceHintId}
+            className="text-muted-foreground flex items-start gap-1.5 text-xs"
+          >
+            <TriangleAlertIcon
+              className="mt-px size-3.5 shrink-0"
+              aria-hidden="true"
+            />
+            <span>
+              <span className="sr-only">Warning: </span>
+              No data source set. The export omits it, and create-endpoint then
+              uses the data source named &quot;default&quot;.
+            </span>
+          </p>
+        )}
       </div>
 
       {METADATA_FIELDS.map(({ key, label }) => (

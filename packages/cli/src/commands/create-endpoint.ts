@@ -2,7 +2,7 @@ import { existsSync } from "node:fs"
 import { realpath } from "node:fs/promises"
 import path from "node:path"
 
-import { info, success } from "@lakeql/logger/console"
+import { info, success, warning } from "@lakeql/logger/console"
 import { confirm } from "@topcli/prompts"
 
 import { resolveSourcePath } from "@/config"
@@ -125,8 +125,16 @@ export default function createEndpointCommand() {
       console.log(info(`catalog: ${definition.catalog}`))
       // oxlint-disable-next-line no-console
       console.log(info(`schema: ${definition.schema}`))
+      // A missing dataSource falls back to "default". The API refuses to start
+      // when that source is not configured, so make the fallback visible.
       // oxlint-disable-next-line no-console
-      console.log(info(`dataSource: ${definition.dataSource ?? "default"}`))
+      console.log(
+        definition.dataSource
+          ? info(`dataSource: ${definition.dataSource}`)
+          : warning(
+              `dataSource: default (not set in the definition; set "dataSource" to target another source)`
+            )
+      )
       // The adapter is written to config.ts and compared with the data source's
       // adapter on every query, so show where the value came from.
       const adapterOrigin =

@@ -23,7 +23,7 @@ The header has an Import and an Export button. A command palette (`⌘K` or `Ctr
 
 ## General Settings
 
-The metadata form starts with an Adapter select. Trino is selectable. Microsoft Fabric, ClickHouse and DuckDB are listed but disabled. The adapter only shapes the editor and is not part of the exported definition. The fields follow in the order Data source, Catalog, Schema, and Table name.
+The metadata form starts with an Adapter select. Trino is selectable. Microsoft Fabric, ClickHouse and DuckDB are listed but disabled. The adapter only shapes the editor and is not part of the exported definition. The fields follow in the order Data source, Catalog, Schema, and Table name. Data source is optional. While it is empty, a hint under the input says that the export omits it and `create-endpoint` then uses the data source named `default`. The hint does not block export.
 
 ### Write Method and Mutation
 
