@@ -103,15 +103,21 @@ export function createErrorLoggingPlugin(
             }
 
             if (onError) {
-              void Promise.resolve(
-                onError({
-                  error,
-                  dataSourceError: dsError,
-                  operationName: undefined,
+              // Telemetry must never break the response: swallow both
+              // synchronous throws and rejected promises.
+              try {
+                void Promise.resolve(
+                  onError({
+                    error,
+                    dataSourceError: dsError,
+                    operationName: undefined,
+                  })
+                ).catch(() => {
+                  // Rejection ignored.
                 })
-              ).catch(() => {
-                // Telemetry must never break the response.
-              })
+              } catch {
+                // Synchronous throw from the hook is ignored as well.
+              }
             }
           }
         },

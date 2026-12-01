@@ -75,6 +75,7 @@ export async function createYogaServer(
           : undefined,
       }
     },
+    graphqlEndpoint: options.graphqlPath ?? "/graphql",
     graphiql: env.NODE_ENV === "development",
     healthCheckEndpoint:
       options.healthCheckEndpoint ?? yogaConfig.healthCheckEndpoint ?? "/live",

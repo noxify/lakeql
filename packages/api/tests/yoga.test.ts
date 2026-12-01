@@ -133,4 +133,21 @@ describe(createYogaServer, () => {
 
     expect(mockLoadEndpointSources).not.toHaveBeenCalled()
   })
+
+  it("passes graphqlPath to Yoga as graphqlEndpoint", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await createYogaServer(logger, { graphqlPath: "/custom-graphql" } as any)
+    const [options] = mockCreateYoga.mock.calls.at(-1) as unknown as [
+      { graphqlEndpoint?: string },
+    ]
+    expect(options.graphqlEndpoint).toBe("/custom-graphql")
+  })
+
+  it("defaults graphqlEndpoint to /graphql", async () => {
+    await createYogaServer(logger, {})
+    const [options] = mockCreateYoga.mock.calls.at(-1) as unknown as [
+      { graphqlEndpoint?: string },
+    ]
+    expect(options.graphqlEndpoint).toBe("/graphql")
+  })
 })
