@@ -41,10 +41,6 @@
       "types": "./dist/graphql-schema.d.mts",
       "import": "./dist/graphql-schema.mjs"
     },
-    "./hive-table": {
-      "types": "./dist/hive-table.d.mts",
-      "import": "./dist/hive-table.mjs"
-    },
     "./json-schema": {
       "types": "./dist/json-schema.d.mts",
       "import": "./dist/json-schema.mjs"

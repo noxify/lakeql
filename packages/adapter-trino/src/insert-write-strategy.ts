@@ -13,17 +13,15 @@
  */
 
 import type {
+  ColumnTypeNode,
   DataSource,
   DataSourceWriteInput,
   DataSourceWriteStrategy,
   LoadStrategy,
 } from "@lakeql/datasource"
 
-import {
-  quoteIdentifier,
-  quoteQualifiedIdentifier,
-  sanitizeColumnType,
-} from "./sql-helpers"
+import { renderColumnType } from "./column-type"
+import { quoteIdentifier, quoteQualifiedIdentifier } from "./sql-helpers"
 import { renderValuesClause } from "./value-render"
 
 /**
@@ -44,7 +42,11 @@ function assertInputMatchesInsert(
   if (config.basePath !== undefined) {
     unsupported.push("basePath")
   }
-  if (typeof config.partitioning === "string") {
+  if (
+    config.partitioning !== undefined &&
+    config.partitioning !== false &&
+    !(Array.isArray(config.partitioning) && config.partitioning.length === 0)
+  ) {
     unsupported.push("partitioning")
   }
   if (config.autoFillFields && config.autoFillFields.length > 0) {
@@ -60,7 +62,7 @@ function assertInputMatchesInsert(
 /** A JSON-schema-derived column with its Trino column type. */
 interface ColumnDef {
   name: string
-  type: string
+  type: ColumnTypeNode
 }
 
 /** Default number of rows per `INSERT ... VALUES` batch. */
@@ -97,32 +99,35 @@ interface SchemaLike {
 }
 
 /**
- * Maps a JSON-schema property to a Trino column type. Union types like
+ * Maps a JSON-schema property to a scalar column type node. Union types like
  * `["string", "null"]` resolve to their first non-null member.
  */
 function schemaTypeToTrino(prop: {
   type?: string | string[]
   format?: string
-}): string {
+}): ColumnTypeNode {
   const raw = Array.isArray(prop.type)
     ? (prop.type.find((t) => t !== "null") ?? "string")
     : (prop.type ?? "string")
-
   switch (raw) {
     case "integer": {
-      return "BIGINT"
+      return { kind: "scalar", name: "BIGINT" }
     }
     case "number": {
-      return "DOUBLE"
+      return { kind: "scalar", name: "DOUBLE" }
     }
     case "boolean": {
-      return "BOOLEAN"
+      return { kind: "scalar", name: "BOOLEAN" }
     }
     case "string": {
-      return prop.format === "date-time" ? "TIMESTAMP(3)" : "VARCHAR"
+      return {
+        kind: "scalar",
+        name: prop.format === "date-time" ? "TIMESTAMP(3)" : "VARCHAR",
+      }
     }
     default: {
-      return "VARCHAR"
+      // `object` and `array` stay VARCHAR on the insert path.
+      return { kind: "scalar", name: "VARCHAR" }
     }
   }
 }
@@ -302,7 +307,7 @@ async function createIfNotExists(
   columns: readonly ColumnDef[]
 ): Promise<void> {
   const columnList = columns
-    .map((c) => `${quoteIdentifier(c.name)} ${sanitizeColumnType(c.type)}`)
+    .map((c) => `${quoteIdentifier(c.name)} ${renderColumnType(c.type)}`)
     .join(", ")
   const sql = `CREATE TABLE IF NOT EXISTS ${qualified(target)} (${columnList})`
   await dataSource.query({ sql })
@@ -394,7 +399,7 @@ async function createTable(
   columns: readonly ColumnDef[]
 ): Promise<void> {
   const columnList = columns
-    .map((c) => `${quoteIdentifier(c.name)} ${sanitizeColumnType(c.type)}`)
+    .map((c) => `${quoteIdentifier(c.name)} ${renderColumnType(c.type)}`)
     .join(", ")
   await dataSource.query({
     sql: `CREATE TABLE ${qualified(target)} (${columnList})`,

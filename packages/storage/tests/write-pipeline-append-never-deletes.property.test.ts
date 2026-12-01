@@ -8,6 +8,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest"
 
 import type { Serializer, SerializerOutput } from "../src/serializer/types"
 import type { StorageOperations } from "../src/storage-operations"
+import { partitionSegments } from "./support/segments"
 
 // Mock crypto.randomUUID for deterministic partition paths
 vi.mock("node:crypto", async () => ({
@@ -127,12 +128,14 @@ describe("Append never deletes", () => {
     }),
     // bare field name (raw value, using "region")
     fc.record({
-      partitioning: fc.constant("region"),
+      partitioning: fc.constant(partitionSegments("region")),
       autoFillFields: fc.constant(undefined),
     }),
     // custom format (field:component style)
     fc.record({
-      partitioning: fc.constant("event_date:year/event_date:month"),
+      partitioning: fc.constant(
+        partitionSegments("event_date:year/event_date:month")
+      ),
       autoFillFields: fc.constant(undefined),
     })
   )
@@ -154,10 +157,9 @@ describe("Append never deletes", () => {
         mockRecreateTable.mockResolvedValue()
 
         const records =
-          partConfig.partitioning === "region" ||
-          (typeof partConfig.partitioning === "string" &&
-            partConfig.partitioning.includes(":"))
-            ? [
+          partConfig.partitioning === false
+            ? [{ name: "Alice", age: 30 }]
+            : [
                 {
                   name: "Alice",
                   age: 30,
@@ -165,7 +167,6 @@ describe("Append never deletes", () => {
                   region: "EU",
                 },
               ]
-            : [{ name: "Alice", age: 30 }]
 
         const input: WritePipelineInput = {
           records,
@@ -205,10 +206,9 @@ describe("Append never deletes", () => {
         mockRecreateTable.mockRejectedValue(new Error("DDL failed"))
 
         const records =
-          partConfig.partitioning === "region" ||
-          (typeof partConfig.partitioning === "string" &&
-            partConfig.partitioning.includes(":"))
-            ? [
+          partConfig.partitioning === false
+            ? [{ name: "Alice", age: 30 }]
+            : [
                 {
                   name: "Alice",
                   age: 30,
@@ -216,7 +216,6 @@ describe("Append never deletes", () => {
                   region: "EU",
                 },
               ]
-            : [{ name: "Alice", age: 30 }]
 
         const input: WritePipelineInput = {
           records,
@@ -260,10 +259,9 @@ describe("Append never deletes", () => {
         mockRecreateTable.mockResolvedValue()
 
         const records =
-          partConfig.partitioning === "region" ||
-          (typeof partConfig.partitioning === "string" &&
-            partConfig.partitioning.includes(":"))
-            ? [
+          partConfig.partitioning === false
+            ? [{ name: "Alice", age: 30 }]
+            : [
                 {
                   name: "Alice",
                   age: 30,
@@ -271,7 +269,6 @@ describe("Append never deletes", () => {
                   region: "EU",
                 },
               ]
-            : [{ name: "Alice", age: 30 }]
 
         const input: WritePipelineInput = {
           records,

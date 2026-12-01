@@ -6,11 +6,11 @@ import type {
 } from "@lakeql/storage"
 import type { Files } from "files-sdk"
 
+import { renderColumnType } from "./column-type"
 import {
   escapeLiteral,
   quoteIdentifier,
   quoteQualifiedIdentifier,
-  sanitizeColumnType,
 } from "./sql-helpers"
 
 /**
@@ -115,7 +115,7 @@ function renderCreateTableDdl(
     definition.tableName
   )
   const columnDefs = definition.columns
-    .map((c) => `${quoteIdentifier(c.name)} ${sanitizeColumnType(c.type)}`)
+    .map((c) => `${quoteIdentifier(c.name)} ${renderColumnType(c.type)}`)
     .join(",\n  ")
   const ifNotExistsClause = ifNotExists ? " IF NOT EXISTS" : ""
 

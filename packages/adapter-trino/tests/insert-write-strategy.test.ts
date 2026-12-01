@@ -147,6 +147,32 @@ describe(createTrinoInsertWriteStrategy, () => {
       expect(fake.sqls[0]).toContain('"active" BOOLEAN')
     })
 
+    it("creates DateTime columns as TIMESTAMP(3) and keeps Object and Array as VARCHAR", async () => {
+      const strategy = createTrinoInsertWriteStrategy({
+        dataSource: fake.dataSource,
+        dataSourceName: "src",
+        config: { autoCreateTable: true },
+      })
+      await strategy.write(
+        writeInput({
+          records: [{ "Event-Time": "2026-01-02T03:04:05Z" }],
+          schema: {
+            type: "object",
+            properties: {
+              "Event-Time": { type: "string", format: "date-time" },
+              "Order Date": { type: ["string", "null"], format: "date-time" },
+              Meta: { type: "object" },
+              Tags: { type: "array", items: { type: "string" } },
+            },
+          },
+        })
+      )
+      expect(fake.sqls[0]).toContain('"Event-Time" TIMESTAMP(3)')
+      expect(fake.sqls[0]).toContain('"Order Date" TIMESTAMP(3)')
+      expect(fake.sqls[0]).toContain('"Meta" VARCHAR')
+      expect(fake.sqls[0]).toContain('"Tags" VARCHAR')
+    })
+
     it("does nothing for empty records", async () => {
       const strategy = createTrinoInsertWriteStrategy({
         dataSource: fake.dataSource,
@@ -330,7 +356,7 @@ describe("createTrinoInsertWriteStrategy - write method check", () => {
 
   it.each([
     ["basePath", { basePath: "x" }],
-    ["partitioning", { partitioning: "id" }],
+    ["partitioning", { partitioning: [{ column: "id" }] }],
     [
       "autoFillFields",
       { autoFillFields: [{ name: "ts", kind: "write_timestamp" as const }] },

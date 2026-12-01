@@ -1,3 +1,5 @@
+import type { ColumnTypeNode } from "@lakeql/datasource"
+
 /**
  * Definition of a managed table for DDL operations (CREATE/DROP).
  * Used by the write pipeline to manage external tables in the storage backend.
@@ -11,8 +13,11 @@ export interface ManagedTableDefinition {
   tableName: string
   /** External storage location URI (e.g. s3a://bucket/path/). */
   externalLocation: string
-  /** Column definitions (name + backend-specific type string). */
-  columns: { name: string; type: string }[]
+  /**
+   * Column definitions: the real column name and a structured type tree the
+   * table manager renders for its backend.
+   */
+  columns: { name: string; type: ColumnTypeNode }[]
 }
 
 /**

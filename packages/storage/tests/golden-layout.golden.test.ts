@@ -1,3 +1,4 @@
+import type { ColumnTypeNode, ScalarColumnType } from "@lakeql/datasource"
 import type { JsonSchema } from "@lakeql/parquet"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -7,8 +8,8 @@ import type { TableManager } from "../src/table-manager/types"
 import {
   executeWritePipeline,
   generateCustomPartitionPath,
-  parsePartitioningFormat,
 } from "../src/write-pipeline"
+import { partitionSegments } from "./support/segments"
 
 /**
  * Golden baseline of the storage layout as of 1.x: partition directory names
@@ -26,7 +27,7 @@ function partitionDirectory(
   record: Record<string, unknown>
 ): string {
   return directory(
-    generateCustomPartitionPath(record, parsePartitioningFormat(format))
+    generateCustomPartitionPath(record, partitionSegments(format))
   )
 }
 
@@ -58,6 +59,10 @@ describe("partition directories (1.x baseline)", () => {
   })
 })
 
+/** A scalar column type node. */
+function scalar(name: ScalarColumnType): ColumnTypeNode {
+  return { kind: "scalar", name }
+}
 describe("DDL column types and order (1.x baseline)", () => {
   const recreateTable = vi.fn<TableManager["recreateTable"]>()
   const storage: StorageOperations = {
@@ -134,18 +139,39 @@ describe("DDL column types and order (1.x baseline)", () => {
     })
 
     expect(columns).toStrictEqual([
-      { name: "order_id", type: "BIGINT" },
-      { name: "amount", type: "DOUBLE" },
-      { name: "active", type: "BOOLEAN" },
-      { name: "event_time", type: "TIMESTAMP(3)" },
-      { name: "order_date", type: "VARCHAR" },
-      { name: "tags", type: "ARRAY(VARCHAR)" },
-      { name: "shipping", type: "ROW(city VARCHAR, zip BIGINT)" },
-      { name: "items", type: "ARRAY(ROW(sku_code VARCHAR, qty BIGINT))" },
+      { name: "order_id", type: scalar("BIGINT") },
+      { name: "amount", type: scalar("DOUBLE") },
+      { name: "active", type: scalar("BOOLEAN") },
+      { name: "event_time", type: scalar("TIMESTAMP(3)") },
+      { name: "order_date", type: scalar("VARCHAR") },
+      { name: "tags", type: { kind: "array", item: scalar("VARCHAR") } },
+      {
+        name: "shipping",
+        type: {
+          kind: "row",
+          fields: [
+            { name: "city", type: scalar("VARCHAR") },
+            { name: "zip", type: scalar("BIGINT") },
+          ],
+        },
+      },
+      {
+        name: "items",
+        type: {
+          kind: "array",
+          item: {
+            kind: "row",
+            fields: [
+              { name: "sku_code", type: scalar("VARCHAR") },
+              { name: "qty", type: scalar("BIGINT") },
+            ],
+          },
+        },
+      },
     ])
   })
 
-  it("renders nested field names unquoted today (D14 quotes them in 2.0)", async () => {
+  it("keeps nested field names as plain data in the row node", async () => {
     const columns = await columnsFor({
       type: "object",
       properties: {
@@ -157,7 +183,13 @@ describe("DDL column types and order (1.x baseline)", () => {
     })
 
     expect(columns).toStrictEqual([
-      { name: "shipping", type: "ROW(Street Name VARCHAR)" },
+      {
+        name: "shipping",
+        type: {
+          kind: "row",
+          fields: [{ name: "Street Name", type: scalar("VARCHAR") }],
+        },
+      },
     ])
   })
 

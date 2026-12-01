@@ -11,12 +11,10 @@ import { executeWritePipeline } from "../src/write-pipeline"
 import type { WritePipelineInput } from "../src/write-pipeline"
 
 /**
- * Acceptance tests for the LakeQL 2.0 storage contract, written against
- * today's code. The records and the JSON Schema are keyed by the real columns
- * (the generated resolver maps API names before it calls the strategy).
- * Tests are marked `it.fails` until the phase that delivers them; that phase
- * removes the marker. The 2.0 inputs (`partitioning` as structured segments,
- * `ColumnTypeNode` column types) do not exist in the 1.x types yet.
+ * Acceptance tests for the LakeQL 2.0 storage contract. The records and the
+ * JSON Schema are keyed by the real columns (the generated resolver maps API
+ * names before it calls the strategy); partitioning is a list of structured
+ * segments and column types are `ColumnTypeNode` trees.
  */
 
 const schema: JsonSchema = {
@@ -104,7 +102,7 @@ describe("column contract of the storage write path", () => {
       },
     ]
 
-    it.fails("writes column=value directories from structured segments", async () => {
+    it("writes column=value directories from structured segments", async () => {
       await write(records, [
         { column: "Event Time", component: "year" },
         { column: "Region Code" },
@@ -117,7 +115,7 @@ describe("column contract of the storage write path", () => {
       )
     })
 
-    it.fails("fails before any upload when a segment column is missing from a record", async () => {
+    it("fails before any upload when a segment column is missing from a record", async () => {
       await expect(
         write(
           [{ "Event Time": "2026-03-04T05:06:07.000Z" }],
@@ -132,7 +130,7 @@ describe("column contract of the storage write path", () => {
   })
 
   describe("column type tree for DDL", () => {
-    it.fails("builds a ColumnTypeNode tree with TIMESTAMP(3) for DateTime and the real column names", async () => {
+    it("builds a ColumnTypeNode tree with TIMESTAMP(3) for DateTime and the real column names", async () => {
       await write([], false)
 
       expect(createdColumns()).toStrictEqual([

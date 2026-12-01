@@ -6,38 +6,61 @@ import {
   injectAutoFillValues,
   resolvePartitioningConfig,
 } from "../src/write-pipeline"
+import { partitionSegments } from "./support/segments"
 
 describe(resolvePartitioningConfig, () => {
   it("false resolves to disabled mode", () => {
     expect(resolvePartitioningConfig(false)).toStrictEqual({
       mode: "disabled",
+      segments: [],
+    })
+  })
+
+  it("an empty segment list resolves to disabled mode", () => {
+    expect(resolvePartitioningConfig([])).toStrictEqual({
+      mode: "disabled",
+      segments: [],
     })
   })
 
   it("a bare field name resolves to custom mode", () => {
-    expect(resolvePartitioningConfig("event_date")).toStrictEqual({
+    expect(
+      resolvePartitioningConfig(partitionSegments("event_date"))
+    ).toStrictEqual({
       mode: "custom",
-      formatString: "event_date",
+      segments: [{ column: "event_date" }],
     })
   })
 
   it("string with / or : resolves to custom mode", () => {
     expect(
-      resolvePartitioningConfig("event_date:year/event_date:month")
+      resolvePartitioningConfig(
+        partitionSegments("event_date:year/event_date:month")
+      )
     ).toStrictEqual({
       mode: "custom",
-      formatString: "event_date:year/event_date:month",
+      segments: [
+        { column: "event_date", component: "year" },
+        { column: "event_date", component: "month" },
+      ],
     })
   })
 
   it("defaults to disabled mode when called with no arguments (C8)", () => {
-    expect(resolvePartitioningConfig()).toStrictEqual({ mode: "disabled" })
+    expect(resolvePartitioningConfig()).toStrictEqual({
+      mode: "disabled",
+      segments: [],
+    })
   })
 
   it("never returns a timestamp mode for any input", () => {
     expect(resolvePartitioningConfig(false).mode).not.toBe("timestamp")
-    expect(resolvePartitioningConfig("event_date").mode).not.toBe("timestamp")
-    expect(resolvePartitioningConfig("a:year/b").mode).not.toBe("timestamp")
+    expect(
+      resolvePartitioningConfig(partitionSegments("event_date")).mode
+    ).not.toBe("timestamp")
+    expect(
+      resolvePartitioningConfig(partitionSegments("a:year/b")).mode
+    ).not.toBe("timestamp")
   })
 })
 

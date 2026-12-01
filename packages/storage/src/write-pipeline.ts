@@ -1,13 +1,10 @@
 // oxlint-disable no-await-in-loop
 import crypto from "node:crypto"
 
-import type { LoadStrategy } from "@lakeql/datasource"
+import type { ColumnTypeNode, LoadStrategy } from "@lakeql/datasource"
 import type { JsonSchema } from "@lakeql/parquet"
 import { AUTO_FILL_WRITE_TIMESTAMP } from "@lakeql/schema-generator/endpoint-schema"
-import type {
-  PartitioningComponent,
-  PartitioningValue,
-} from "@lakeql/schema-generator/endpoint-schema"
+import type { PartitioningComponent } from "@lakeql/schema-generator/endpoint-schema"
 
 import type { Serializer } from "./serializer/types"
 import type { StorageOperations } from "./storage-operations"
@@ -54,11 +51,11 @@ export interface WritePipelineConfig {
    */
   serializer: Serializer
   /**
-   * Partitioning mode. `false` disables partitioning, or a string of
-   * `/`-separated segments (bare field name or `field:component`). Governs only
-   * the on-disk path layout.
+   * Partitioning segments, one per directory level, keyed by the real column
+   * name (not the API name). `false`, an empty array or an absent value
+   * disables partitioning. Governs only the on-disk path layout.
    */
-  partitioning?: PartitioningValue
+  partitioning?: false | readonly PartitionSegment[]
   /**
    * Server-populated auto-fill fields for this write. Each entry names a
    * top-level field the pipeline stamps from the shared write clock on every
@@ -104,24 +101,25 @@ export type PartitionMode = "disabled" | "custom"
  */
 export interface ResolvedPartitioning {
   mode: PartitionMode
-  formatString?: string
+  /** The partition segments; empty when partitioning is disabled. */
+  segments: readonly PartitionSegment[]
 }
 
 /**
- * Normalizes the raw partitioning config into a resolved structure. Every
- * string value (bare field name or `field:component` segments) resolves to
- * `custom`.
+ * Normalizes the raw partitioning config into a resolved structure. A
+ * non-empty segment array resolves to `custom`; `false`, an empty array and an
+ * absent value resolve to `disabled`.
  *
  * @param partitioning - The raw partitioning value; absent resolves to `false`.
- * @returns The resolved partitioning mode and segment string.
+ * @returns The resolved partitioning mode and segments.
  */
 export function resolvePartitioningConfig(
-  partitioning: PartitioningValue = false
+  partitioning: false | readonly PartitionSegment[] = false
 ): ResolvedPartitioning {
-  if (partitioning === false) {
-    return { mode: "disabled" }
+  if (partitioning === false || partitioning.length === 0) {
+    return { mode: "disabled", segments: [] }
   }
-  return { mode: "custom", formatString: partitioning }
+  return { mode: "custom", segments: partitioning }
 }
 
 /**
@@ -197,6 +195,7 @@ export function injectAutoFillValues(
  * Error thrown when a record's partition field is missing, null, or invalid.
  */
 export class PartitionFieldError extends Error {
+  /** The real column name of the partition segment. */
   readonly fieldName: string
   readonly reason: "missing" | "null" | "invalid_date"
   readonly recordIndex: number
@@ -242,39 +241,13 @@ export function parseISODate(value: string): Date | null {
 }
 
 /**
- * A parsed segment from a custom partition format string.
+ * One directory level of the partition layout.
  */
 export interface PartitionSegment {
-  /** The field name to extract from the record. */
-  fieldName: string
-  /** If set, extract this date component from the field's ISO date value. */
+  /** The real column name to read from each record. */
+  column: string
+  /** If set, extract this date component from the column's ISO date value. */
   component?: PartitioningComponent
-}
-
-/**
- * Parses a custom partition format string into an array of segments.
- *
- * Format: "segment/segment/..." where each segment is either:
- * - A plain field name: "customer_id" → extracts raw value
- * - A field with date component: "event_date:year" → extracts year from ISO date
- */
-export function parsePartitioningFormat(format: string): PartitionSegment[] {
-  const parts = format.split("/")
-  const segments: PartitionSegment[] = []
-
-  for (const part of parts) {
-    if (part.includes(":")) {
-      const [fieldName, component] = part.split(":") as [string, string]
-      segments.push({
-        fieldName,
-        component: component as PartitioningComponent,
-      })
-    } else {
-      segments.push({ fieldName: part })
-    }
-  }
-
-  return segments
 }
 
 /**
@@ -312,7 +285,7 @@ function extractDateComponent(
 /**
  * Generates a custom partition path from a record and parsed segments.
  * For each segment:
- * - Without component: formats as `fieldName=<value>`
+ * - Without component: formats as `column=<value>`
  * - With component: parses the field as ISO date, extracts the component, formats as `component=<value>`
  * Appends `/<uuid>.<extension>` at the end.
  *
@@ -320,20 +293,20 @@ function extractDateComponent(
  */
 export function generateCustomPartitionPath(
   record: Record<string, unknown>,
-  segments: PartitionSegment[],
+  segments: readonly PartitionSegment[],
   recordIndex = 0,
   extension = "parquet"
 ): string {
   const pathParts: string[] = []
 
   for (const segment of segments) {
-    if (!(segment.fieldName in record)) {
-      throw new PartitionFieldError(segment.fieldName, "missing", recordIndex)
+    if (!(segment.column in record)) {
+      throw new PartitionFieldError(segment.column, "missing", recordIndex)
     }
 
-    const value = record[segment.fieldName]
+    const value = record[segment.column]
     if (value === null || value === undefined || value === "") {
-      throw new PartitionFieldError(segment.fieldName, "null", recordIndex)
+      throw new PartitionFieldError(segment.column, "null", recordIndex)
     }
 
     if (segment.component) {
@@ -341,7 +314,7 @@ export function generateCustomPartitionPath(
       const date = parseISODate(String(value))
       if (!date) {
         throw new PartitionFieldError(
-          segment.fieldName,
+          segment.column,
           "invalid_date",
           recordIndex,
           value
@@ -351,7 +324,7 @@ export function generateCustomPartitionPath(
       pathParts.push(`${segment.component}=${componentValue}`)
     } else {
       // Raw value extraction
-      pathParts.push(`${segment.fieldName}=${String(value)}`)
+      pathParts.push(`${segment.column}=${String(value)}`)
     }
   }
 
@@ -367,7 +340,7 @@ export function generateCustomPartitionPath(
  */
 export function groupRecordsByCustomPartition(
   records: Record<string, unknown>[],
-  segments: PartitionSegment[],
+  segments: readonly PartitionSegment[],
   extension = "parquet"
 ): Map<string, Record<string, unknown>[]> {
   // First pass: compute the partition key for each record (without UUID)
@@ -378,20 +351,20 @@ export function groupRecordsByCustomPartition(
     const keyParts: string[] = []
 
     for (const segment of segments) {
-      if (!(segment.fieldName in record)) {
-        throw new PartitionFieldError(segment.fieldName, "missing", i)
+      if (!(segment.column in record)) {
+        throw new PartitionFieldError(segment.column, "missing", i)
       }
 
-      const value = record[segment.fieldName]
+      const value = record[segment.column]
       if (value === null || value === undefined || value === "") {
-        throw new PartitionFieldError(segment.fieldName, "null", i)
+        throw new PartitionFieldError(segment.column, "null", i)
       }
 
       if (segment.component) {
         const date = parseISODate(String(value))
         if (!date) {
           throw new PartitionFieldError(
-            segment.fieldName,
+            segment.column,
             "invalid_date",
             i,
             value
@@ -400,7 +373,7 @@ export function groupRecordsByCustomPartition(
         const componentValue = extractDateComponent(date, segment.component)
         keyParts.push(`${segment.component}=${componentValue}`)
       } else {
-        keyParts.push(`${segment.fieldName}=${String(value)}`)
+        keyParts.push(`${segment.column}=${String(value)}`)
       }
     }
 
@@ -422,71 +395,75 @@ export function groupRecordsByCustomPartition(
 }
 
 /**
- * Derives Hive column definitions from a JSON Schema.
- * Maps JSON Schema types to SQL types (Hive/Trino).
+ * Derives the typed column definitions of a table from a JSON Schema. The
+ * property keys are the real column names; the order is the schema's key
+ * order.
+ *
+ * @param jsonSchema - The schema keyed by real column name at every level.
+ * @returns One column per top-level property, with a structured type tree.
  */
-function jsonSchemaToColumns(
+export function jsonSchemaToColumns(
   jsonSchema: JsonSchema
-): { name: string; type: string }[] {
+): ManagedTableDefinition["columns"] {
   const { properties } = jsonSchema
   if (!properties) {
     return []
   }
 
-  const columns: { name: string; type: string }[] = []
-
-  for (const [name, fieldSchema] of Object.entries(properties)) {
-    const fieldType = resolveFieldType(fieldSchema)
-    columns.push({ name, type: fieldType })
-  }
-
-  return columns
+  return Object.entries(properties).map(([name, fieldSchema]) => ({
+    name,
+    type: resolveColumnType(fieldSchema),
+  }))
 }
 
 /**
- * Resolves a JSON Schema field to an SQL type string (Hive-compatible).
+ * Resolves a JSON Schema field to a structured column type. Objects become
+ * `row` nodes whose field names are the schema's property keys (the real
+ * column names); the Trino adapter quotes them when it renders the tree.
  */
-function resolveFieldType(schema: JsonSchema): string {
+function resolveColumnType(schema: JsonSchema): ColumnTypeNode {
   const type = Array.isArray(schema.type)
     ? (schema.type.find((t) => t !== "null") ?? "string")
     : (schema.type ?? "string")
 
   switch (type) {
     case "string": {
-      if (schema.format === "date-time") {
-        return "TIMESTAMP(3)"
+      return {
+        kind: "scalar",
+        name: schema.format === "date-time" ? "TIMESTAMP(3)" : "VARCHAR",
       }
-      return "VARCHAR"
     }
     case "integer": {
-      return "BIGINT"
+      return { kind: "scalar", name: "BIGINT" }
     }
     case "number": {
-      return "DOUBLE"
+      return { kind: "scalar", name: "DOUBLE" }
     }
     case "boolean": {
-      return "BOOLEAN"
+      return { kind: "scalar", name: "BOOLEAN" }
     }
     case "object": {
       if (!schema.properties) {
-        return "VARCHAR"
+        return { kind: "scalar", name: "VARCHAR" }
       }
-      const fields = Object.entries(schema.properties)
-        .map(
-          ([name, fieldSchema]) => `${name} ${resolveFieldType(fieldSchema)}`
-        )
-        .join(", ")
-      return `ROW(${fields})`
+      return {
+        kind: "row",
+        fields: Object.entries(schema.properties).map(([name, field]) => ({
+          name,
+          type: resolveColumnType(field),
+        })),
+      }
     }
     case "array": {
-      if (!schema.items) {
-        return "ARRAY(VARCHAR)"
+      return {
+        kind: "array",
+        item: schema.items
+          ? resolveColumnType(schema.items)
+          : { kind: "scalar", name: "VARCHAR" },
       }
-      const itemType = resolveFieldType(schema.items)
-      return `ARRAY(${itemType})`
     }
     default: {
-      return "VARCHAR"
+      return { kind: "scalar", name: "VARCHAR" }
     }
   }
 }
@@ -630,7 +607,7 @@ export async function executeWritePipeline(
     }
 
     case "custom": {
-      const segments = parsePartitioningFormat(partitioning.formatString ?? "")
+      const { segments } = partitioning
       const output = await serializer.serialize(
         effectiveRecords,
         effectiveSchema
@@ -726,7 +703,7 @@ interface StrategyContext {
   contentType?: string
   basePath: string
   table: { catalog: string; schema: string; tableName: string }
-  columns: { name: string; type: string }[]
+  columns: ManagedTableDefinition["columns"]
   tableManagerOptions?: TableManagerCallOptions
 }
 

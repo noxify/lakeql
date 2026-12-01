@@ -1,5 +1,7 @@
 import { describe, expect, vi, it } from "vitest"
 
+import { partitionSegments } from "./support/segments"
+
 // oxlint-disable vitest/prefer-import-in-mock -- vi.mock factories use inline definitions per project convention
 
 // Mock crypto.randomUUID for deterministic partition paths
@@ -11,71 +13,70 @@ vi.mock("node:crypto", async () => ({
 
 // oxlint-disable-next-line import/first -- vi.mock must precede imports per vitest design
 import {
-  parsePartitioningFormat,
   generateCustomPartitionPath,
   groupRecordsByCustomPartition,
   resolvePartitioningConfig,
   PartitionFieldError,
 } from "../src/write-pipeline"
 
-describe(parsePartitioningFormat, () => {
+describe("partitionSegments test helper", () => {
   it("parses composite format: customer_id/event_date:year/event_date:month", () => {
-    const segments = parsePartitioningFormat(
+    const segments = partitionSegments(
       "customer_id/event_date:year/event_date:month"
     )
     expect(segments).toHaveLength(3)
-    expect(segments[0]).toStrictEqual({ fieldName: "customer_id" })
+    expect(segments[0]).toStrictEqual({ column: "customer_id" })
     expect(segments[1]).toStrictEqual({
-      fieldName: "event_date",
+      column: "event_date",
       component: "year",
     })
     expect(segments[2]).toStrictEqual({
-      fieldName: "event_date",
+      column: "event_date",
       component: "month",
     })
   })
 
   it("parses date-only format: event_date:year/event_date:month/event_date:day", () => {
-    const segments = parsePartitioningFormat(
+    const segments = partitionSegments(
       "event_date:year/event_date:month/event_date:day"
     )
     expect(segments).toHaveLength(3)
     expect(segments[0]).toStrictEqual({
-      fieldName: "event_date",
+      column: "event_date",
       component: "year",
     })
     expect(segments[1]).toStrictEqual({
-      fieldName: "event_date",
+      column: "event_date",
       component: "month",
     })
     expect(segments[2]).toStrictEqual({
-      fieldName: "event_date",
+      column: "event_date",
       component: "day",
     })
   })
 
   it("parses single plain field: region", () => {
-    const segments = parsePartitioningFormat("region")
+    const segments = partitionSegments("region")
     expect(segments).toHaveLength(1)
-    expect(segments[0]).toStrictEqual({ fieldName: "region" })
+    expect(segments[0]).toStrictEqual({ column: "region" })
   })
 
   it("parses format with hour/minute/second components", () => {
-    const segments = parsePartitioningFormat(
+    const segments = partitionSegments(
       "ts:year/ts:month/ts:day/ts:hour/ts:minute/ts:second"
     )
     expect(segments).toHaveLength(6)
-    expect(segments[3]).toStrictEqual({ fieldName: "ts", component: "hour" })
-    expect(segments[4]).toStrictEqual({ fieldName: "ts", component: "minute" })
-    expect(segments[5]).toStrictEqual({ fieldName: "ts", component: "second" })
+    expect(segments[3]).toStrictEqual({ column: "ts", component: "hour" })
+    expect(segments[4]).toStrictEqual({ column: "ts", component: "minute" })
+    expect(segments[5]).toStrictEqual({ column: "ts", component: "second" })
   })
 
   it("parses mixed plain and date segments", () => {
-    const segments = parsePartitioningFormat("region/event_date:year")
+    const segments = partitionSegments("region/event_date:year")
     expect(segments).toHaveLength(2)
-    expect(segments[0]).toStrictEqual({ fieldName: "region" })
+    expect(segments[0]).toStrictEqual({ column: "region" })
     expect(segments[1]).toStrictEqual({
-      fieldName: "event_date",
+      column: "event_date",
       component: "year",
     })
   })
@@ -83,7 +84,7 @@ describe(parsePartitioningFormat, () => {
 
 describe(generateCustomPartitionPath, () => {
   it("extracts string field value correctly", () => {
-    const segments = parsePartitioningFormat("customer_id")
+    const segments = partitionSegments("customer_id")
     const path = generateCustomPartitionPath(
       { customer_id: "acme-corp", value: 100 },
       segments
@@ -92,7 +93,7 @@ describe(generateCustomPartitionPath, () => {
   })
 
   it("extracts integer field value and stringifies correctly", () => {
-    const segments = parsePartitioningFormat("customer_id")
+    const segments = partitionSegments("customer_id")
     const path = generateCustomPartitionPath(
       { customer_id: 42, name: "Alice" },
       segments
@@ -101,7 +102,7 @@ describe(generateCustomPartitionPath, () => {
   })
 
   it("extracts date component year from ISO date", () => {
-    const segments = parsePartitioningFormat("event_date:year")
+    const segments = partitionSegments("event_date:year")
     const path = generateCustomPartitionPath(
       { event_date: "2024-06-15T10:30:00Z" },
       segments
@@ -110,7 +111,7 @@ describe(generateCustomPartitionPath, () => {
   })
 
   it("extracts date component month, zero-padded", () => {
-    const segments = parsePartitioningFormat("event_date:month")
+    const segments = partitionSegments("event_date:month")
     const path = generateCustomPartitionPath(
       { event_date: "2024-06-15" },
       segments
@@ -119,7 +120,7 @@ describe(generateCustomPartitionPath, () => {
   })
 
   it("extracts date component day, zero-padded", () => {
-    const segments = parsePartitioningFormat("event_date:day")
+    const segments = partitionSegments("event_date:day")
     const path = generateCustomPartitionPath(
       { event_date: "2024-06-05" },
       segments
@@ -128,7 +129,7 @@ describe(generateCustomPartitionPath, () => {
   })
 
   it("extracts hour, minute, second components", () => {
-    const segments = parsePartitioningFormat("ts:hour/ts:minute/ts:second")
+    const segments = partitionSegments("ts:hour/ts:minute/ts:second")
     const path = generateCustomPartitionPath(
       { ts: "2024-06-15T08:03:07Z" },
       segments
@@ -137,7 +138,7 @@ describe(generateCustomPartitionPath, () => {
   })
 
   it("generates composite path with multiple segments", () => {
-    const segments = parsePartitioningFormat(
+    const segments = partitionSegments(
       "customer_id/event_date:year/event_date:month"
     )
     const path = generateCustomPartitionPath(
@@ -150,14 +151,14 @@ describe(generateCustomPartitionPath, () => {
   })
 
   it("throws PartitionFieldError when field is missing", () => {
-    const segments = parsePartitioningFormat("customer_id")
+    const segments = partitionSegments("customer_id")
     expect(() =>
       generateCustomPartitionPath({ name: "Alice" }, segments, 3)
     ).toThrow(PartitionFieldError)
   })
 
   it("includes correct metadata for missing field error", () => {
-    const segments = parsePartitioningFormat("customer_id")
+    const segments = partitionSegments("customer_id")
 
     let caught: PartitionFieldError | undefined
     try {
@@ -173,14 +174,14 @@ describe(generateCustomPartitionPath, () => {
   })
 
   it("throws PartitionFieldError when field is null", () => {
-    const segments = parsePartitioningFormat("customer_id")
+    const segments = partitionSegments("customer_id")
     expect(() =>
       generateCustomPartitionPath({ customer_id: null }, segments, 0)
     ).toThrow(PartitionFieldError)
   })
 
   it("includes correct metadata for null field error", () => {
-    const segments = parsePartitioningFormat("customer_id")
+    const segments = partitionSegments("customer_id")
 
     let caught: PartitionFieldError | undefined
     try {
@@ -195,14 +196,14 @@ describe(generateCustomPartitionPath, () => {
   })
 
   it("throws PartitionFieldError with invalid_date for date segment with bad value", () => {
-    const segments = parsePartitioningFormat("event_date:year")
+    const segments = partitionSegments("event_date:year")
     expect(() =>
       generateCustomPartitionPath({ event_date: "not-a-date" }, segments, 1)
     ).toThrow(PartitionFieldError)
   })
 
   it("includes correct metadata for invalid_date error", () => {
-    const segments = parsePartitioningFormat("event_date:year")
+    const segments = partitionSegments("event_date:year")
 
     let caught: PartitionFieldError | undefined
     try {
@@ -221,7 +222,7 @@ describe(generateCustomPartitionPath, () => {
 
 describe(groupRecordsByCustomPartition, () => {
   it("groups records correctly by composite key", () => {
-    const segments = parsePartitioningFormat(
+    const segments = partitionSegments(
       "customer_id/event_date:year/event_date:month"
     )
     const records = [
@@ -249,7 +250,7 @@ describe(groupRecordsByCustomPartition, () => {
   })
 
   it("multiple groups produce multiple entries", () => {
-    const segments = parsePartitioningFormat("region/event_date:year")
+    const segments = partitionSegments("region/event_date:year")
     const records = [
       { region: "us-east", event_date: "2024-06-15" },
       { region: "us-west", event_date: "2024-06-15" },
@@ -263,7 +264,7 @@ describe(groupRecordsByCustomPartition, () => {
   })
 
   it("throws PartitionFieldError for missing fields", () => {
-    const segments = parsePartitioningFormat("customer_id")
+    const segments = partitionSegments("customer_id")
     const records = [
       { customer_id: 1 },
       { name: "no customer_id" }, // missing
@@ -275,7 +276,7 @@ describe(groupRecordsByCustomPartition, () => {
   })
 
   it("includes correct metadata for missing field in grouped records", () => {
-    const segments = parsePartitioningFormat("customer_id")
+    const segments = partitionSegments("customer_id")
     const records = [
       { customer_id: 1 },
       { name: "no customer_id" }, // missing
@@ -297,21 +298,30 @@ describe(groupRecordsByCustomPartition, () => {
 
 describe("resolvePartitioningConfig — custom mode", () => {
   it("resolves format with / as custom mode", () => {
-    const result = resolvePartitioningConfig("customer_id/event_date:year")
+    const result = resolvePartitioningConfig(
+      partitionSegments("customer_id/event_date:year")
+    )
     expect(result.mode).toBe("custom")
-    expect(result.formatString).toBe("customer_id/event_date:year")
+    expect(result.segments).toStrictEqual([
+      { column: "customer_id" },
+      { column: "event_date", component: "year" },
+    ])
   })
 
   it("resolves format with : as custom mode", () => {
-    const result = resolvePartitioningConfig("event_date:year")
+    const result = resolvePartitioningConfig(
+      partitionSegments("event_date:year")
+    )
     expect(result.mode).toBe("custom")
-    expect(result.formatString).toBe("event_date:year")
+    expect(result.segments).toStrictEqual([
+      { column: "event_date", component: "year" },
+    ])
   })
 
-  it("resolves plain field name as custom mode (no / or :)", () => {
-    const result = resolvePartitioningConfig("event_date")
+  it("resolves a plain column as custom mode", () => {
+    const result = resolvePartitioningConfig(partitionSegments("event_date"))
     expect(result.mode).toBe("custom")
-    expect(result.formatString).toBe("event_date")
+    expect(result.segments).toStrictEqual([{ column: "event_date" }])
   })
 
   it("resolves boolean false as disabled mode", () => {

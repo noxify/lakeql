@@ -4,6 +4,7 @@ import { describe, expect, vi, beforeEach, it } from "vitest"
 import type { Serializer, SerializerOutput } from "../src/serializer/types"
 import type { StorageOperations } from "../src/storage-operations"
 import type { ManagedTableDefinition } from "../src/table-manager/types"
+import { partitionSegments } from "./support/segments"
 
 // Mock crypto.randomUUID for deterministic partition paths
 vi.mock(import("node:crypto"), async (importOriginal) => {
@@ -156,8 +157,8 @@ describe("executeWritePipeline — partitioning modes", () => {
           externalLocation:
             "s3a://my-bucket/warehouse/analytics/users/all.parquet/",
           columns: expect.arrayContaining([
-            { name: "name", type: "VARCHAR" },
-            { name: "age", type: "BIGINT" },
+            { name: "name", type: { kind: "scalar", name: "VARCHAR" } },
+            { name: "age", type: { kind: "scalar", name: "BIGINT" } },
           ]),
         }),
         expect.objectContaining({})
@@ -170,7 +171,7 @@ describe("executeWritePipeline — partitioning modes", () => {
       )
 
       const call = mockRecreateTable.mock.calls[0]?.[0] as {
-        columns: { name: string; type: string }[]
+        columns: ManagedTableDefinition["columns"]
       }
       const columnNames = call.columns.map((c) => c.name)
       expect(columnNames).not.toContain("load_timestamp")
@@ -322,13 +323,22 @@ describe("executeWritePipeline — partitioning modes", () => {
       )
 
       const call = mockRecreateTable.mock.calls[0]?.[0] as {
-        columns: { name: string; type: string }[]
+        columns: ManagedTableDefinition["columns"]
       }
       expect(call.columns).toStrictEqual(
         expect.arrayContaining([
-          { name: "ingested_at", type: "TIMESTAMP(3)" },
-          { name: "ingested_at_year", type: "BIGINT" },
-          { name: "ingested_at_month", type: "BIGINT" },
+          {
+            name: "ingested_at",
+            type: { kind: "scalar", name: "TIMESTAMP(3)" },
+          },
+          {
+            name: "ingested_at_year",
+            type: { kind: "scalar", name: "BIGINT" },
+          },
+          {
+            name: "ingested_at_month",
+            type: { kind: "scalar", name: "BIGINT" },
+          },
         ])
       )
     })
@@ -379,7 +389,9 @@ describe("executeWritePipeline — partitioning modes", () => {
         createInput(
           {
             loadStrategy: "append",
-            partitioning: "ingested_at:year/ingested_at:month",
+            partitioning: partitionSegments(
+              "ingested_at:year/ingested_at:month"
+            ),
             autoFillFields: [{ name: "ingested_at", kind: "write_timestamp" }],
           },
           [
@@ -405,8 +417,12 @@ describe("executeWritePipeline — partitioning modes", () => {
     it("treats true and false alike as disabled; strings select field/custom", () => {
       expect(resolvePartitioningConfig(false).mode).toBe("disabled")
       expect(resolvePartitioningConfig(undefined).mode).toBe("disabled")
-      expect(resolvePartitioningConfig("event_date").mode).toBe("custom")
-      expect(resolvePartitioningConfig("event_date:year").mode).toBe("custom")
+      expect(
+        resolvePartitioningConfig(partitionSegments("event_date")).mode
+      ).toBe("custom")
+      expect(
+        resolvePartitioningConfig(partitionSegments("event_date:year")).mode
+      ).toBe("custom")
     })
   })
 
@@ -438,7 +454,9 @@ describe("executeWritePipeline — partitioning modes", () => {
     }
 
     it("writes region=EU for a bare non-date field and does not throw", async () => {
-      await executeWritePipeline(createRegionInput({ partitioning: "region" }))
+      await executeWritePipeline(
+        createRegionInput({ partitioning: partitionSegments("region") })
+      )
 
       expect(mockUpload).toHaveBeenCalledTimes(2)
       expect(mockUpload).toHaveBeenCalledWith(
@@ -454,7 +472,9 @@ describe("executeWritePipeline — partitioning modes", () => {
     })
 
     it("recreates the single table once after all uploads", async () => {
-      await executeWritePipeline(createRegionInput({ partitioning: "region" }))
+      await executeWritePipeline(
+        createRegionInput({ partitioning: partitionSegments("region") })
+      )
 
       expect(mockRecreateTable).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
@@ -467,7 +487,9 @@ describe("executeWritePipeline — partitioning modes", () => {
     })
 
     it("does not enrich schema with load_timestamp when serializing", async () => {
-      await executeWritePipeline(createRegionInput({ partitioning: "region" }))
+      await executeWritePipeline(
+        createRegionInput({ partitioning: partitionSegments("region") })
+      )
 
       for (const call of mockSerialize.mock.calls) {
         const serialized = call[1] as JsonSchema
@@ -496,7 +518,10 @@ describe("executeWritePipeline — partitioning modes", () => {
 
     it("full_load with partitioning='event_date' behaves same as full_load with default", async () => {
       await executeWritePipeline(
-        createInput({ loadStrategy: "full_load", partitioning: "event_date" })
+        createInput({
+          loadStrategy: "full_load",
+          partitioning: partitionSegments("event_date"),
+        })
       )
 
       expect(mockListPrefix).toHaveBeenCalledWith(
@@ -544,7 +569,9 @@ describe("executeWritePipeline — partitioning modes", () => {
       await executeWritePipeline(
         createCustomInput({
           loadStrategy: "append",
-          partitioning: "customer_id/event_date:year/event_date:month",
+          partitioning: partitionSegments(
+            "customer_id/event_date:year/event_date:month"
+          ),
         })
       )
 
@@ -571,7 +598,7 @@ describe("executeWritePipeline — partitioning modes", () => {
       await executeWritePipeline(
         createCustomInput({
           loadStrategy: "append",
-          partitioning: "customer_id/event_date:year",
+          partitioning: partitionSegments("customer_id/event_date:year"),
         })
       )
 
@@ -585,7 +612,9 @@ describe("executeWritePipeline — partitioning modes", () => {
       await executeWritePipeline(
         createCustomInput({
           loadStrategy: "append",
-          partitioning: "customer_id/event_date:year/event_date:month",
+          partitioning: partitionSegments(
+            "customer_id/event_date:year/event_date:month"
+          ),
         })
       )
 
@@ -603,7 +632,9 @@ describe("executeWritePipeline — partitioning modes", () => {
       await executeWritePipeline(
         createCustomInput({
           loadStrategy: "append",
-          partitioning: "customer_id/event_date:year/event_date:month",
+          partitioning: partitionSegments(
+            "customer_id/event_date:year/event_date:month"
+          ),
         })
       )
 
@@ -615,7 +646,9 @@ describe("executeWritePipeline — partitioning modes", () => {
         createCustomInput(
           {
             loadStrategy: "append",
-            partitioning: "event_date:year/event_date:month/event_date:day",
+            partitioning: partitionSegments(
+              "event_date:year/event_date:month/event_date:day"
+            ),
           },
           [
             {

@@ -1,10 +1,14 @@
 import type { DataSource, DataSourceWriteStrategy } from "@lakeql/datasource"
 import type { JsonSchema } from "@lakeql/parquet"
-import type { PartitioningValue } from "@lakeql/schema-generator/endpoint-schema"
-import { createStorageOperations, executeWritePipeline } from "@lakeql/storage"
-import type { Serializer } from "@lakeql/storage"
+import {
+  createStorageOperations,
+  executeWritePipeline,
+  jsonSchemaToColumns,
+} from "@lakeql/storage"
+import type { PartitionSegment, Serializer } from "@lakeql/storage"
 import type { Files } from "files-sdk"
 
+import { assertHiveStructFieldNames } from "./column-type"
 import { createHiveTableManager } from "./hive-table-manager"
 
 /**
@@ -30,6 +34,35 @@ export interface TrinoWriteStrategyConfig {
   externalLocationPrefix?: string
   /** When true, shadow tables are retained after successful DDL. Default: false. */
   keepShadowTables?: boolean
+}
+
+/**
+ * Narrows the adapter-owned `partitioning` config value to the structured
+ * segment list the storage pipeline takes.
+ *
+ * @throws {Error} When the value is neither `false`, absent, nor a list of
+ *   `{ column, component? }` segments (for example the 1.x string form).
+ */
+function toPartitionSegments(
+  value: unknown
+): false | readonly PartitionSegment[] | undefined {
+  if (value === undefined || value === false) {
+    return value
+  }
+  const valid =
+    Array.isArray(value) &&
+    value.every(
+      (segment: unknown) =>
+        typeof segment === "object" &&
+        segment !== null &&
+        typeof (segment as { column?: unknown }).column === "string"
+    )
+  if (!valid) {
+    throw new Error(
+      "Trino storage write expects partitioning as an array of { column, component? } segments, or false"
+    )
+  }
+  return value as readonly PartitionSegment[]
 }
 
 /**
@@ -91,9 +124,13 @@ export function createTrinoWriteStrategy(
         )
       }
 
+      const jsonSchema = input.schema as JsonSchema
+      // Both checks run before the pipeline serializes or uploads anything.
+      const partitioning = toPartitionSegments(input.config.partitioning)
+      assertHiveStructFieldNames(jsonSchemaToColumns(jsonSchema))
       await executeWritePipeline({
         records: input.records,
-        jsonSchema: input.schema as JsonSchema,
+        jsonSchema,
         config: {
           loadStrategy: input.config.loadStrategy ?? "full_load",
           basePath: input.config.basePath,
@@ -101,7 +138,7 @@ export function createTrinoWriteStrategy(
           storage,
           tableManager,
           serializer: config.serializer,
-          partitioning: input.config.partitioning as PartitioningValue,
+          partitioning,
           autoFillFields: input.config.autoFillFields,
           keepShadowTables:
             input.config.keepShadowTables ?? config.keepShadowTables,

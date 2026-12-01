@@ -187,8 +187,8 @@ describe(executeWritePipeline, () => {
           externalLocation:
             "s3a://my-bucket/warehouse/analytics/users/latest.parquet/",
           columns: expect.arrayContaining([
-            { name: "name", type: "VARCHAR" },
-            { name: "age", type: "BIGINT" },
+            { name: "name", type: { kind: "scalar", name: "VARCHAR" } },
+            { name: "age", type: { kind: "scalar", name: "BIGINT" } },
           ]),
         }),
         expect.objectContaining({})

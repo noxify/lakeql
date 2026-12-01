@@ -6,7 +6,6 @@ import {
   parseTrinoColumnType,
   quoteIdentifier,
   quoteQualifiedIdentifier,
-  sanitizeColumnType,
 } from "../src/sql-helpers"
 
 // ---------------------------------------------------------------------------
@@ -435,73 +434,5 @@ describe(escapeLikeWildcards, () => {
 
   it("handles empty string", () => {
     expect(escapeLikeWildcards("")).toBe("")
-  })
-})
-
-// ---------------------------------------------------------------------------
-// sanitizeColumnType
-// ---------------------------------------------------------------------------
-describe(sanitizeColumnType, () => {
-  it("allows scalar types unchanged", () => {
-    expect(sanitizeColumnType("VARCHAR")).toBe("VARCHAR")
-    expect(sanitizeColumnType("DECIMAL(10,2)")).toBe("DECIMAL(10,2)")
-    expect(sanitizeColumnType("TIMESTAMP(3)")).toBe("TIMESTAMP(3)")
-  })
-
-  it("allows multi-word and composite types", () => {
-    expect(sanitizeColumnType("TIMESTAMP WITH TIME ZONE")).toBe(
-      "TIMESTAMP WITH TIME ZONE"
-    )
-    expect(sanitizeColumnType("ARRAY(VARCHAR)")).toBe("ARRAY(VARCHAR)")
-    expect(sanitizeColumnType("ROW(id BIGINT, label VARCHAR)")).toBe(
-      "ROW(id BIGINT, label VARCHAR)"
-    )
-  })
-
-  it("trims surrounding whitespace", () => {
-    expect(sanitizeColumnType("  VARCHAR  ")).toBe("VARCHAR")
-  })
-
-  it("rejects a breakout into a WITH clause", () => {
-    expect(() =>
-      sanitizeColumnType("VARCHAR) WITH (external_location='x'")
-    ).toThrow("Unsupported characters in column type")
-  })
-
-  it("rejects quotes and equals signs", () => {
-    expect(() => sanitizeColumnType("VARCHAR'")).toThrow(
-      "Unsupported characters in column type"
-    )
-    expect(() => sanitizeColumnType("VARCHAR = 1")).toThrow(
-      "Unsupported characters in column type"
-    )
-  })
-
-  it("rejects semicolons", () => {
-    expect(() => sanitizeColumnType("VARCHAR; DROP TABLE x")).toThrow(
-      "must not contain semicolons"
-    )
-  })
-
-  it("rejects SQL comment markers", () => {
-    expect(() => sanitizeColumnType("VARCHAR --")).toThrow(
-      "SQL comment markers"
-    )
-    expect(() => sanitizeColumnType("VARCHAR /* x */")).toThrow(
-      "SQL comment markers"
-    )
-  })
-
-  it("rejects unbalanced parentheses", () => {
-    expect(() => sanitizeColumnType("ARRAY(VARCHAR")).toThrow(
-      "Unbalanced parentheses"
-    )
-    expect(() => sanitizeColumnType("VARCHAR)")).toThrow(
-      "Unbalanced parentheses"
-    )
-  })
-
-  it("rejects an empty type", () => {
-    expect(() => sanitizeColumnType("   ")).toThrow("must not be empty")
   })
 })
