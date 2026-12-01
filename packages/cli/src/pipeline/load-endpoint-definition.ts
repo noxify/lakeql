@@ -7,33 +7,22 @@ import type { ValidationIssue } from "@lakeql/schema-generator/endpoint-schema"
 import { createJiti } from "jiti"
 
 import { CliError } from "@/errors"
+import { remapIssuePaths } from "@/pipeline/remap-issue-paths"
 import type { EndpointDefinitionFormat } from "@/pipeline/schema"
 
 /** File extensions that are loaded as code (through `jiti`). */
 const CODE_EXTENSIONS = new Set([".ts", ".mjs", ".js"])
 
 /**
- * The outcome of loading a definition file: the raw exported value, or the
- * issues of an `EndpointDefinitionError` thrown while a code file loaded.
+ * The outcome of loading a definition file: the raw exported value and where
+ * it came from. Issue paths of a code file are reported with field names
+ * instead of indexes.
  */
-export type LoadedEndpointDefinition =
-  | { value: unknown; issues?: undefined }
-  | { issues: ValidationIssue[] }
-
-/**
- * Whether `error` is an `EndpointDefinitionError`, recognised by `name` and an
- * `issues` array. `instanceof` is unreliable here: a code file may resolve its
- * own copy of `@lakeql/endpoint`.
- */
-function isEndpointDefinitionError(
-  error: unknown
-): error is { name: string; issues: ValidationIssue[] } {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { name?: unknown }).name === "EndpointDefinitionError" &&
-    Array.isArray((error as { issues?: unknown }).issues)
-  )
+export interface LoadedEndpointDefinition {
+  /** The parsed JSON or the default export of the code file, not validated. */
+  value: unknown
+  /** `"code"` for `.ts`, `.mjs` and `.js`, `"json"` for everything else. */
+  kind: "code" | "json"
 }
 
 /** Whether `error` is a module-resolution failure that names `@lakeql/endpoint`. */
@@ -94,9 +83,6 @@ async function loadCode(filePath: string): Promise<LoadedEndpointDefinition> {
     })
     loaded = await jiti.import(filePath)
   } catch (error: unknown) {
-    if (isEndpointDefinitionError(error)) {
-      return { issues: error.issues }
-    }
     const message = error instanceof Error ? error.message : String(error)
     throw new CliError(`Failed to load ${filePath}: ${message}`, {
       code: "ENDPOINT_LOAD_FAILED",
@@ -128,7 +114,7 @@ async function loadCode(filePath: string): Promise<LoadedEndpointDefinition> {
   }
 
   // A plain object is passed on unchanged and validated as JSON format.
-  return { value }
+  return { value, kind: "code" }
 }
 
 /**
@@ -138,8 +124,7 @@ async function loadCode(filePath: string): Promise<LoadedEndpointDefinition> {
  * export is taken; any other file is parsed as JSON.
  *
  * @param filePath - Absolute path of the definition file.
- * @returns The raw value, or the issues of an `EndpointDefinitionError` that
- *   the code file threw while loading.
+ * @returns The raw value and its kind.
  * @throws {CliError} With `ENDPOINT_FILE_NOT_FOUND`, `ENDPOINT_FILE_READ_FAILED`,
  *   `ENDPOINT_INVALID_JSON`, `ENDPOINT_LOAD_FAILED`,
  *   `ENDPOINT_MISSING_DEFAULT_EXPORT` or `ENDPOINT_INVALID_EXPORT`.
@@ -156,7 +141,7 @@ export async function loadEndpointDefinition(
   if (CODE_EXTENSIONS.has(path.extname(filePath))) {
     return loadCode(filePath)
   }
-  return { value: await loadJson(filePath) }
+  return { value: await loadJson(filePath), kind: "json" }
 }
 
 /** The CLI error code for the kind of the first issue (D14). */
@@ -246,13 +231,14 @@ export async function readEndpointDefinition(
   filePath: string
 ): Promise<EndpointDefinitionFormat> {
   const loaded = await loadEndpointDefinition(filePath)
-  if (loaded.issues) {
-    throw createValidationError(loaded.issues, filePath)
-  }
-
   const result = validateEndpointDefinition(loaded.value)
   if (!result.ok) {
-    throw createValidationError(result.issues, filePath)
+    throw createValidationError(
+      loaded.kind === "code"
+        ? remapIssuePaths(result.issues, loaded.value)
+        : result.issues,
+      filePath
+    )
   }
   return result.definition
 }

@@ -482,7 +482,7 @@ describe("create-endpoint with code-first definition files", () => {
       expect(error).toMatchObject({ code: "ENDPOINT_INVALID_EXPORT" })
     })
 
-    it("maps an EndpointDefinitionError thrown while loading through the code mapping", async () => {
+    it("validates the value defineEndpoint returned instead of letting it throw", async () => {
       const filePath = await writeFixture(
         "endpoint.ts",
         `import { defineEndpoint } from "@lakeql/endpoint"
@@ -512,6 +512,247 @@ export default defineEndpoint({
 
       expect(error).toMatchObject({ code: "ENDPOINT_LOAD_FAILED" })
       expect((error as Error).message).toContain("boom from definition")
+    })
+  })
+})
+
+const customDir = () =>
+  path.join(outputRoot, "schemas/custom/hive/analytics_sales/order_line_items")
+
+/** Runs create-endpoint without `--force`. */
+async function runCreateAsking(filePath: string): Promise<unknown> {
+  try {
+    await createEndpointCommand().parseAsync(
+      ["--from-file", filePath, "--source-path", outputRoot, "--skip-registry"],
+      { from: "user" }
+    )
+  } catch (error) {
+    return error
+  }
+  return undefined
+}
+
+describe("create-endpoint path rules and output folder", () => {
+  beforeEach(async () => {
+    workDir = path.join(
+      import.meta.dirname,
+      `.tmp-folder-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    )
+    outputRoot = path.join(workDir, "out")
+    await mkdir(outputRoot, { recursive: true })
+    confirmMock.mockReset()
+    vi.spyOn(console, "log").mockImplementation(() => {})
+  })
+
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await rm(workDir, { recursive: true, force: true })
+  })
+
+  describe("issue paths", () => {
+    const invalidTs = `import { defineEndpoint } from "@lakeql/endpoint"
+export default defineEndpoint({
+  catalog: "hive",
+  schema: "analytics_sales",
+  tableName: "order_line_items",
+  fields: {
+    order_id: { type: "String" },
+    address: {
+      type: "Object",
+      fields: {
+        created_at: { type: "String", options: { autoFill: "write_timestamp" } },
+      },
+    },
+  },
+  mutation: { loadStrategy: "append", basePath: "order_line_items" },
+})
+`
+
+    it("names the fields in the paths of a code input", async () => {
+      const filePath = await writeFixture("endpoint.ts", invalidTs)
+      const error = await runCreate(filePath)
+
+      expect(error).toMatchObject({ code: "ENDPOINT_VALIDATION_FAILED" })
+      expect(detailsOf(error)).toContain(
+        "fields.address.fields.created_at.options.autoFill"
+      )
+    })
+
+    it("keeps the indexes in the paths of a JSON input", async () => {
+      const filePath = await writeJson("endpoint.json", {
+        ...jsonDefinition,
+        fields: [
+          { name: "order_id", type: "String" },
+          {
+            name: "address",
+            type: "Object",
+            fields: [
+              {
+                name: "created_at",
+                type: "String",
+                options: { autoFill: "write_timestamp" },
+              },
+            ],
+          },
+        ],
+      })
+      const error = await runCreate(filePath)
+
+      expect(detailsOf(error)).toContain("fields.1.fields.0.options.autoFill")
+      expect(detailsOf(error)).not.toContain("fields.address")
+    })
+
+    it("keeps the index for an invalid name", async () => {
+      const filePath = await writeFixture(
+        "endpoint.ts",
+        `import { defineEndpoint } from "@lakeql/endpoint"
+export default defineEndpoint({
+  catalog: "hive",
+  schema: "analytics_sales",
+  tableName: "order_line_items",
+  fields: {
+    "bad-name": { type: "String" },
+    order_id: { type: "String" },
+  },
+})
+`
+      )
+      const error = await runCreate(filePath)
+
+      expect(detailsOf(error)).toContain("fields.0.name")
+    })
+
+    it("keeps the index for a duplicated name and uses the name elsewhere", async () => {
+      const filePath = await writeFixture(
+        "endpoint.js",
+        `export default ${JSON.stringify({
+          ...jsonDefinition,
+          fields: [
+            {
+              name: "order_id",
+              type: "String",
+              options: { validations: [{ type: "regex", pattern: "(" }] },
+            },
+            { name: "order_id", type: "String" },
+            {
+              name: "amount",
+              type: "String",
+              options: { validations: [{ type: "regex", pattern: "(" }] },
+            },
+          ],
+          mutation: false,
+        })}\n`
+      )
+      const error = await runCreate(filePath)
+
+      expect(detailsOf(error)).toContain(
+        "fields.0.options.validations.0.pattern"
+      )
+      expect(detailsOf(error)).toContain(
+        "fields.amount.options.validations.0.pattern"
+      )
+    })
+
+    it("reports duplicate columns of a code input", async () => {
+      const filePath = await writeFixture(
+        "endpoint.ts",
+        `import { defineEndpoint } from "@lakeql/endpoint"
+export default defineEndpoint({
+  catalog: "hive",
+  schema: "analytics_sales",
+  tableName: "order_line_items",
+  fields: {
+    order_line: { type: "String", column: "Order-Line" },
+    line: { type: "String", column: "order-line" },
+  },
+})
+`
+      )
+      const error = await runCreate(filePath)
+
+      expect(error).toMatchObject({ code: "ENDPOINT_DUPLICATE_FIELDS" })
+      expect(detailsOf(error)).toContain("Duplicate column")
+    })
+  })
+
+  describe("output folder", () => {
+    it("leaves an existing folder untouched when validation fails", async () => {
+      await mkdir(customDir(), { recursive: true })
+      await writeFile(path.join(customDir(), "marker.txt"), "keep")
+      const filePath = await writeFixture(
+        "endpoint.ts",
+        tsSource
+          .replace(
+            '"order_line_items",\n  fields',
+            '"order_line_items",\n  extra: 1,\n  fields'
+          )
+          .replace(
+            'created_at: { type: "DateTime" }',
+            'created_at: { type: "Text" }'
+          )
+      )
+      const error = await runCreate(filePath)
+
+      expect(error).toMatchObject({ code: "ENDPOINT_VALIDATION_FAILED" })
+      expect(
+        await readFile(path.join(customDir(), "marker.txt"), "utf-8")
+      ).toBe("keep")
+    })
+
+    it("asks without naming a file when the input is outside the folder", async () => {
+      await mkdir(customDir(), { recursive: true })
+      confirmMock.mockResolvedValue(true)
+      const filePath = await writeJson("endpoint.json", jsonDefinition)
+
+      expect(await runCreateAsking(filePath)).toBeUndefined()
+      expect(confirmMock).toHaveBeenCalledExactlyOnceWith(
+        `Directory "${customDir()}" already exists. Overwrite?`
+      )
+    })
+
+    it("names an input inside the folder and replaces it with endpoint.ts", async () => {
+      await mkdir(customDir(), { recursive: true })
+      const filePath = path.join(customDir(), "definition.ts")
+      await writeFile(filePath, tsSource)
+      confirmMock.mockResolvedValue(true)
+
+      expect(await runCreateAsking(filePath)).toBeUndefined()
+      expect(confirmMock).toHaveBeenCalledExactlyOnceWith(
+        `Directory "${customDir()}" already exists and contains your input file "definition.ts". It will be replaced by a generated endpoint.ts. Overwrite?`
+      )
+
+      const tree = await readTree(customDir())
+
+      expect(Object.keys(tree)).toContain("endpoint.ts")
+      expect(Object.keys(tree)).not.toContain("definition.ts")
+    })
+
+    it("keeps the input inside the folder when the prompt is declined", async () => {
+      await mkdir(customDir(), { recursive: true })
+      const filePath = path.join(customDir(), "definition.ts")
+      await writeFile(filePath, tsSource)
+      confirmMock.mockResolvedValue(false)
+
+      expect(await runCreateAsking(filePath)).toMatchObject({
+        code: "CLI_ABORTED",
+      })
+      expect(await readFile(filePath, "utf-8")).toBe(tsSource)
+    })
+
+    it("does not ask when --force is given", async () => {
+      await mkdir(customDir(), { recursive: true })
+      const filePath = path.join(customDir(), "definition.ts")
+      await writeFile(filePath, tsSource)
+
+      expect(await runCreate(filePath)).toBeUndefined()
+      expect(confirmMock).not.toHaveBeenCalled()
+    })
+
+    it("does not ask when the folder does not exist yet", async () => {
+      const filePath = await writeJson("endpoint.json", jsonDefinition)
+
+      expect(await runCreateAsking(filePath)).toBeUndefined()
+      expect(confirmMock).not.toHaveBeenCalled()
     })
   })
 })

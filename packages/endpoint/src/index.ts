@@ -1,5 +1,4 @@
 export { defineEndpoint } from "./define-endpoint"
-export { EndpointDefinitionError } from "./error"
 export { endpointFieldMap } from "./field-map"
 export { endpointJsonSchema } from "./json-schema"
 export { toColumns } from "./to-columns"

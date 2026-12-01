@@ -1,4 +1,5 @@
 /* oxlint-disable vitest/expect-expect -- the round-trip assertion lives in the roundTrip helper */
+import { validateEndpointDefinition } from "@lakeql/schema-generator/endpoint-schema"
 import type { EndpointDefinitionFormat } from "@lakeql/schema-generator/endpoint-schema"
 import { describe, expect, it } from "vitest"
 
@@ -19,20 +20,32 @@ function evaluate(source: string): unknown {
   return Reflect.construct(Function, ["defineEndpoint", body])(defineEndpoint)
 }
 
+/**
+ * Defines an endpoint in code and validates it, like the CLI loader does, so
+ * the definition has the parsed key order that the Studio hands to the printer.
+ */
+function parsed(
+  input: Parameters<typeof defineEndpoint>[0]
+): EndpointDefinitionFormat {
+  const result = validateEndpointDefinition(defineEndpoint(input))
+  if (!result.ok) {
+    throw new Error("invalid test definition")
+  }
+  return result.definition
+}
+
 function roundTrip(definition: EndpointDefinitionFormat): void {
   expect(evaluate(printEndpointSource(definition))).toStrictEqual(definition)
 }
 
 describe(printEndpointSource, () => {
   it("round-trips a minimal definition", () => {
-    roundTrip(
-      defineEndpoint({ ...base, fields: { order_id: { type: "String" } } })
-    )
+    roundTrip(parsed({ ...base, fields: { order_id: { type: "String" } } }))
   })
 
   it("round-trips nested fields, options, auto-fill and writeMethod", () => {
     roundTrip(
-      defineEndpoint({
+      parsed({
         ...base,
         dataSource: "warehouse",
         fields: {
@@ -76,7 +89,7 @@ describe(printEndpointSource, () => {
   })
 
   it("prints column only when present and round-trips it", () => {
-    const definition = defineEndpoint({
+    const definition = parsed({
       ...base,
       fields: {
         order_id: { type: "String" },
@@ -109,7 +122,7 @@ describe(printEndpointSource, () => {
       },
     ] as const) {
       roundTrip(
-        defineEndpoint({
+        parsed({
           ...base,
           fields: { order_id: { type: "String" } },
           mutation,
@@ -117,7 +130,7 @@ describe(printEndpointSource, () => {
       )
     }
     roundTrip(
-      defineEndpoint({
+      parsed({
         ...base,
         fields: { order_id: { type: "String" } },
         mutation: false,
@@ -126,7 +139,7 @@ describe(printEndpointSource, () => {
   })
 
   it("keeps a writeMethod that equals the default and one that does not", () => {
-    const insert = defineEndpoint({
+    const insert = parsed({
       ...base,
       fields: { order_id: { type: "String" } },
       mutation: { loadStrategy: "append", writeMethod: "insert" },
@@ -136,7 +149,7 @@ describe(printEndpointSource, () => {
   })
 
   it("is deterministic and prints the fixed layout", () => {
-    const definition = defineEndpoint({
+    const definition = parsed({
       ...base,
       fields: {
         order_id: { type: "String" },

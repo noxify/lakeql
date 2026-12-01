@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs"
+import { realpath } from "node:fs/promises"
 import path from "node:path"
 
 import { info, success } from "@lakeql/logger/console"
@@ -69,6 +70,33 @@ export function formatMutationDisplay(
     : "disabled"
 }
 
+/**
+ * Finds out whether the input file lies inside the output directory, which
+ * generation deletes and recreates. Both paths are resolved with `realpath`, so
+ * the output directory must exist.
+ *
+ * @param outputDir - The existing output directory.
+ * @param inputPath - The definition file the command was given.
+ * @returns The path of the input relative to the output directory, or
+ *   `undefined` when the input is outside of it.
+ */
+export async function inputPathInside(
+  outputDir: string,
+  inputPath: string
+): Promise<string | undefined> {
+  const [directory, input] = await Promise.all([
+    realpath(outputDir),
+    realpath(inputPath),
+  ])
+  const relative = path.relative(directory, input)
+  const isInside =
+    relative !== "" &&
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  return isInside ? relative : undefined
+}
+
 export default function createEndpointCommand() {
   const program = buildCreateEndpointCommandStructure().action(
     async (opts, command) => {
@@ -134,8 +162,11 @@ export default function createEndpointCommand() {
 
       // Check if output directory already exists
       if (existsSync(outputDir) && !force) {
+        const inside = await inputPathInside(outputDir, filePath)
         const shouldOverwrite = await confirm(
-          `Directory "${outputDir}" already exists. Overwrite?`
+          inside === undefined
+            ? `Directory "${outputDir}" already exists. Overwrite?`
+            : `Directory "${outputDir}" already exists and contains your input file "${inside}". It will be replaced by a generated endpoint.ts. Overwrite?`
         )
         if (!shouldOverwrite) {
           throw createAbortError(

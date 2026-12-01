@@ -2,25 +2,13 @@ import { validateEndpointDefinition } from "@lakeql/schema-generator/endpoint-sc
 import type { EndpointDefinitionFormat } from "@lakeql/schema-generator/endpoint-schema"
 import { describe, expect, it } from "vitest"
 
-import { defineEndpoint, EndpointDefinitionError } from "../src/index"
+import { defineEndpoint } from "../src/index"
 
 const base = {
   catalog: "hive",
   schema: "analytics_sales",
   tableName: "order_line_items",
 } as const
-
-/** Runs `fn` and returns the thrown error, failing when nothing is thrown. */
-function thrown(fn: () => unknown): EndpointDefinitionError {
-  let caught: unknown
-  try {
-    fn()
-  } catch (error) {
-    caught = error
-  }
-  expect(caught).toBeInstanceOf(EndpointDefinitionError)
-  return caught as EndpointDefinitionError
-}
 
 /** Calls `defineEndpoint` with an input that the types would reject. */
 function define(input: unknown): EndpointDefinitionFormat {
@@ -143,7 +131,7 @@ describe(defineEndpoint, () => {
     expect(result).toStrictEqual({ ok: true, definition })
   })
 
-  it("returns the validated definition and drops unknown keys", () => {
+  it("does not validate: unknown keys stay until the loader validates", () => {
     const definition = define({
       ...base,
       fields: {
@@ -151,10 +139,19 @@ describe(defineEndpoint, () => {
       },
       extra: true,
     })
+
     expect(definition.fields).toStrictEqual([
+      { name: "order_id", type: "String", optoins: { required: true } },
+    ])
+    expect(definition).toHaveProperty("extra", true)
+
+    const result = validateEndpointDefinition(definition)
+
+    expect(result.ok).toBeTruthy()
+    expect(result.ok && result.definition.fields).toStrictEqual([
       { name: "order_id", type: "String" },
     ])
-    expect(definition).not.toHaveProperty("extra")
+    expect(result.ok && result.definition).not.toHaveProperty("extra")
   })
 })
 
@@ -200,232 +197,81 @@ describe("defineEndpoint column", () => {
       },
     ])
   })
-
-  it("reports an invalid column at the field key", () => {
-    const error = thrown(() =>
-      define({
-        ...base,
-        fields: { order_line: { type: "String", column: "total_records" } },
-      })
-    )
-    expect(error.issues.map((issue) => issue.path)).toContainEqual([
-      "fields",
-      "order_line",
-      "column",
-    ])
-  })
-
-  it("maps a duplicate_column issue to the field key", () => {
-    const error = thrown(() =>
-      define({
-        ...base,
-        fields: {
-          order_line: { type: "String", column: "Order-Line" },
-          line: { type: "String", column: "order-line" },
-        },
-      })
-    )
-    expect(error.issues).toHaveLength(1)
-    expect(error.issues[0]).toMatchObject({
-      kind: "duplicate_column",
-      path: ["fields", "line", "column"],
-    })
-  })
 })
-describe("defineEndpoint errors", () => {
-  it("has the error shape of the consumers' brand check", () => {
-    const error = thrown(() =>
-      define({ ...base, fields: { order_id: { type: "Text" } } })
-    )
-    expect(error.name).toBe("EndpointDefinitionError")
-    expect(error).toBeInstanceOf(Error)
-    expect(error.issues.length).toBeGreaterThan(0)
-    expect(error.message).toContain("fields.order_id")
-    for (const issue of error.issues) {
-      expect(error.message).toContain(issue.message)
-    }
-  })
 
-  it("maps a flat path to the field key", () => {
-    const error = thrown(() =>
-      define({
-        ...base,
-        fields: {
-          order_id: { type: "String" },
-          created_at: {
-            type: "String",
-            options: { autoFill: "write_timestamp" },
-          },
-        },
-        mutation: { loadStrategy: "append", basePath: "order_line_items" },
-      })
-    )
-    expect(error.issues.map((issue) => issue.path)).toContainEqual([
-      "fields",
-      "created_at",
-      "options",
-      "autoFill",
-    ])
-  })
-
-  it("maps a path through a nested Object field", () => {
-    const error = thrown(() =>
-      define({
-        ...base,
-        fields: {
-          order_id: { type: "String" },
-          address: {
-            type: "Object",
-            fields: {
-              street: { type: "String" },
-              created_at: {
-                type: "DateTime",
-                options: { autoFill: "write_timestamp" },
-              },
-            },
-          },
-        },
-        mutation: { loadStrategy: "append", basePath: "order_line_items" },
-      })
-    )
-    expect(error.issues.map((issue) => issue.path)).toContainEqual([
-      "fields",
-      "address",
-      "fields",
-      "created_at",
-      "options",
-      "autoFill",
-    ])
-  })
-
-  it("maps a path through Array items", () => {
-    const error = thrown(() =>
-      define({
-        ...base,
-        fields: {
-          lines: {
-            type: "Array",
-            items: {
-              type: "Object",
-              fields: {
-                sku: { type: "String" },
-                quantity: {
-                  type: "Integer",
-                  options: { validations: [{ type: "regex", pattern: "(" }] },
-                },
-              },
-            },
-          },
-        },
-      })
-    )
-    expect(error.issues).toStrictEqual([
-      expect.objectContaining({
-        kind: "pattern",
-        path: [
-          "fields",
-          "lines",
-          "items",
-          "fields",
-          "quantity",
-          "options",
-          "validations",
-          0,
-          "pattern",
-        ],
-      }),
-    ])
-  })
-
-  it("maps a path that ends at a name to the field key", () => {
-    const error = thrown(() =>
-      define({
-        ...base,
-        fields: {
-          created_at: {
-            type: "DateTime",
-            options: { autoFill: "write_timestamp" },
-          },
-          created_at_year: { type: "Integer" },
-        },
-        mutation: { loadStrategy: "append", basePath: "order_line_items" },
-      })
-    )
-    expect(error.issues).toStrictEqual([
-      expect.objectContaining({
-        kind: "reserved_name",
-        path: ["fields", "created_at_year"],
-        name: "created_at_year",
-      }),
-    ])
-  })
-
-  it("reports a name key on a field value, also when nested", () => {
-    const error = thrown(() =>
-      define({
-        ...base,
-        fields: {
-          order_id: { name: "other", type: "String" },
-          address: {
-            type: "Object",
-            fields: { street: { name: "x", type: "String" } },
-          },
-        },
-      })
-    )
-    expect(error.issues.map((issue) => issue.path)).toStrictEqual([
-      ["fields", "order_id"],
-      ["fields", "address", "fields", "street"],
-    ])
-  })
-
-  it("leaves paths outside fields unchanged", () => {
-    const error = thrown(() =>
-      define({ ...base, tableName: "bad name", fields: {} })
-    )
-    expect(error.issues.map((issue) => issue.path)).toStrictEqual([
-      ["tableName"],
-    ])
-  })
-
-  it("reports an unresolved partition segment at mutation.partitioning", () => {
-    const error = thrown(() =>
-      define({
-        ...base,
-        fields: { order_id: { type: "String" } },
-        mutation: {
-          loadStrategy: "append",
-          basePath: "order_line_items",
-          partitioning: ["regoin"],
-        },
-      })
-    )
-    expect(error.issues).toStrictEqual([
-      expect.objectContaining({
-        kind: "partition",
-        path: ["mutation", "partitioning"],
-      }),
-    ])
-  })
-
-  it("reports the neutral message once for an empty partition array", () => {
-    const error = thrown(() =>
-      define({
-        ...base,
-        fields: { order_id: { type: "String" } },
-        mutation: {
-          loadStrategy: "append",
-          basePath: "order_line_items",
-          partitioning: [],
-        },
-      })
-    )
-    expect(error.issues).toStrictEqual([
+describe("defineEndpoint does not validate", () => {
+  it.each([
+    ["an unknown field type", { order_id: { type: "Text" } }],
+    [
+      "a reserved column",
+      { order_id: { type: "String", column: "total_records" } },
+    ],
+    [
+      "duplicate columns",
       {
-        kind: "schema",
-        path: ["mutation", "partitioning"],
-        message: "Partitioning needs at least one segment, or set it to false.",
+        a: { type: "String", column: "x" },
+        b: { type: "String", column: "X" },
+      },
+    ],
+    ["an invalid name", { "bad-name": { type: "String" } }],
+  ])("returns %s without throwing", (_label, fields) => {
+    const definition = define({ ...base, fields })
+
+    expect(definition.fields).toHaveLength(Object.keys(fields).length)
+    expect(validateEndpointDefinition(definition).ok).toBeFalsy()
+  })
+
+  it("does not throw for a partition segment that names no field", () => {
+    const definition = define({
+      ...base,
+      fields: { order_id: { type: "String" } },
+      mutation: {
+        loadStrategy: "append",
+        basePath: "order_line_items",
+        partitioning: ["regoin"],
+      },
+    })
+
+    expect(definition.mutation).toMatchObject({ partitioning: "regoin" })
+  })
+
+  it("joins an empty partition array to the empty string", () => {
+    const definition = define({
+      ...base,
+      fields: { order_id: { type: "String" } },
+      mutation: {
+        loadStrategy: "append",
+        basePath: "order_line_items",
+        partitioning: [],
+      },
+    })
+
+    expect(definition.mutation).toMatchObject({ partitioning: "" })
+  })
+
+  it("lets the key win over a name in the field value, also when nested", () => {
+    const definition = define({
+      ...base,
+      fields: {
+        order_id: { name: "other", type: "String" },
+        address: {
+          type: "Object",
+          fields: { street: { name: "x", type: "String" } },
+        },
+      },
+    })
+
+    expect(definition.fields).toStrictEqual([
+      { name: "order_id", type: "String" },
+      {
+        name: "address",
+        type: "Object",
+        fields: [{ name: "street", type: "String" }],
       },
     ])
+  })
+
+  it("passes a value that is not an object through", () => {
+    expect(define(undefined)).toBeUndefined()
   })
 })
