@@ -1,13 +1,10 @@
 // oxlint-disable no-await-in-loop
 import crypto from "node:crypto"
 
-import type { LoadStrategy } from "@lakeql/datasource"
+import type { ColumnTypeNode, LoadStrategy } from "@lakeql/datasource"
 import type { JsonSchema } from "@lakeql/parquet"
-import type {
-  PartitioningComponent,
-  PartitioningFormat,
-  PartitioningValue,
-} from "@lakeql/schema-generator/endpoint-schema"
+import { AUTO_FILL_WRITE_TIMESTAMP } from "@lakeql/schema-generator/endpoint-schema"
+import type { PartitioningComponent } from "@lakeql/schema-generator/endpoint-schema"
 
 import type { Serializer } from "./serializer/types"
 import type { StorageOperations } from "./storage-operations"
@@ -54,15 +51,21 @@ export interface WritePipelineConfig {
    */
   serializer: Serializer
   /**
-   * Partitioning mode. `true` partitions by write timestamp, `false` disables, or a string for field-based/custom.
-   * @default true
+   * Partitioning segments, one per directory level, keyed by the real column
+   * name (not the API name). `false`, an empty array or an absent value
+   * disables partitioning. Governs only the on-disk path layout.
    */
-  partitioning?: PartitioningValue
+  partitioning?: false | readonly PartitionSegment[]
   /**
-   * Partition format granularity.
-   * @default "year/month/day"
+   * Server-populated auto-fill fields for this write. Each entry names a
+   * top-level field the pipeline stamps from the shared write clock on every
+   * schema-writing load (`append`, `full_load_append`), together with its
+   * derived `_year`/`_month` companion columns. Independent of
+   * {@link WritePipelineConfig.partitioning}: the columns are always populated
+   * when auto-fill fields are present, even when partitioning is disabled
+   * (C4/C10).
    */
-  partitioningFormat?: PartitioningFormat
+  autoFillFields?: { name: string; kind: "write_timestamp" }[]
   /** When true, shadow tables are retained after successful DDL. Default: false. */
   keepShadowTables?: boolean
 }
@@ -82,38 +85,6 @@ export interface WritePipelineInput {
 }
 
 /**
- * Generates a Hive-style partition path based on date and format.
- * The file extension is appended by the caller based on serializer output.
- * Format options:
- * - "year":           year=YYYY/<uuid>.<ext>
- * - "year/month":     year=YYYY/month=MM/<uuid>.<ext>
- * - "year/month/day": year=YYYY/month=MM/day=DD/<uuid>.<ext>
- */
-export function generatePartitionPath(
-  date: Date,
-  format: PartitioningFormat = "year/month/day",
-  extension = "parquet"
-): string {
-  const year = date.getUTCFullYear().toString().padStart(4, "0")
-  const month = (date.getUTCMonth() + 1).toString().padStart(2, "0")
-  const day = date.getUTCDate().toString().padStart(2, "0")
-  const uuid = crypto.randomUUID()
-
-  switch (format) {
-    case "year": {
-      return `year=${year}/${uuid}.${extension}`
-    }
-    case "year/month": {
-      return `year=${year}/month=${month}/${uuid}.${extension}`
-    }
-    default: {
-      // "year/month/day" (the only remaining PartitioningFormat value)
-      return `year=${year}/month=${month}/day=${day}/${uuid}.${extension}`
-    }
-  }
-}
-
-/**
  * Generates a flat file path (no partitioning).
  */
 export function generateFlatPath(extension = "parquet"): string {
@@ -123,91 +94,108 @@ export function generateFlatPath(extension = "parquet"): string {
 /**
  * Resolved partitioning mode after normalizing the raw config.
  */
-export type PartitionMode = "disabled" | "timestamp" | "field" | "custom"
+export type PartitionMode = "disabled" | "custom"
 
 /**
  * The normalized partitioning configuration used internally by the pipeline.
  */
 export interface ResolvedPartitioning {
   mode: PartitionMode
-  format: PartitioningFormat
-  fieldName?: string
-  formatString?: string
+  /** The partition segments; empty when partitioning is disabled. */
+  segments: readonly PartitionSegment[]
 }
 
 /**
- * Normalizes the raw partitioning config into a resolved structure.
+ * Normalizes the raw partitioning config into a resolved structure. A
+ * non-empty segment array resolves to `custom`; `false`, an empty array and an
+ * absent value resolve to `disabled`.
+ *
+ * @param partitioning - The raw partitioning value; absent resolves to `false`.
+ * @returns The resolved partitioning mode and segments.
  */
 export function resolvePartitioningConfig(
-  partitioning: PartitioningValue = true,
-  partitioningFormat: PartitioningFormat = "year/month/day"
+  partitioning: false | readonly PartitionSegment[] = false
 ): ResolvedPartitioning {
-  if (partitioning === false) {
-    return { mode: "disabled", format: partitioningFormat }
+  if (partitioning === false || partitioning.length === 0) {
+    return { mode: "disabled", segments: [] }
   }
-  if (partitioning === true) {
-    return { mode: "timestamp", format: partitioningFormat }
-  }
-  // String value: check if it's a custom format (contains / or :)
-  if (partitioning.includes("/") || partitioning.includes(":")) {
-    return {
-      mode: "custom",
-      format: partitioningFormat,
-      formatString: partitioning,
+  return { mode: "custom", segments: partitioning }
+}
+
+/**
+ * A write-timestamp auto-fill field to populate on a schema-writing load.
+ */
+export interface AutoFillField {
+  /** The top-level field name to stamp from the shared write clock. */
+  name: string
+  /** The auto-fill kind; only `"write_timestamp"` is supported today. */
+  kind: "write_timestamp"
+}
+
+/**
+ * Enriches a JSON Schema with the columns derived from the given auto-fill
+ * fields: for each field `<name>` it adds a `date-time` string column `<name>`
+ * and the integer companions `<name>_year` / `<name>_month` (NFR1 — companion
+ * names come from the shared {@link AUTO_FILL_WRITE_TIMESTAMP} contract).
+ * Returns a new schema object (does not mutate the input).
+ *
+ * @param jsonSchema - The base schema to enrich.
+ * @param autoFillFields - The auto-fill fields whose columns to add.
+ * @returns A new schema including every auto-fill column.
+ */
+export function enrichJsonSchemaWithAutoFill(
+  jsonSchema: JsonSchema,
+  autoFillFields: AutoFillField[]
+): JsonSchema {
+  const properties = { ...jsonSchema.properties }
+  for (const field of autoFillFields) {
+    properties[field.name] = { type: "string", format: "date-time" }
+    properties[`${field.name}${AUTO_FILL_WRITE_TIMESTAMP.yearSuffix}`] = {
+      type: "integer",
+    }
+    properties[`${field.name}${AUTO_FILL_WRITE_TIMESTAMP.monthSuffix}`] = {
+      type: "integer",
     }
   }
-  return { mode: "field", format: partitioningFormat, fieldName: partitioning }
+  return { ...jsonSchema, properties }
 }
 
 /**
- * Adds load_timestamp, load_timestamp_year, and load_timestamp_month to JSON Schema
- * for consistent Parquet + Hive DDL derivation.
- * Returns a new schema object (does not mutate the input).
+ * Populates the auto-fill columns on every record from a single shared write
+ * clock: for each field `<name>` sets `<name>` to the ISO timestamp,
+ * `<name>_year` to the UTC year, and `<name>_month` to the UTC month (1–12).
+ * All fields share the one `timestamp` value (C14). Returns a new record array
+ * (does not mutate the input).
+ *
+ * @param records - The records to populate.
+ * @param autoFillFields - The auto-fill fields to populate.
+ * @param timestamp - The shared write clock applied to every field and record.
+ * @returns A new array of populated records.
  */
-export function enrichJsonSchemaWithTimestamp(
-  jsonSchema: JsonSchema
-): JsonSchema {
-  return {
-    ...jsonSchema,
-    properties: {
-      ...jsonSchema.properties,
-      load_timestamp: {
-        type: "string",
-        format: "date-time",
-      },
-      load_timestamp_year: {
-        type: "integer",
-      },
-      load_timestamp_month: {
-        type: "integer",
-      },
-    },
-  }
-}
-
-/**
- * Injects load_timestamp, load_timestamp_year, and load_timestamp_month into each record.
- * Returns new record array (does not mutate input).
- */
-export function injectLoadTimestamp(
+export function injectAutoFillValues(
   records: Record<string, unknown>[],
+  autoFillFields: AutoFillField[],
   timestamp: Date
 ): Record<string, unknown>[] {
   const isoValue = timestamp.toISOString()
   const year = timestamp.getUTCFullYear()
   const month = timestamp.getUTCMonth() + 1
-  return records.map((record) => ({
-    ...record,
-    load_timestamp: isoValue,
-    load_timestamp_year: year,
-    load_timestamp_month: month,
-  }))
+  return records.map((record) => {
+    const next = { ...record }
+    for (const field of autoFillFields) {
+      next[field.name] = isoValue
+      next[`${field.name}${AUTO_FILL_WRITE_TIMESTAMP.yearSuffix}`] = year
+      next[`${field.name}${AUTO_FILL_WRITE_TIMESTAMP.monthSuffix}`] = month
+    }
+    return next
+  })
 }
 
 /**
  * Error thrown when a record's partition field is missing, null, or invalid.
  */
 export class PartitionFieldError extends Error {
+  /** The real column name of the partition segment. */
   readonly fieldName: string
   readonly reason: "missing" | "null" | "invalid_date"
   readonly recordIndex: number
@@ -253,79 +241,13 @@ export function parseISODate(value: string): Date | null {
 }
 
 /**
- * Validates and groups records by their partition field value.
- * Returns a Map from partition path to the records belonging to that partition.
- *
- * @throws {PartitionFieldError} if any record has a missing, null, or unparseable field value
- */
-export function groupRecordsByPartition(
-  records: Record<string, unknown>[],
-  fieldName: string,
-  format: PartitioningFormat,
-  extension = "parquet"
-): Map<string, Record<string, unknown>[]> {
-  const groups = new Map<string, Record<string, unknown>[]>()
-
-  for (let i = 0; i < records.length; i += 1) {
-    const record = records[i] as Record<string, unknown>
-
-    if (!(fieldName in record)) {
-      throw new PartitionFieldError(fieldName, "missing", i)
-    }
-
-    const value = record[fieldName]
-    if (value === null || value === undefined || value === "") {
-      throw new PartitionFieldError(fieldName, "null", i)
-    }
-
-    const date = parseISODate(String(value))
-    if (!date) {
-      throw new PartitionFieldError(fieldName, "invalid_date", i, value)
-    }
-
-    const partitionPath = generatePartitionPath(date, format, extension)
-    const group = groups.get(partitionPath) ?? []
-    group.push(record)
-    groups.set(partitionPath, group)
-  }
-
-  return groups
-}
-
-/**
- * A parsed segment from a custom partition format string.
+ * One directory level of the partition layout.
  */
 export interface PartitionSegment {
-  /** The field name to extract from the record. */
-  fieldName: string
-  /** If set, extract this date component from the field's ISO date value. */
+  /** The real column name to read from each record. */
+  column: string
+  /** If set, extract this date component from the column's ISO date value. */
   component?: PartitioningComponent
-}
-
-/**
- * Parses a custom partition format string into an array of segments.
- *
- * Format: "segment/segment/..." where each segment is either:
- * - A plain field name: "customer_id" → extracts raw value
- * - A field with date component: "event_date:year" → extracts year from ISO date
- */
-export function parsePartitioningFormat(format: string): PartitionSegment[] {
-  const parts = format.split("/")
-  const segments: PartitionSegment[] = []
-
-  for (const part of parts) {
-    if (part.includes(":")) {
-      const [fieldName, component] = part.split(":") as [string, string]
-      segments.push({
-        fieldName,
-        component: component as PartitioningComponent,
-      })
-    } else {
-      segments.push({ fieldName: part })
-    }
-  }
-
-  return segments
 }
 
 /**
@@ -363,7 +285,7 @@ function extractDateComponent(
 /**
  * Generates a custom partition path from a record and parsed segments.
  * For each segment:
- * - Without component: formats as `fieldName=<value>`
+ * - Without component: formats as `column=<value>`
  * - With component: parses the field as ISO date, extracts the component, formats as `component=<value>`
  * Appends `/<uuid>.<extension>` at the end.
  *
@@ -371,20 +293,20 @@ function extractDateComponent(
  */
 export function generateCustomPartitionPath(
   record: Record<string, unknown>,
-  segments: PartitionSegment[],
+  segments: readonly PartitionSegment[],
   recordIndex = 0,
   extension = "parquet"
 ): string {
   const pathParts: string[] = []
 
   for (const segment of segments) {
-    if (!(segment.fieldName in record)) {
-      throw new PartitionFieldError(segment.fieldName, "missing", recordIndex)
+    if (!(segment.column in record)) {
+      throw new PartitionFieldError(segment.column, "missing", recordIndex)
     }
 
-    const value = record[segment.fieldName]
+    const value = record[segment.column]
     if (value === null || value === undefined || value === "") {
-      throw new PartitionFieldError(segment.fieldName, "null", recordIndex)
+      throw new PartitionFieldError(segment.column, "null", recordIndex)
     }
 
     if (segment.component) {
@@ -392,7 +314,7 @@ export function generateCustomPartitionPath(
       const date = parseISODate(String(value))
       if (!date) {
         throw new PartitionFieldError(
-          segment.fieldName,
+          segment.column,
           "invalid_date",
           recordIndex,
           value
@@ -402,7 +324,7 @@ export function generateCustomPartitionPath(
       pathParts.push(`${segment.component}=${componentValue}`)
     } else {
       // Raw value extraction
-      pathParts.push(`${segment.fieldName}=${String(value)}`)
+      pathParts.push(`${segment.column}=${String(value)}`)
     }
   }
 
@@ -418,7 +340,7 @@ export function generateCustomPartitionPath(
  */
 export function groupRecordsByCustomPartition(
   records: Record<string, unknown>[],
-  segments: PartitionSegment[],
+  segments: readonly PartitionSegment[],
   extension = "parquet"
 ): Map<string, Record<string, unknown>[]> {
   // First pass: compute the partition key for each record (without UUID)
@@ -429,20 +351,20 @@ export function groupRecordsByCustomPartition(
     const keyParts: string[] = []
 
     for (const segment of segments) {
-      if (!(segment.fieldName in record)) {
-        throw new PartitionFieldError(segment.fieldName, "missing", i)
+      if (!(segment.column in record)) {
+        throw new PartitionFieldError(segment.column, "missing", i)
       }
 
-      const value = record[segment.fieldName]
+      const value = record[segment.column]
       if (value === null || value === undefined || value === "") {
-        throw new PartitionFieldError(segment.fieldName, "null", i)
+        throw new PartitionFieldError(segment.column, "null", i)
       }
 
       if (segment.component) {
         const date = parseISODate(String(value))
         if (!date) {
           throw new PartitionFieldError(
-            segment.fieldName,
+            segment.column,
             "invalid_date",
             i,
             value
@@ -451,7 +373,7 @@ export function groupRecordsByCustomPartition(
         const componentValue = extractDateComponent(date, segment.component)
         keyParts.push(`${segment.component}=${componentValue}`)
       } else {
-        keyParts.push(`${segment.fieldName}=${String(value)}`)
+        keyParts.push(`${segment.column}=${String(value)}`)
       }
     }
 
@@ -473,71 +395,75 @@ export function groupRecordsByCustomPartition(
 }
 
 /**
- * Derives Hive column definitions from a JSON Schema.
- * Maps JSON Schema types to SQL types (Hive/Trino).
+ * Derives the typed column definitions of a table from a JSON Schema. The
+ * property keys are the real column names; the order is the schema's key
+ * order.
+ *
+ * @param jsonSchema - The schema keyed by real column name at every level.
+ * @returns One column per top-level property, with a structured type tree.
  */
-function jsonSchemaToColumns(
+export function jsonSchemaToColumns(
   jsonSchema: JsonSchema
-): { name: string; type: string }[] {
+): ManagedTableDefinition["columns"] {
   const { properties } = jsonSchema
   if (!properties) {
     return []
   }
 
-  const columns: { name: string; type: string }[] = []
-
-  for (const [name, fieldSchema] of Object.entries(properties)) {
-    const fieldType = resolveFieldType(fieldSchema)
-    columns.push({ name, type: fieldType })
-  }
-
-  return columns
+  return Object.entries(properties).map(([name, fieldSchema]) => ({
+    name,
+    type: resolveColumnType(fieldSchema),
+  }))
 }
 
 /**
- * Resolves a JSON Schema field to an SQL type string (Hive-compatible).
+ * Resolves a JSON Schema field to a structured column type. Objects become
+ * `row` nodes whose field names are the schema's property keys (the real
+ * column names); the Trino adapter quotes them when it renders the tree.
  */
-function resolveFieldType(schema: JsonSchema): string {
+function resolveColumnType(schema: JsonSchema): ColumnTypeNode {
   const type = Array.isArray(schema.type)
     ? (schema.type.find((t) => t !== "null") ?? "string")
     : (schema.type ?? "string")
 
   switch (type) {
     case "string": {
-      if (schema.format === "date-time") {
-        return "TIMESTAMP(3)"
+      return {
+        kind: "scalar",
+        name: schema.format === "date-time" ? "TIMESTAMP(3)" : "VARCHAR",
       }
-      return "VARCHAR"
     }
     case "integer": {
-      return "BIGINT"
+      return { kind: "scalar", name: "BIGINT" }
     }
     case "number": {
-      return "DOUBLE"
+      return { kind: "scalar", name: "DOUBLE" }
     }
     case "boolean": {
-      return "BOOLEAN"
+      return { kind: "scalar", name: "BOOLEAN" }
     }
     case "object": {
       if (!schema.properties) {
-        return "VARCHAR"
+        return { kind: "scalar", name: "VARCHAR" }
       }
-      const fields = Object.entries(schema.properties)
-        .map(
-          ([name, fieldSchema]) => `${name} ${resolveFieldType(fieldSchema)}`
-        )
-        .join(", ")
-      return `ROW(${fields})`
+      return {
+        kind: "row",
+        fields: Object.entries(schema.properties).map(([name, field]) => ({
+          name,
+          type: resolveColumnType(field),
+        })),
+      }
     }
     case "array": {
-      if (!schema.items) {
-        return "ARRAY(VARCHAR)"
+      return {
+        kind: "array",
+        item: schema.items
+          ? resolveColumnType(schema.items)
+          : { kind: "scalar", name: "VARCHAR" },
       }
-      const itemType = resolveFieldType(schema.items)
-      return `ARRAY(${itemType})`
     }
     default: {
-      return "VARCHAR"
+      return { kind: "scalar", name: "VARCHAR" }
     }
   }
 }
@@ -575,10 +501,7 @@ export async function executeWritePipeline(
   }
 
   // Resolve partitioning
-  const partitioning = resolvePartitioningConfig(
-    config.partitioning,
-    config.partitioningFormat
-  )
+  const partitioning = resolvePartitioningConfig(config.partitioning)
 
   // For full_load, partitioning is irrelevant — existing behavior unchanged
   if (loadStrategy === "full_load") {
@@ -598,14 +521,16 @@ export async function executeWritePipeline(
     return
   }
 
-  // Enrich schema and records based on partitioning mode
+  // Populate auto-fill columns from a single shared write clock, gated on the
+  // presence of autoFillFields and NOT on the partitioning mode (C10/C14).
   let effectiveSchema = jsonSchema
   let effectiveRecords = records
   const now = new Date()
 
-  if (partitioning.mode === "timestamp") {
-    effectiveSchema = enrichJsonSchemaWithTimestamp(jsonSchema)
-    effectiveRecords = injectLoadTimestamp(records, now)
+  const autoFillFields = config.autoFillFields ?? []
+  if (autoFillFields.length > 0) {
+    effectiveSchema = enrichJsonSchemaWithAutoFill(jsonSchema, autoFillFields)
+    effectiveRecords = injectAutoFillValues(records, autoFillFields, now)
   }
 
   const columns = jsonSchemaToColumns(effectiveSchema)
@@ -681,163 +606,14 @@ export async function executeWritePipeline(
       break
     }
 
-    case "timestamp": {
+    case "custom": {
+      const { segments } = partitioning
       const output = await serializer.serialize(
         effectiveRecords,
         effectiveSchema
       )
-      const partitionPath = generatePartitionPath(
-        now,
-        partitioning.format,
-        output.extension
-      )
-      const allPath = `${basePath}/all.${output.extension}/${partitionPath}`
-
-      if (loadStrategy === "full_load_append") {
-        const latestDir = `${basePath}/latest.${output.extension}`
-        const latestFile = `${latestDir}/${crypto.randomUUID()}.${output.extension}`
-
-        // Step 1: List existing latest files BEFORE upload
-        const oldLatestKeys = await storage.listPrefix(latestDir)
-
-        // Step 2: Upload both files (latest + all)
-        await storage.upload(output.buffer, latestFile, {
-          contentType: output.contentType,
-        })
-        await storage.upload(output.buffer, allPath, {
-          contentType: output.contentType,
-        })
-
-        // Step 3: Recreate table pair (safe DDL via shadow pattern)
-        const latestDef: ManagedTableDefinition = {
-          catalog: table.catalog,
-          schema: table.schema,
-          tableName: `${table.tableName}_latest`,
-          externalLocation: hiveManager.buildExternalLocation(`${latestDir}/`),
-          columns,
-        }
-        const allDef: ManagedTableDefinition = {
-          catalog: table.catalog,
-          schema: table.schema,
-          tableName: `${table.tableName}_all`,
-          externalLocation: hiveManager.buildExternalLocation(
-            `${basePath}/all.${output.extension}/`
-          ),
-          columns,
-        }
-        await hiveManager.recreateTablePair(
-          latestDef,
-          allDef,
-          tableManagerOptions
-        )
-
-        // Step 4: Delete old latest files ONLY after DDL succeeded
-        if (oldLatestKeys.length > 0) {
-          await storage.deleteKeys(oldLatestKeys)
-        }
-      } else {
-        // append
-        await storage.upload(output.buffer, allPath, {
-          contentType: output.contentType,
-        })
-
-        const tableDef: ManagedTableDefinition = {
-          catalog: table.catalog,
-          schema: table.schema,
-          tableName: table.tableName,
-          externalLocation: hiveManager.buildExternalLocation(
-            `${basePath}/all.${output.extension}/`
-          ),
-          columns,
-        }
-        await hiveManager.recreateTable(tableDef, tableManagerOptions)
-      }
-      break
-    }
-
-    case "field": {
-      const output = await serializer.serialize(records, effectiveSchema)
-      const groups = groupRecordsByPartition(
-        records,
-        partitioning.fieldName ?? "",
-        partitioning.format,
-        output.extension
-      )
-      for (const [partPath, groupRecords] of groups) {
-        const groupOutput = await serializer.serialize(
-          groupRecords,
-          effectiveSchema
-        )
-        const allPath = `${basePath}/all.${output.extension}/${partPath}`
-        await storage.upload(groupOutput.buffer, allPath, {
-          contentType: groupOutput.contentType,
-        })
-      }
-
-      if (loadStrategy === "full_load_append") {
-        const latestOutput = await serializer.serialize(
-          records,
-          effectiveSchema
-        )
-        const latestDir = `${basePath}/latest.${output.extension}`
-        const latestFile = `${latestDir}/${crypto.randomUUID()}.${output.extension}`
-
-        // Step 1: List existing latest files BEFORE upload
-        const oldLatestKeys = await storage.listPrefix(latestDir)
-
-        // Step 2: Upload latest file
-        await storage.upload(latestOutput.buffer, latestFile, {
-          contentType: latestOutput.contentType,
-        })
-
-        // Step 3: Recreate table pair (safe DDL via shadow pattern)
-        const latestDef: ManagedTableDefinition = {
-          catalog: table.catalog,
-          schema: table.schema,
-          tableName: `${table.tableName}_latest`,
-          externalLocation: hiveManager.buildExternalLocation(`${latestDir}/`),
-          columns,
-        }
-        const allDef: ManagedTableDefinition = {
-          catalog: table.catalog,
-          schema: table.schema,
-          tableName: `${table.tableName}_all`,
-          externalLocation: hiveManager.buildExternalLocation(
-            `${basePath}/all.${output.extension}/`
-          ),
-          columns,
-        }
-        await hiveManager.recreateTablePair(
-          latestDef,
-          allDef,
-          tableManagerOptions
-        )
-
-        // Step 4: Delete old latest files ONLY after DDL succeeded
-        if (oldLatestKeys.length > 0) {
-          await storage.deleteKeys(oldLatestKeys)
-        }
-      } else {
-        // append
-        const tableDef: ManagedTableDefinition = {
-          catalog: table.catalog,
-          schema: table.schema,
-          tableName: table.tableName,
-          externalLocation: hiveManager.buildExternalLocation(
-            `${basePath}/all.${output.extension}/`
-          ),
-          columns,
-        }
-        await hiveManager.recreateTable(tableDef, tableManagerOptions)
-      }
-      break
-    }
-
-    case "custom": {
-      const segments = parsePartitioningFormat(partitioning.formatString ?? "")
-      const output = await serializer.serialize(records, effectiveSchema)
       const groups = groupRecordsByCustomPartition(
-        records,
+        effectiveRecords,
         segments,
         output.extension
       )
@@ -855,7 +631,7 @@ export async function executeWritePipeline(
 
       if (loadStrategy === "full_load_append") {
         const latestOutput = await serializer.serialize(
-          records,
+          effectiveRecords,
           effectiveSchema
         )
         const latestDir = `${basePath}/latest.${output.extension}`
@@ -927,7 +703,7 @@ interface StrategyContext {
   contentType?: string
   basePath: string
   table: { catalog: string; schema: string; tableName: string }
-  columns: { name: string; type: string }[]
+  columns: ManagedTableDefinition["columns"]
   tableManagerOptions?: TableManagerCallOptions
 }
 

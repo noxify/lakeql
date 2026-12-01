@@ -1,18 +1,19 @@
 import { existsSync } from "node:fs"
-import { readFile } from "node:fs/promises"
+import { realpath } from "node:fs/promises"
 import path from "node:path"
 
 import { info, success } from "@lakeql/logger/console"
 import { confirm } from "@topcli/prompts"
 
 import { resolveSourcePath } from "@/config"
-import { CliError, createAbortError } from "@/errors"
+import { createAbortError } from "@/errors"
 import { generateEndpoint } from "@/pipeline/generate"
-import {
-  endpointDefinitionSchema,
-  findDuplicateFieldNames,
+import { readEndpointDefinition } from "@/pipeline/load-endpoint-definition"
+import { effectiveWriteMethod } from "@/pipeline/schema"
+import type {
+  EndpointDefinitionFormat,
+  FieldDefinition,
 } from "@/pipeline/schema"
-import type { FieldDefinition } from "@/pipeline/schema"
 
 import { buildCreateEndpointCommandStructure } from "../metadata/create-endpoint-metadata"
 
@@ -54,144 +55,146 @@ export function formatFieldTree(fields: FieldDefinition[], indent = 0): string {
   return lines.filter((line) => line.length > 0).join("\n")
 }
 
+/**
+ * Formats the mutation line of the definition summary: the load strategy and
+ * the effective write method, or `disabled`.
+ *
+ * @param definition - The validated endpoint definition.
+ * @returns For example `append (storage)`, or `disabled`.
+ */
+export function formatMutationDisplay(
+  definition: EndpointDefinitionFormat
+): string {
+  return definition.mutation
+    ? `${definition.mutation.loadStrategy} (${effectiveWriteMethod(definition.mutation)})`
+    : "disabled"
+}
+
+/**
+ * Finds out whether the input file lies inside the output directory, which
+ * generation deletes and recreates. Both paths are resolved with `realpath`, so
+ * the output directory must exist.
+ *
+ * @param outputDir - The existing output directory.
+ * @param inputPath - The definition file the command was given.
+ * @returns The path of the input relative to the output directory, or
+ *   `undefined` when the input is outside of it.
+ */
+export async function inputPathInside(
+  outputDir: string,
+  inputPath: string
+): Promise<string | undefined> {
+  const [directory, input] = await Promise.all([
+    realpath(outputDir),
+    realpath(inputPath),
+  ])
+  const relative = path.relative(directory, input)
+  const isInside =
+    relative !== "" &&
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  return isInside ? relative : undefined
+}
+
 export default function createEndpointCommand() {
-  const program = buildCreateEndpointCommandStructure().action(async (opts) => {
-    const { fromFile, sourcePath, skipRegistry: skipReg, force } = opts
+  const program = buildCreateEndpointCommandStructure().action(
+    async (opts, command) => {
+      const {
+        fromFile,
+        sourcePath,
+        skipRegistry: skipReg,
+        force,
+        adapter,
+      } = opts
 
-    // Resolve the file path relative to cwd
-    const filePath = path.isAbsolute(fromFile)
-      ? fromFile
-      : path.resolve(process.cwd(), fromFile)
+      // Resolve the file path relative to cwd
+      const filePath = path.isAbsolute(fromFile)
+        ? fromFile
+        : path.resolve(process.cwd(), fromFile)
 
-    // 1. Check file exists
-    if (!existsSync(filePath)) {
-      throw new CliError(`File not found: ${filePath}`, {
-        code: "ENDPOINT_FILE_NOT_FOUND",
-      })
-    }
+      // Load (.json, .ts, .mjs, .js) and validate through the shared validator.
+      const definition = await readEndpointDefinition(filePath)
 
-    // Read file content
-    let fileContent: string
-    try {
-      fileContent = await readFile(filePath, "utf-8")
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error)
-      throw new CliError(`Cannot read file: ${filePath}: ${message}`, {
-        code: "ENDPOINT_FILE_READ_FAILED",
-        cause: error,
-      })
-    }
+      // Show summary
+      // oxlint-disable-next-line no-console
+      console.log(`\n${info("Loaded definition summary:")}`)
+      // oxlint-disable-next-line no-console
+      console.log(info(`tableName: ${definition.tableName}`))
+      // oxlint-disable-next-line no-console
+      console.log(info(`catalog: ${definition.catalog}`))
+      // oxlint-disable-next-line no-console
+      console.log(info(`schema: ${definition.schema}`))
+      // oxlint-disable-next-line no-console
+      console.log(info(`dataSource: ${definition.dataSource ?? "default"}`))
+      // The adapter is written to config.ts and compared with the data source's
+      // adapter on every query, so show where the value came from.
+      const adapterOrigin =
+        command.getOptionValueSource("adapter") === "default"
+          ? "default, override with --adapter"
+          : "--adapter"
+      // oxlint-disable-next-line no-console
+      console.log(info(`adapter: ${adapter} (${adapterOrigin})`))
 
-    // Parse JSON
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(fileContent)
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error)
-      throw new CliError(`Invalid JSON in ${filePath}: ${message}`, {
-        code: "ENDPOINT_INVALID_JSON",
-        cause: error,
-      })
-    }
+      // Display mutation configuration status
+      const mutationDisplay = formatMutationDisplay(definition)
+      // oxlint-disable-next-line no-console
+      console.log(info(`mutation: ${mutationDisplay}`))
 
-    // Validate against endpointDefinitionSchema
-    const result = endpointDefinitionSchema.safeParse(parsed)
-    if (!result.success) {
-      const issues = result.error.issues
-        .map((issue) => {
-          const issuePath =
-            issue.path.length > 0 ? issue.path.join(".") : "root"
-          return `  - ${issuePath}: ${issue.message}`
-        })
-        .join("\n")
+      // oxlint-disable-next-line no-console
+      console.log(`\n${info("Fields:")}`)
+      // oxlint-disable-next-line no-console
+      console.log(info(formatFieldTree(definition.fields)))
+      // oxlint-disable-next-line no-console
+      console.log("")
 
-      throw new CliError(`Validation failed for ${filePath}.`, {
-        code: "ENDPOINT_VALIDATION_FAILED",
-        details: [issues],
-      })
-    }
-
-    const definition = result.data
-
-    // Check for duplicate field names at same nesting level
-    const duplicates = findDuplicateFieldNames(definition.fields)
-    if (duplicates.length > 0) {
-      const details = duplicates
-        .map((d) => {
-          const location = d.path.length > 0 ? d.path.join(".") : "root"
-          return `  - Duplicate field "${d.name}" at level: ${location}`
-        })
-        .join("\n")
-
-      throw new CliError(`Validation failed for ${filePath}.`, {
-        code: "ENDPOINT_DUPLICATE_FIELDS",
-        details: [details],
-      })
-    }
-
-    // Show summary
-    // oxlint-disable-next-line no-console
-    console.log(`\n${info("Loaded definition summary:")}`)
-    // oxlint-disable-next-line no-console
-    console.log(info(`tableName: ${definition.tableName}`))
-    // oxlint-disable-next-line no-console
-    console.log(info(`catalog: ${definition.catalog}`))
-    // oxlint-disable-next-line no-console
-    console.log(info(`schema: ${definition.schema}`))
-    // oxlint-disable-next-line no-console
-    console.log(info(`dataSource: ${definition.dataSource ?? "default"}`))
-
-    // Display mutation configuration status
-    const mutationDisplay = definition.mutation
-      ? definition.mutation.loadStrategy
-      : "disabled"
-    // oxlint-disable-next-line no-console
-    console.log(info(`mutation: ${mutationDisplay}`))
-
-    // oxlint-disable-next-line no-console
-    console.log(`\n${info("Fields:")}`)
-    // oxlint-disable-next-line no-console
-    console.log(info(formatFieldTree(definition.fields)))
-    // oxlint-disable-next-line no-console
-    console.log("")
-
-    // Generate files
-    const resolvedSourcePath = await resolveSourcePath(
-      sourcePath === process.cwd() ? undefined : sourcePath
-    )
-    const outputDir = path.join(
-      resolvedSourcePath,
-      "schemas/custom",
-      definition.catalog,
-      definition.schema,
-      definition.tableName
-    )
-
-    // Check if output directory already exists
-    if (existsSync(outputDir) && !force) {
-      const shouldOverwrite = await confirm(
-        `Directory "${outputDir}" already exists. Overwrite?`
+      // Generate files
+      const resolvedSourcePath = await resolveSourcePath(
+        sourcePath === process.cwd() ? undefined : sourcePath
       )
-      if (!shouldOverwrite) {
-        throw createAbortError(
-          "Aborted: endpoint generation was not confirmed."
+      const outputDir = path.join(
+        resolvedSourcePath,
+        "schemas/custom",
+        definition.catalog,
+        definition.schema,
+        definition.tableName
+      )
+
+      // Check if output directory already exists
+      if (existsSync(outputDir) && !force) {
+        const inside = await inputPathInside(outputDir, filePath)
+        const shouldOverwrite = await confirm(
+          inside === undefined
+            ? `Directory "${outputDir}" already exists. Overwrite?`
+            : `Directory "${outputDir}" already exists and contains your input file "${inside}". It will be replaced by a generated endpoint.ts. Overwrite?`
         )
+        if (!shouldOverwrite) {
+          throw createAbortError(
+            "Aborted: endpoint generation was not confirmed."
+          )
+        }
       }
+
+      // The adapter comes from `--adapter` (default "trino"), not from the data
+      // source: resolving it would require loading lakeql.config.ts, which this
+      // command deliberately avoids (it must not trigger env validation). A value
+      // that differs from the data source's adapter makes every query fail.
+      await generateEndpoint({
+        definition,
+        adapter,
+        outputDir,
+        skipRegistry: skipReg,
+        sourcePathOverride:
+          sourcePath === process.cwd() ? undefined : sourcePath,
+        ...(definition.dataSource
+          ? { dataSourceName: definition.dataSource }
+          : {}),
+      })
+
+      // oxlint-disable-next-line no-console
+      console.log(success(`Endpoint generated successfully at: ${outputDir}`))
     }
-
-    await generateEndpoint({
-      definition,
-      outputDir,
-      skipRegistry: skipReg,
-      sourcePathOverride: sourcePath === process.cwd() ? undefined : sourcePath,
-      ...(definition.dataSource
-        ? { dataSourceName: definition.dataSource }
-        : {}),
-    })
-
-    // oxlint-disable-next-line no-console
-    console.log(success(`Endpoint generated successfully at: ${outputDir}`))
-  })
+  )
 
   return program
 }

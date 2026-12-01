@@ -1,3 +1,4 @@
+import type { EndpointFieldNode } from "@lakeql/datasource"
 import type { CompiledQuery } from "kysely"
 import { describe, expect, it } from "vitest"
 
@@ -9,6 +10,19 @@ interface DummyTableDefinition {
   numberField: number
   boolField: boolean
 }
+
+/** Field map where every API name equals its column. */
+const plainFields: EndpointFieldNode[] = [
+  { column: "stringField", name: "stringField", type: "String" },
+  { column: "numberField", name: "numberField", type: "Integer" },
+  { column: "boolField", name: "boolField", type: "Boolean" },
+]
+
+/** Field map where the API names differ from the columns. */
+const renamedFields: EndpointFieldNode[] = [
+  { column: "string-field", name: "stringField", type: "String" },
+  { column: "nümber-field", name: "numberField", type: "Integer" },
+]
 
 /**
  * Test-only SQL normalizer.
@@ -47,6 +61,7 @@ describe("Query Builder", () => {
   it("select one field without filter", () => {
     const query = generateQuery<DummyTableDefinition>({
       dialect: testTrinoDialect,
+      fields: plainFields,
       catalog: "hive",
       schema: "demo_sales",
       selectFields: ["stringField"],
@@ -69,7 +84,7 @@ describe("Query Builder", () => {
           ),
           "records" AS (
             SELECT
-              "stringField",
+              "stringField" AS "stringField",
               TRUE AS "__lakeql_record_present"
             FROM
               "hive"."demo_sales"."dummy_table"
@@ -83,6 +98,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -92,6 +109,7 @@ describe("Query Builder", () => {
   it("select one field with AND filter", () => {
     const query = generateQuery<DummyTableDefinition>({
       dialect: testTrinoDialect,
+      fields: plainFields,
       catalog: "hive",
       schema: "demo_sales",
       selectFields: ["stringField"],
@@ -118,7 +136,7 @@ describe("Query Builder", () => {
           ),
           "records" AS (
             SELECT
-              "stringField",
+              "stringField" AS "stringField",
               TRUE AS "__lakeql_record_present"
             FROM
               "hive"."demo_sales"."dummy_table"
@@ -134,6 +152,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -143,6 +163,7 @@ describe("Query Builder", () => {
   it("select one field with multiple AND filters", () => {
     const query = generateQuery<DummyTableDefinition>({
       dialect: testTrinoDialect,
+      fields: plainFields,
       catalog: "hive",
       schema: "demo_sales",
       selectFields: ["stringField"],
@@ -174,7 +195,7 @@ describe("Query Builder", () => {
           ),
           "records" AS (
             SELECT
-              "stringField",
+              "stringField" AS "stringField",
               TRUE AS "__lakeql_record_present"
             FROM
               "hive"."demo_sales"."dummy_table"
@@ -193,6 +214,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -202,6 +225,7 @@ describe("Query Builder", () => {
   it("select one field with OR filter", () => {
     const query = generateQuery<DummyTableDefinition>({
       dialect: testTrinoDialect,
+      fields: plainFields,
       catalog: "hive",
       schema: "demo_sales",
       selectFields: ["stringField"],
@@ -234,7 +258,7 @@ describe("Query Builder", () => {
           ),
           "records" AS (
             SELECT
-              "stringField",
+              "stringField" AS "stringField",
               TRUE AS "__lakeql_record_present"
             FROM
               "hive"."demo_sales"."dummy_table"
@@ -253,6 +277,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -262,6 +288,7 @@ describe("Query Builder", () => {
   it("select one field with complex filter", () => {
     const query = generateQuery<DummyTableDefinition>({
       dialect: testTrinoDialect,
+      fields: plainFields,
       catalog: "hive",
       schema: "demo_sales",
       selectFields: ["stringField"],
@@ -302,7 +329,7 @@ describe("Query Builder", () => {
           ),
           "records" AS (
             SELECT
-              "stringField",
+              "stringField" AS "stringField",
               TRUE AS "__lakeql_record_present"
             FROM
               "hive"."demo_sales"."dummy_table"
@@ -324,6 +351,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -333,6 +362,7 @@ describe("Query Builder", () => {
   it("select multiple field without filter", () => {
     const query = generateQuery<DummyTableDefinition>({
       dialect: testTrinoDialect,
+      fields: plainFields,
       catalog: "hive",
       schema: "demo_sales",
       selectFields: ["stringField", "numberField"],
@@ -355,8 +385,8 @@ describe("Query Builder", () => {
           ),
           "records" AS (
             SELECT
-              "stringField",
-              "numberField",
+              "stringField" AS "stringField",
+              "numberField" AS "numberField",
               TRUE AS "__lakeql_record_present"
             FROM
               "hive"."demo_sales"."dummy_table"
@@ -370,6 +400,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -379,6 +411,7 @@ describe("Query Builder", () => {
   it("select one field multiple sortings", () => {
     const query = generateQuery<DummyTableDefinition>({
       dialect: testTrinoDialect,
+      fields: plainFields,
       catalog: "hive",
       schema: "demo_sales",
       selectFields: ["stringField"],
@@ -404,7 +437,8 @@ describe("Query Builder", () => {
           ),
           "records" AS (
             SELECT
-              "stringField",
+              "stringField" AS "stringField",
+              "numberField" AS "numberField",
               TRUE AS "__lakeql_record_present"
             FROM
               "hive"."demo_sales"."dummy_table"
@@ -419,6 +453,9 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC,
+          "records"."numberField" DESC
         `,
     })
 
@@ -428,6 +465,7 @@ describe("Query Builder", () => {
   it("select one field with custom paging ( limit )", () => {
     const query = generateQuery<DummyTableDefinition>({
       dialect: testTrinoDialect,
+      fields: plainFields,
       catalog: "hive",
       paging: {
         limit: 250,
@@ -453,7 +491,7 @@ describe("Query Builder", () => {
           ),
           "records" AS (
             SELECT
-              "stringField",
+              "stringField" AS "stringField",
               TRUE AS "__lakeql_record_present"
             FROM
               "hive"."demo_sales"."dummy_table"
@@ -467,6 +505,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -476,6 +516,7 @@ describe("Query Builder", () => {
   it("select one field with custom paging ( limit & offset )", () => {
     const query = generateQuery<DummyTableDefinition>({
       dialect: testTrinoDialect,
+      fields: plainFields,
       catalog: "hive",
       paging: {
         limit: 250,
@@ -502,7 +543,7 @@ describe("Query Builder", () => {
           ),
           "records" AS (
             SELECT
-              "stringField",
+              "stringField" AS "stringField",
               TRUE AS "__lakeql_record_present"
             FROM
               "hive"."demo_sales"."dummy_table"
@@ -517,6 +558,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -526,6 +569,7 @@ describe("Query Builder", () => {
   it("select one field with custom paging ( offset )", () => {
     const query = generateQuery<DummyTableDefinition>({
       dialect: testTrinoDialect,
+      fields: plainFields,
       catalog: "hive",
       paging: {
         offset: 200,
@@ -551,7 +595,7 @@ describe("Query Builder", () => {
           ),
           "records" AS (
             SELECT
-              "stringField",
+              "stringField" AS "stringField",
               TRUE AS "__lakeql_record_present"
             FROM
               "hive"."demo_sales"."dummy_table"
@@ -566,13 +610,15 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
     expect(generatedQuery).toStrictEqual(expectedQuery)
   })
 
-  it("select with transformFields without filter", () => {
+  it("select with a field map that renames columns without filter", () => {
     const query = generateQuery<DummyTableDefinition>({
       dialect: testTrinoDialect,
       catalog: "hive",
@@ -580,10 +626,7 @@ describe("Query Builder", () => {
       selectFields: ["stringField", "numberField"],
       sorting: [{ direction: "asc", field: "stringField" }],
       table: "dummy_table",
-      transformFields: {
-        numberField: "nümber-field",
-        stringField: "string-field",
-      },
+      fields: renamedFields,
       userQuery: {},
     })
 
@@ -616,13 +659,15 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."string-field" ASC
         `,
     })
 
     expect(generatedQuery).toStrictEqual(expectedQuery)
   })
 
-  it("select with transformFields with filter", () => {
+  it("select with a field map that renames columns with filter", () => {
     const query = generateQuery<DummyTableDefinition>({
       dialect: testTrinoDialect,
       catalog: "hive",
@@ -630,10 +675,7 @@ describe("Query Builder", () => {
       selectFields: ["stringField", "numberField"],
       sorting: [{ direction: "asc", field: "stringField" }],
       table: "dummy_table",
-      transformFields: {
-        numberField: "nümber-field",
-        stringField: "string-field",
-      },
+      fields: renamedFields,
       userQuery: {
         and: [
           {
@@ -678,9 +720,82 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."string-field" ASC
         `,
     })
 
     expect(generatedQuery).toStrictEqual(expectedQuery)
+  })
+})
+
+describe("Query Builder column references", () => {
+  const specialFields: EndpointFieldNode[] = [
+    { column: "Order.Date", name: "order_date", type: "Date" },
+    { column: "Event Time", name: "event_time", type: "DateTime" },
+    { column: 'Quote"Col', name: "quote_col", type: "String" },
+    { column: "Region Code", name: "region", type: "String" },
+  ]
+  const build = (
+    props: Partial<Parameters<typeof generateQuery<DummyTableDefinition>>[0]>
+  ) =>
+    generateQuery<DummyTableDefinition>({
+      dialect: testTrinoDialect,
+      catalog: "hive",
+      fields: specialFields,
+      schema: "demo_sales",
+      selectFields: ["region"],
+      sorting: [],
+      table: "dummy_table",
+      userQuery: {},
+      ...props,
+    })
+
+  it("quotes select, filter and sort columns as single identifiers", () => {
+    const { sql } = build({
+      selectFields: ["order_date", "quote_col"],
+      sorting: [{ direction: "desc", field: "order_date" as never }],
+      userQuery: { and: [{ region: { eq: "EU" } }] },
+    })
+    expect(sql).toContain(String.raw`"Order.Date" as "Order.Date"`)
+    expect(sql).toContain(String.raw`"Quote""Col" as "Quote""Col"`)
+    expect(sql).toContain(String.raw`order by "Order.Date" desc`)
+    expect(sql).toContain(String.raw`where "Region Code" = $1`)
+    expect(sql).toMatch(/1=1 order by "records"\."Order\.Date" desc$/u)
+  })
+
+  it("selects a sort field that is not selected so the outer sort can use it", () => {
+    const { sql } = build({
+      selectFields: ["region"],
+      sorting: [{ direction: "asc", field: "event_time" as never }],
+    })
+    expect(sql).toContain(String.raw`to_unixtime("Event Time") as "Event Time"`)
+    expect(sql).toMatch(/1=1 order by "records"\."Event Time" asc$/u)
+  })
+
+  it("selects a field that is both selected and sorted only once", () => {
+    const { sql } = build({
+      selectFields: ["region"],
+      sorting: [{ direction: "asc", field: "region" as never }],
+    })
+    expect(sql.match(/"Region Code" as "Region Code"/gu)).toHaveLength(1)
+  })
+
+  it("wraps only root DateTime fields in the timestamp conversion", () => {
+    const { sql } = build({ selectFields: ["event_time", "order_date"] })
+    expect(sql).toContain(String.raw`to_unixtime("Event Time") as "Event Time"`)
+    expect(sql).not.toContain(String.raw`to_unixtime("Order.Date")`)
+  })
+
+  it("rejects a name that is not in the field map", () => {
+    expect(() => build({ selectFields: ["missing"] })).toThrow(
+      'Unknown field "missing"'
+    )
+    expect(() =>
+      build({ userQuery: { and: [{ missing: { eq: "x" } }] } })
+    ).toThrow('Unknown field "missing"')
+    expect(() =>
+      build({ sorting: [{ direction: "asc", field: "missing" as never }] })
+    ).toThrow('Unknown field "missing"')
   })
 })

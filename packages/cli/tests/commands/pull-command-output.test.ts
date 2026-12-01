@@ -54,9 +54,19 @@ vi.mock(import("@/resolve-catalog"), () => ({
 vi.mock(import("@lakeql/logger/console"), () => ({
   info: (message: string) => `INFO ${message}`,
   success: (message: string) => `SUCCESS ${message}`,
+  warning: (message: string) => `WARNING ${message}`,
 }))
 
 const { default: pullCommandFactory } = await import("@/commands/pull")
+
+const skipOne = (...args: unknown[]) => {
+  const [params] = args as [{ skipped: unknown[] }]
+  params.skipped.push({
+    table: "hive.analytics.events",
+    reasons: ["  - reason"],
+  })
+  return Promise.resolve()
+}
 
 describe("pull command output", () => {
   afterEach(() => {
@@ -226,5 +236,50 @@ describe("pull command output", () => {
 
     expect(mockExecutePull).toHaveBeenCalledTimes(6)
     expect(maxInFlight).toBeLessThanOrEqual(3)
+  })
+  describe("skipped tables", () => {
+    const baseArgs = [
+      "--catalog",
+      "hive",
+      "--schema",
+      "analytics",
+      "--table",
+      "events",
+      "--skip-registry",
+    ]
+
+    it("fails with BULK_PULL_PARTIAL_FAILURE when a table is skipped", async () => {
+      vi.spyOn(console, "log").mockImplementation(() => {})
+      mockExecutePull.mockImplementation(skipOne)
+      const command = pullCommandFactory()
+      await expect(
+        command.parseAsync(baseArgs, { from: "user" })
+      ).rejects.toMatchObject({ code: "BULK_PULL_PARTIAL_FAILURE" })
+    })
+
+    it("warns and reports zero generated items with --allow-skipped", async () => {
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {})
+      mockExecutePull.mockImplementation(skipOne)
+      const command = pullCommandFactory()
+      await command.parseAsync([...baseArgs, "--allow-skipped"], {
+        from: "user",
+      })
+      expect(logSpy).toHaveBeenCalledWith(
+        expect.stringContaining("WARNING 1 table(s) skipped")
+      )
+      expect(logSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Pull completed: 0 item(s) generated")
+      )
+    })
+
+    it("forwards --allow-skipped to bulk pull", async () => {
+      const command = pullCommandFactory()
+      await command.parseAsync(["--bulk", "--allow-skipped"], {
+        from: "user",
+      })
+      expect(mockExecuteBulkPull).toHaveBeenCalledWith(
+        expect.objectContaining({ allowSkipped: true })
+      )
+    })
   })
 })

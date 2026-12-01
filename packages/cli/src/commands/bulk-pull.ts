@@ -19,6 +19,8 @@ import type { ResolvedDataSource } from "@/resolve-datasource"
 import { resolveDataSource } from "@/resolve-datasource"
 
 import { executePull } from "./pull-action"
+import { reportSkippedTables } from "./skipped-tables"
+import type { SkippedPullTable } from "./skipped-tables"
 
 const LARGE_BULK_ENTRY_THRESHOLD = 10
 const MAX_ACTIVE_PREVIEW = 5
@@ -90,6 +92,8 @@ export interface BulkPullOptions {
   skipRegistry: boolean
   /** CLI --source flag for data source selection. */
   sourceFlag?: string
+  /** Do not fail when tables are skipped because their definition is invalid. */
+  allowSkipped?: boolean
 }
 
 /**
@@ -222,6 +226,7 @@ export async function executeBulkPull(options: BulkPullOptions): Promise<void> {
     sourcePathOverride,
     skipRegistry,
     sourceFlag,
+    allowSkipped = false,
   } = options
 
   const resolvedTargetPath = await resolveSourcePath(sourcePathOverride)
@@ -355,6 +360,7 @@ export async function executeBulkPull(options: BulkPullOptions): Promise<void> {
       await getSource(name)
     }
 
+    const skipped: SkippedPullTable[] = []
     const runWithPullSlot = createConcurrencyLimiter(concurrency)
 
     const tasks = new Listr(
@@ -433,6 +439,7 @@ export async function executeBulkPull(options: BulkPullOptions): Promise<void> {
                             skipRegistry: true,
                             sourcePathOverride,
                             namePrefix,
+                            skipped,
                           })
                         )
                       } catch (error) {
@@ -543,6 +550,7 @@ export async function executeBulkPull(options: BulkPullOptions): Promise<void> {
                             skipRegistry: true,
                             sourcePathOverride,
                             namePrefix,
+                            skipped,
                           })
                         )
                       } catch (error) {
@@ -569,6 +577,7 @@ export async function executeBulkPull(options: BulkPullOptions): Promise<void> {
                             skipRegistry: true,
                             sourcePathOverride,
                             namePrefix,
+                            skipped,
                           })
                         )
                       } catch (error) {
@@ -599,6 +608,7 @@ export async function executeBulkPull(options: BulkPullOptions): Promise<void> {
     )
 
     await tasks.run()
+    reportSkippedTables(skipped, allowSkipped)
   } finally {
     // Close every opened source, even on failure (including a source whose
     // prefix/catalog validation threw before it reached sourceCache).

@@ -20,6 +20,7 @@ import fc from "fast-check"
 import { afterEach, beforeEach, describe, expect, vi, it } from "vitest"
 
 import {
+  bindParameters,
   TrinoDataSource,
   TRINO_CAPABILITIES,
   zipRow,
@@ -439,6 +440,79 @@ describe("TrinoDataSource.query()", () => {
 
     expect(queryFn).toHaveBeenCalledWith(
       expect.objectContaining({ signal: controller.signal })
+    )
+  })
+
+  // ── parameter binding ─────────────────────────────────────────────────
+
+  it("binds parameters through EXECUTE IMMEDIATE ... USING", async () => {
+    const queryFn = vi.fn<QueryFn>(async () => [])
+    const client = createFakeClient({ queryImpl: queryFn })
+    const ds = new TrinoDataSource(client, DS)
+
+    await ds.query({
+      sql: `SELECT 1 FROM t WHERE "a" = ? AND "b" >= ?`,
+      parameters: ["it's", 3],
+    })
+
+    expect(queryFn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        sql: `EXECUTE IMMEDIATE 'SELECT 1 FROM t WHERE "a" = ? AND "b" >= ?' USING 'it''s', 3`,
+      })
+    )
+  })
+
+  it("rejects an unrenderable parameter as a TypeError, not a network error", async () => {
+    const queryFn = vi.fn<QueryFn>(async () => [])
+    const client = createFakeClient({ queryImpl: queryFn })
+    const ds = new TrinoDataSource(client, DS)
+
+    const error: unknown = await ds
+      .query({ sql: "SELECT ?", parameters: [Number.NaN] })
+      .catch((error_: unknown) => error_)
+    expect(error).toBeInstanceOf(TypeError)
+    expect(error).not.toBeInstanceOf(NetworkError)
+    expect((error as Error).message).toMatch(/parameter 1/u)
+    expect(queryFn).not.toHaveBeenCalled()
+  })
+
+  it("rejects an unrenderable stream parameter before calling the client", async () => {
+    const streamFn = vi.fn<StreamFn>()
+    const client = createFakeClient({ streamImpl: streamFn })
+    const ds = new TrinoDataSource(client, DS)
+
+    await expect(
+      ds.stream({ sql: "SELECT ?", parameters: [{ nested: true }] })
+    ).rejects.toThrow(TypeError)
+    expect(streamFn).not.toHaveBeenCalled()
+  })
+})
+
+describe(bindParameters, () => {
+  it("returns the statement unchanged without parameters", () => {
+    expect(bindParameters("SELECT 1", undefined)).toBe("SELECT 1")
+    expect(bindParameters("SELECT 1", [])).toBe("SELECT 1")
+  })
+
+  it("renders each value as a literal and escapes the statement", () => {
+    const when = new Date("2026-11-25T10:00:00.000Z")
+    expect(
+      bindParameters(`SELECT 'x' WHERE "c" = ? AND "d" < ? AND "e" = ?`, [
+        "a' OR 1=1 --",
+        when,
+        true,
+      ])
+    ).toBe(
+      `EXECUTE IMMEDIATE 'SELECT ''x'' WHERE "c" = ? AND "d" < ? AND "e" = ?' USING 'a'' OR 1=1 --', TIMESTAMP '2026-11-25 10:00:00.000', TRUE`
+    )
+  })
+
+  it("rejects values that have no safe literal", () => {
+    expect(() =>
+      bindParameters("SELECT ?", [Number.POSITIVE_INFINITY])
+    ).toThrow(/parameter 1/u)
+    expect(() => bindParameters("SELECT ?", [{ nested: true }])).toThrow(
+      /parameter 1/u
     )
   })
 })

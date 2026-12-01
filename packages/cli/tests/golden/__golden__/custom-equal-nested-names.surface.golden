@@ -1,0 +1,135 @@
+{
+  "names": {
+    "queryName": "analyticsSalesOrderLineItems",
+    "mutationName": [
+      "createanalyticsSalesOrderLineItems"
+    ]
+  },
+  "types": {
+    "AnalyticsSales_OrderLineItems": {
+      "kind": "object",
+      "fields": [
+        [
+          "address",
+          "AnalyticsSales_OrderLineItems_Address"
+        ],
+        [
+          "shipping",
+          "AnalyticsSales_OrderLineItems_Shipping"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsConnection": {
+      "kind": "object",
+      "fields": [
+        [
+          "totalCount",
+          "Int"
+        ],
+        [
+          "pageInfo",
+          "PageInfo"
+        ],
+        [
+          "nodes",
+          "[AnalyticsSales_OrderLineItems]"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsFilterInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "and",
+          "[AnalyticsSales_OrderLineItemsFilterInput]"
+        ],
+        [
+          "or",
+          "[AnalyticsSales_OrderLineItemsFilterInput]"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "address",
+          "AnalyticsSales_OrderLineItems_AddressInput"
+        ],
+        [
+          "shipping",
+          "AnalyticsSales_OrderLineItems_ShippingInput"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsSortFields": {
+      "kind": "enum",
+      "fields": [],
+      "values": []
+    },
+    "AnalyticsSales_OrderLineItemsSortOrder": {
+      "kind": "input",
+      "fields": [
+        [
+          "field",
+          "AnalyticsSales_OrderLineItemsSortFields!"
+        ],
+        [
+          "direction",
+          "SortDirection!"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItems_Address": {
+      "kind": "object",
+      "fields": [
+        [
+          "zip",
+          "String"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItems_AddressInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "zip",
+          "string!"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItems_Shipping": {
+      "kind": "object",
+      "fields": [
+        [
+          "address",
+          "AnalyticsSales_OrderLineItems_Address"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItems_ShippingInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "address",
+          "AnalyticsSales_OrderLineItems_AddressInput"
+        ]
+      ]
+    }
+  },
+  "duplicateTypes": [],
+  "interfaces": {
+    "AnalyticsSales_OrderLineItems_AddressInterface": [
+      "zip"
+    ],
+    "AnalyticsSales_OrderLineItems_ShippingInterface": [
+      "address"
+    ],
+    "AnalyticsSales_OrderLineItemsInterface": [
+      "address",
+      "shipping"
+    ],
+    "TableDefinition": []
+  },
+  "transformedColumns": []
+}

@@ -1,0 +1,165 @@
+import type { ColumnInfo, DataSource } from "@lakeql/datasource"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import { reportSkippedTables } from "@/commands/skipped-tables"
+import type { SkippedPullTable } from "@/commands/skipped-tables"
+import type { GeneratePipelineResult } from "@/pipeline/generate"
+
+import { trinoLikeTypeMapper } from "../pipeline/fixtures/type-mapper"
+import { makeStubDataSource } from "../support/mock-datasource"
+
+const mockGenerateEndpoint = vi.fn<(input: unknown) => Promise<unknown>>()
+
+vi.mock(import("@/pipeline/generate"), () => ({
+  generateEndpoint: (input: unknown) =>
+    mockGenerateEndpoint(input) as Promise<GeneratePipelineResult>,
+}))
+
+const { executePull } = await import("@/commands/pull-action")
+
+const columnsByTable: Record<string, ColumnInfo[]> = {
+  good: [
+    { name: "Order-Line", type: "varchar" },
+    { name: "amount", type: "double" },
+  ],
+  collides: [
+    { name: "a-b", type: "varchar" },
+    { name: "a b", type: "varchar" },
+  ],
+  too_long: [{ name: "a".repeat(129), type: "varchar" }],
+  also_good: [{ name: "id", type: "varchar" }],
+}
+
+function makePullParams(
+  tables: string[],
+  skipped: SkippedPullTable[],
+  columns = (table: string) => Promise.resolve(columnsByTable[table] ?? [])
+) {
+  return {
+    dataSource: makeStubDataSource({
+      typeMapper: trinoLikeTypeMapper(),
+      columns: vi.fn<DataSource["columns"]>((_catalog, _schema, table) =>
+        columns(table)
+      ),
+    }),
+    dataSourceName: "default",
+    catalog: "hive",
+    schema: "analytics",
+    tables,
+    resolvedTargetPath: "/tmp/lakeql-out",
+    skipRegistry: true,
+    skipped,
+  }
+}
+
+describe(executePull, () => {
+  beforeEach(() => {
+    mockGenerateEndpoint.mockReset()
+    mockGenerateEndpoint.mockResolvedValue(undefined)
+  })
+
+  it("generates a table with sanitized names and the raw columns", async () => {
+    const skipped: SkippedPullTable[] = []
+    await executePull(makePullParams(["good"], skipped))
+
+    expect(skipped).toStrictEqual([])
+    expect(mockGenerateEndpoint).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        definition: expect.objectContaining({
+          fields: [
+            { name: "Order_Line", column: "Order-Line", type: "String" },
+            { name: "amount", type: "Float" },
+          ],
+        }),
+      })
+    )
+  })
+
+  it("skips a table whose columns collide and still pulls the others", async () => {
+    const skipped: SkippedPullTable[] = []
+    await executePull(makePullParams(["collides", "also_good"], skipped))
+
+    expect(mockGenerateEndpoint).toHaveBeenCalledOnce()
+    expect(skipped).toHaveLength(1)
+    expect(skipped[0]?.table).toBe("hive.analytics.collides")
+    expect(skipped[0]?.reasons.join("\n")).toContain("create-endpoint")
+  })
+
+  it("skips a table with a column longer than 128 characters as a validation failure", async () => {
+    const skipped: SkippedPullTable[] = []
+    await executePull(makePullParams(["too_long", "also_good"], skipped))
+
+    expect(mockGenerateEndpoint).toHaveBeenCalledOnce()
+    expect(skipped.map((entry) => entry.table)).toStrictEqual([
+      "hive.analytics.too_long",
+    ])
+    expect(skipped[0]?.reasons.join("\n")).toContain('explicit "column"')
+  })
+
+  it("lets connection errors through instead of skipping", async () => {
+    const skipped: SkippedPullTable[] = []
+    const params = makePullParams(["good"], skipped, () =>
+      Promise.reject(new Error("connection lost"))
+    )
+
+    await expect(executePull(params)).rejects.toThrow("connection lost")
+    expect(skipped).toStrictEqual([])
+  })
+
+  it("lets write errors through instead of skipping", async () => {
+    mockGenerateEndpoint.mockRejectedValue(new Error("disk full"))
+    const skipped: SkippedPullTable[] = []
+
+    await expect(
+      executePull(makePullParams(["good"], skipped))
+    ).rejects.toThrow("disk full")
+    expect(skipped).toStrictEqual([])
+  })
+
+  it("reports success only for generated tables", async () => {
+    const onItemFinish = vi.fn<(item: string, success: boolean) => void>()
+    await executePull({
+      ...makePullParams(["good", "collides"], []),
+      onItemFinish,
+    })
+
+    expect(onItemFinish.mock.calls).toStrictEqual([
+      ["good", true],
+      ["collides", false],
+    ])
+  })
+})
+
+describe(reportSkippedTables, () => {
+  const skipped: SkippedPullTable[] = [
+    { table: "hive.analytics.one", reasons: ["  - reason one"] },
+  ]
+
+  it("does nothing without skipped tables", () => {
+    expect(() => {
+      reportSkippedTables([], false)
+    }).not.toThrow()
+  })
+
+  it("throws BULK_PULL_PARTIAL_FAILURE listing the tables", () => {
+    expect(() => {
+      reportSkippedTables(skipped, false)
+    }).toThrow(
+      expect.objectContaining({
+        code: "BULK_PULL_PARTIAL_FAILURE",
+        details: ["hive.analytics.one:\n  - reason one"],
+      })
+    )
+  })
+
+  it("only warns with allowSkipped", () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {})
+
+    expect(() => {
+      reportSkippedTables(skipped, true)
+    }).not.toThrow()
+    expect(log).toHaveBeenCalledOnce()
+
+    log.mockRestore()
+  })
+})

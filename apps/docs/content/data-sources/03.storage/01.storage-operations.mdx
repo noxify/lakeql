@@ -14,6 +14,16 @@ Storage operations are the narrow interface the external-storage write strategy 
 
 Load-strategy semantics (whether to replace, append, or extend) live in the [write strategy](/docs/data-sources/writing/write-strategies), not here. The [table manager](/docs/data-sources/writing/write-strategies) handles the external-table DDL that registers uploaded files. This separation keeps each piece testable on its own. A write strategy can swap the storage backend without touching its load logic.
 
+## Column types
+
+The table manager receives the table definition as `ManagedTableDefinition`. Its `columns` are `{ name, type }` entries where `name` is the real column and `type` is a `ColumnTypeNode`, a structured tree and not a SQL string. A node is one of:
+
+- a scalar from the closed set `VARCHAR`, `BIGINT`, `DOUBLE`, `BOOLEAN` and `TIMESTAMP(3)`,
+- an array of a node,
+- a row of named fields, each with a node.
+
+Row field names are plain data. The adapter renders the tree with an exhaustive `switch` over the scalars and quotes every identifier it prints, so a column name with a space, a quote or a `;` stays one identifier. A string type is never re-parsed. The Trino adapter also checks nested names before any file is uploaded, because the Hive metastore rejects `-` in struct field names even when quoted.
+
 <Note>
   Storage is only involved in the external-storage write path. The INSERT
   strategy writes through SQL and does not touch object storage.

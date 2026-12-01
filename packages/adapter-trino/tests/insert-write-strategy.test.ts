@@ -147,6 +147,61 @@ describe(createTrinoInsertWriteStrategy, () => {
       expect(fake.sqls[0]).toContain('"active" BOOLEAN')
     })
 
+    it("creates DateTime columns as TIMESTAMP(3) and keeps Object and Array as VARCHAR", async () => {
+      const strategy = createTrinoInsertWriteStrategy({
+        dataSource: fake.dataSource,
+        dataSourceName: "src",
+        config: { autoCreateTable: true },
+      })
+      await strategy.write(
+        writeInput({
+          records: [{ "Event-Time": "2026-01-02T03:04:05Z" }],
+          schema: {
+            type: "object",
+            properties: {
+              "Event-Time": { type: "string", format: "date-time" },
+              "Order Date": { type: ["string", "null"], format: "date-time" },
+              Meta: { type: "object" },
+              Tags: { type: "array", items: { type: "string" } },
+            },
+          },
+        })
+      )
+      expect(fake.sqls[0]).toContain('"Event-Time" TIMESTAMP(3)')
+      expect(fake.sqls[0]).toContain('"Order Date" TIMESTAMP(3)')
+      expect(fake.sqls[0]).toContain('"Meta" VARCHAR')
+      expect(fake.sqls[0]).toContain('"Tags" VARCHAR')
+      // An ISO string for a TIMESTAMP(3) column is written as a TIMESTAMP
+      // literal, not a VARCHAR one (which Trino rejects with TYPE_MISMATCH).
+      expect(fake.sqls[1]).toContain(
+        "(TIMESTAMP '2026-01-02 03:04:05.000', NULL, NULL, NULL)"
+      )
+    })
+
+    it("rejects a string that is not a date-time for a timestamp column", async () => {
+      const strategy = createTrinoInsertWriteStrategy({
+        dataSource: fake.dataSource,
+        dataSourceName: "src",
+        config: {},
+      })
+      await expect(
+        strategy.write(
+          writeInput({
+            records: [{ "Event-Time": "not a date" }],
+            schema: {
+              type: "object",
+              properties: {
+                "Event-Time": { type: "string", format: "date-time" },
+              },
+            },
+          })
+        )
+      ).rejects.toThrow(
+        'Cannot write "not a date" to timestamp column "Event-Time"'
+      )
+      expect(fake.sqls).toStrictEqual([])
+    })
+
     it("does nothing for empty records", async () => {
       const strategy = createTrinoInsertWriteStrategy({
         dataSource: fake.dataSource,
@@ -297,5 +352,73 @@ describe(createTrinoInsertWriteStrategy, () => {
         )
       ).rejects.toThrow(/DROP TABLE support/u)
     })
+  })
+})
+
+function build() {
+  const fake = createFakeDataSource()
+  const strategy = createTrinoInsertWriteStrategy({
+    dataSource: fake.dataSource,
+    dataSourceName: "src",
+    config: {},
+  })
+  return { fake, strategy }
+}
+
+describe("createTrinoInsertWriteStrategy - write method check", () => {
+  const table = { catalog: "hive", schema: "analytics", tableName: "events" }
+
+  it("rejects writeMethod storage before any SQL, also for empty records", async () => {
+    const { fake, strategy } = build()
+
+    await expect(
+      strategy.write(writeInput({ config: { table, writeMethod: "storage" } }))
+    ).rejects.toThrow(/data source "src" uses the insert write strategy/u)
+    await expect(
+      strategy.write(
+        writeInput({ records: [], config: { table, writeMethod: "storage" } })
+      )
+    ).rejects.toThrow(/writeMethod "storage"/u)
+
+    expect(fake.sqls).toHaveLength(0)
+  })
+
+  it.each([
+    ["basePath", { basePath: "x" }],
+    ["partitioning", { partitioning: [{ column: "id" }] }],
+    [
+      "autoFillFields",
+      { autoFillFields: [{ name: "ts", kind: "write_timestamp" as const }] },
+    ],
+  ])(
+    "rejects %s before any SQL, also for empty records",
+    async (key, extra) => {
+      const { fake, strategy } = build()
+
+      await expect(
+        strategy.write(writeInput({ records: [], config: { table, ...extra } }))
+      ).rejects.toThrow(new RegExp(`does not support ${key}`, "u"))
+
+      expect(fake.sqls).toHaveLength(0)
+    }
+  )
+
+  it("accepts writeMethod insert, absent writeMethod and partitioning false", async () => {
+    const { fake, strategy } = build()
+
+    await strategy.write(
+      writeInput({
+        config: {
+          table,
+          loadStrategy: "append",
+          writeMethod: "insert",
+          partitioning: false,
+          autoFillFields: [],
+        },
+      })
+    )
+    await strategy.write(writeInput())
+
+    expect(fake.sqls.filter((s) => s.startsWith("INSERT INTO"))).toHaveLength(2)
   })
 })

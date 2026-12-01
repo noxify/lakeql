@@ -6,6 +6,7 @@ import { readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
+import { endpointJsonSchema } from "@lakeql/endpoint"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { EndpointDefinitionFormat } from "@/pipeline/schema"
@@ -23,15 +24,14 @@ const { generateEndpoint } = await import("@/pipeline/generate")
  * Complex endpoint definition exercising all primitive types, nested objects, and arrays.
  */
 const complexDefinition: EndpointDefinitionFormat = {
-  version: "1.0",
+  version: "2.0",
   tableName: "user_events",
   catalog: "analytics",
   schema: "tracking",
   mutation: {
     loadStrategy: "full_load",
     basePath: "warehouse/analytics/tracking/user_events",
-    partitioning: true,
-    partitioningFormat: "year/month/day",
+    partitioning: "event_date:year/event_date:month/event_date:day",
   },
   fields: [
     { name: "event_id", type: "String" },
@@ -79,15 +79,14 @@ const complexDefinition: EndpointDefinitionFormat = {
  * Endpoint definition with partitioning config (non-full_load strategy).
  */
 const partitionedDefinition: EndpointDefinitionFormat = {
-  version: "1.0",
+  version: "2.0",
   tableName: "partitioned_events",
   catalog: "analytics",
   schema: "tracking",
   mutation: {
     loadStrategy: "append",
     basePath: "warehouse/analytics/tracking/partitioned_events",
-    partitioning: "event_date",
-    partitioningFormat: "year/month",
+    partitioning: "event_date:year/event_date:month",
   },
   fields: [
     { name: "event_id", type: "String" },
@@ -99,15 +98,14 @@ const partitionedDefinition: EndpointDefinitionFormat = {
  * Endpoint definition with full_load strategy (partitioning should be omitted).
  */
 const fullLoadDefinition: EndpointDefinitionFormat = {
-  version: "1.0",
+  version: "2.0",
   tableName: "full_load_events",
   catalog: "analytics",
   schema: "tracking",
   mutation: {
     loadStrategy: "full_load",
     basePath: "warehouse/analytics/tracking/full_load_events",
-    partitioning: "event_date",
-    partitioningFormat: "year/month",
+    partitioning: "event_date:year/event_date:month",
   },
   fields: [
     { name: "event_id", type: "String" },
@@ -116,22 +114,53 @@ const fullLoadDefinition: EndpointDefinitionFormat = {
 }
 
 /**
- * Endpoint definition with partitioning: true (timestamp mode).
+ * Endpoint definition with a write-timestamp auto-fill field (v2 replacement
+ * for the old `partitioning: true` timestamp mode): a top-level DateTime field
+ * carrying `options.autoFill` plus an explicit custom partition string that
+ * partitions by its derived time components.
  */
-const timestampPartitionedDefinition: EndpointDefinitionFormat = {
-  version: "1.0",
+const autoFillPartitionedDefinition: EndpointDefinitionFormat = {
+  version: "2.0",
   tableName: "timestamp_events",
   catalog: "analytics",
   schema: "tracking",
   mutation: {
     loadStrategy: "full_load_append",
     basePath: "warehouse/analytics/tracking/timestamp_events",
-    partitioning: true,
-    partitioningFormat: "year/month/day",
+    partitioning: "load_timestamp:year/load_timestamp:month",
   },
   fields: [
     { name: "event_id", type: "String" },
-    { name: "timestamp", type: "DateTime" },
+    {
+      name: "load_timestamp",
+      type: "DateTime",
+      options: { autoFill: "write_timestamp" },
+    },
+  ],
+}
+
+/**
+ * Endpoint definition with a write-timestamp auto-fill field but
+ * `partitioning: false` (C10): the field is still populated and its column +
+ * companions still exist, but records are written flat (no partition path).
+ */
+const autoFillUnpartitionedDefinition: EndpointDefinitionFormat = {
+  version: "2.0",
+  tableName: "flat_timestamp_events",
+  catalog: "analytics",
+  schema: "tracking",
+  mutation: {
+    loadStrategy: "append",
+    basePath: "warehouse/analytics/tracking/flat_timestamp_events",
+    partitioning: false,
+  },
+  fields: [
+    { name: "event_id", type: "String" },
+    {
+      name: "load_timestamp",
+      type: "DateTime",
+      options: { autoFill: "write_timestamp" },
+    },
   ],
 }
 
@@ -151,8 +180,8 @@ describe("end-to-end generation (integration)", () => {
     }
   })
 
-  describe("all 6 output files are written correctly", () => {
-    it("should generate all 6 expected files for a complex definition", async () => {
+  describe("all output files are written correctly", () => {
+    it("should generate all expected files and no JSON files for a complex definition", async () => {
       await generateEndpoint({
         definition: complexDefinition,
         outputDir,
@@ -164,8 +193,7 @@ describe("end-to-end generation (integration)", () => {
         "interface.ts",
         "query-schema.ts",
         "mutation-schema.ts",
-        "json-schema.json",
-        "endpoint.json",
+        "endpoint.ts",
       ]
 
       for (const fileName of expectedFiles) {
@@ -173,6 +201,13 @@ describe("end-to-end generation (integration)", () => {
           existsSync(path.join(outputDir, fileName)),
           `Expected ${fileName} to exist in output directory`
         ).toBeTruthy()
+      }
+
+      for (const fileName of ["json-schema.json", "endpoint.json"]) {
+        expect(
+          existsSync(path.join(outputDir, fileName)),
+          `Expected ${fileName} to be absent from the output directory`
+        ).toBeFalsy()
       }
     })
   })
@@ -300,141 +335,78 @@ describe("end-to-end generation (integration)", () => {
     })
   })
 
-  describe("json-schema.json is valid JSON Schema Draft-07", () => {
-    it("should be valid JSON with $schema pointing to draft-07", async () => {
+  describe("endpoint.ts holds the definition", () => {
+    it("should start with the generated header and call defineEndpoint", async () => {
       await generateEndpoint({
         definition: complexDefinition,
         outputDir,
         skipRegistry: true,
       })
 
-      const jsonSchemaContent = await readFile(
-        path.join(outputDir, "json-schema.json"),
+      const content = await readFile(
+        path.join(outputDir, "endpoint.ts"),
         "utf-8"
       )
 
-      const parsed = JSON.parse(jsonSchemaContent)
-
-      expect(parsed.$schema).toBe("https://json-schema.org/draft-07/schema#")
-      expect(parsed.type).toBe("object")
-      expect(parsed.properties).toBeDefined()
-      expect(parsed.additionalProperties).toBeFalsy()
+      expect(
+        content.startsWith("// Generated by lakeql-cli. Do not edit.\n")
+      ).toBeTruthy()
+      expect(content).toContain(
+        'import { defineEndpoint } from "@lakeql/endpoint"'
+      )
+      expect(content).toContain("export default defineEndpoint(")
     })
 
-    it("should contain properties matching the input field definitions", async () => {
+    it("should keep nested structure and the partition segments", async () => {
       await generateEndpoint({
         definition: complexDefinition,
         outputDir,
         skipRegistry: true,
       })
 
-      const jsonSchemaContent = await readFile(
-        path.join(outputDir, "json-schema.json"),
+      const content = await readFile(
+        path.join(outputDir, "endpoint.ts"),
         "utf-8"
       )
 
-      const parsed = JSON.parse(jsonSchemaContent)
-
-      // Verify top-level fields are present
-      expect(parsed.properties.event_id).toBeDefined()
-      expect(parsed.properties.timestamp).toBeDefined()
-      expect(parsed.properties.user_count).toBeDefined()
-      expect(parsed.properties.score).toBeDefined()
-      expect(parsed.properties.is_active).toBeDefined()
-      expect(parsed.properties.metadata).toBeDefined()
-      expect(parsed.properties.tags).toBeDefined()
-      expect(parsed.properties.dimensions).toBeDefined()
-
-      // Verify type mappings
-      expect(parsed.properties.event_id.type).toBe("string")
-      expect(parsed.properties.user_count.type).toBe("integer")
-      expect(parsed.properties.score.type).toBe("number")
-      expect(parsed.properties.is_active.type).toBe("boolean")
-      expect(parsed.properties.timestamp.format).toBe("date-time")
-      expect(parsed.properties.event_date.format).toBe("date")
-
-      // Verify nested object
-      expect(parsed.properties.metadata.type).toBe("object")
-      expect(parsed.properties.metadata.additionalProperties).toBeFalsy()
-
-      // Verify array of primitives
-      expect(parsed.properties.tags.type).toBe("array")
-      expect(parsed.properties.tags.items.type).toBe("string")
-
-      // Verify array of objects
-      expect(parsed.properties.dimensions.type).toBe("array")
-      expect(parsed.properties.dimensions.items.type).toBe("object")
+      for (const name of [
+        "user_events",
+        "metadata",
+        "nested_obj",
+        "deep_field",
+        "tags",
+        "dimensions",
+      ]) {
+        expect(content).toContain(name)
+      }
+      expect(content).toContain(
+        'partitioning: ["event_date:year", "event_date:month", "event_date:day"]'
+      )
     })
   })
 
-  describe("endpoint.json matches the input definition", () => {
-    it("should be valid JSON matching the input definition", async () => {
+  describe("query-schema.ts and mutation-schema.ts derive the schema at load", () => {
+    it("should import ./endpoint instead of a JSON Schema file", async () => {
       await generateEndpoint({
         definition: complexDefinition,
         outputDir,
         skipRegistry: true,
       })
 
-      const customEndpointContent = await readFile(
-        path.join(outputDir, "endpoint.json"),
-        "utf-8"
+      const contents = await Promise.all(
+        ["query-schema.ts", "mutation-schema.ts"].map((fileName) =>
+          readFile(path.join(outputDir, fileName), "utf-8")
+        )
       )
 
-      const parsed = JSON.parse(customEndpointContent)
-
-      expect(parsed.version).toBe("1.0")
-      expect(parsed.tableName).toBe("user_events")
-      expect(parsed.catalog).toBe("analytics")
-      expect(parsed.schema).toBe("tracking")
-      expect(parsed.fields).toHaveLength(complexDefinition.fields.length)
-    })
-
-    it("should preserve nested object structure in endpoint.json", async () => {
-      await generateEndpoint({
-        definition: complexDefinition,
-        outputDir,
-        skipRegistry: true,
-      })
-
-      const customEndpointContent = await readFile(
-        path.join(outputDir, "endpoint.json"),
-        "utf-8"
-      )
-
-      const parsed = JSON.parse(customEndpointContent)
-
-      // Verify nested object
-      const metadataField = parsed.fields.find(
-        (f: { name: string }) => f.name === "metadata"
-      )
-      expect(metadataField).toBeDefined()
-      expect(metadataField.type).toBe("Object")
-      expect(metadataField.fields).toHaveLength(3)
-
-      // Verify deeply nested object
-      const nestedObj = metadataField.fields.find(
-        (f: { name: string }) => f.name === "nested_obj"
-      )
-      expect(nestedObj).toBeDefined()
-      expect(nestedObj.type).toBe("Object")
-      expect(nestedObj.fields).toHaveLength(2)
-
-      // Verify array of primitives
-      const tagsField = parsed.fields.find(
-        (f: { name: string }) => f.name === "tags"
-      )
-      expect(tagsField).toBeDefined()
-      expect(tagsField.type).toBe("Array")
-      expect(tagsField.items.type).toBe("String")
-
-      // Verify array of objects
-      const dimensionsField = parsed.fields.find(
-        (f: { name: string }) => f.name === "dimensions"
-      )
-      expect(dimensionsField).toBeDefined()
-      expect(dimensionsField.type).toBe("Array")
-      expect(dimensionsField.items.type).toBe("Object")
-      expect(dimensionsField.items.fields).toHaveLength(2)
+      for (const content of contents) {
+        expect(content).toContain('import definition from "./endpoint"')
+        expect(content).toContain("endpointJsonSchema(definition)")
+        expect(content).toContain("endpointFieldMap(definition)")
+        expect(content).not.toContain("json-schema.json")
+        expect(content).not.toContain("transformFields")
+        expect(content).not.toContain("dateFields")
+      }
     })
   })
 
@@ -447,7 +419,7 @@ describe("end-to-end generation (integration)", () => {
       })
 
       // Verify the result contains all expected files
-      expect(result.files.length).toBeGreaterThanOrEqual(6)
+      expect(result.files).toHaveLength(5)
       expect(result.outputDir).toBe(outputDir)
 
       // Verify file names in the result
@@ -456,8 +428,9 @@ describe("end-to-end generation (integration)", () => {
       expect(fileNames).toContain("interface.ts")
       expect(fileNames).toContain("query-schema.ts")
       expect(fileNames).toContain("mutation-schema.ts")
-      expect(fileNames).toContain("json-schema.json")
-      expect(fileNames).toContain("endpoint.json")
+      expect(fileNames).toContain("endpoint.ts")
+      expect(fileNames).not.toContain("json-schema.json")
+      expect(fileNames).not.toContain("endpoint.json")
     })
 
     it("should generate non-empty content for all files", async () => {
@@ -478,7 +451,7 @@ describe("end-to-end generation (integration)", () => {
 
   describe("namePrefix propagates to generated names end to end", () => {
     const prefixDefinition: EndpointDefinitionFormat = {
-      version: "1.0",
+      version: "2.0",
       tableName: "order_line_items",
       catalog: "analytics",
       schema: "analytics_sales",
@@ -552,7 +525,7 @@ describe("end-to-end generation (integration)", () => {
   })
 
   describe("config.ts includes partitioning fields for non-full_load strategies", () => {
-    it("should include partitioning and partitioningFormat in config.ts when loadStrategy is append", async () => {
+    it("should include partitioning in config.ts when loadStrategy is append", async () => {
       await generateEndpoint({
         definition: partitionedDefinition,
         outputDir,
@@ -565,14 +538,15 @@ describe("end-to-end generation (integration)", () => {
       )
 
       expect(configContent).toContain("partitioning")
-      expect(configContent).toContain('"event_date"')
-      expect(configContent).toContain("partitioningFormat")
-      expect(configContent).toContain('"year/month"')
+      expect(configContent).toMatch(
+        /partitioning: \[\s*\{ column: "event_date", component: "year" \},\s*\{ column: "event_date", component: "month" \},?\s*\]/u
+      )
+      expect(configContent).not.toContain("partitioningFormat")
     })
 
-    it("should include partitioning: true in config.ts when timestamp partitioning is used", async () => {
+    it("should include the auto-fill partition segments in config.ts", async () => {
       await generateEndpoint({
-        definition: timestampPartitionedDefinition,
+        definition: autoFillPartitionedDefinition,
         outputDir,
         skipRegistry: true,
       })
@@ -583,12 +557,15 @@ describe("end-to-end generation (integration)", () => {
       )
 
       expect(configContent).toContain("partitioning")
-      expect(configContent).toContain("true")
-      expect(configContent).toContain("partitioningFormat")
-      expect(configContent).toContain('"year/month/day"')
+      expect(configContent).toMatch(
+        /\{ column: "load_timestamp", component: "year" \}/u
+      )
+      expect(configContent).toMatch(
+        /\{ column: "load_timestamp", component: "month" \}/u
+      )
     })
 
-    it("should NOT include partitioning or partitioningFormat in config.ts when loadStrategy is full_load", async () => {
+    it("should NOT include partitioning in config.ts when loadStrategy is full_load", async () => {
       await generateEndpoint({
         definition: fullLoadDefinition,
         outputDir,
@@ -601,7 +578,132 @@ describe("end-to-end generation (integration)", () => {
       )
 
       expect(configContent).not.toContain("partitioning")
-      expect(configContent).not.toContain("partitioningFormat")
+    })
+  })
+
+  describe("auto-fill field codegen (task 2.6)", () => {
+    it("query-schema + interface + derived JSON Schema include the auto-fill field and its companions", async () => {
+      await generateEndpoint({
+        definition: autoFillPartitionedDefinition,
+        outputDir,
+        skipRegistry: true,
+      })
+
+      const [querySchema, interfaceContent] = await Promise.all([
+        readFile(path.join(outputDir, "query-schema.ts"), "utf-8"),
+        readFile(path.join(outputDir, "interface.ts"), "utf-8"),
+      ])
+
+      // Query type exposes the primary field + both companions (never excluded).
+      for (const name of [
+        "load_timestamp",
+        "load_timestamp_year",
+        "load_timestamp_month",
+      ]) {
+        expect(querySchema).toContain(name)
+        expect(interfaceContent).toContain(name)
+      }
+
+      // The JSON Schema derived at load (the DDL source) carries the companions too.
+      const jsonSchema = endpointJsonSchema(autoFillPartitionedDefinition)
+      expect(jsonSchema.properties?.["load_timestamp"]).toBeDefined()
+      expect(jsonSchema.properties?.["load_timestamp_year"]).toStrictEqual({
+        type: "integer",
+      })
+      expect(jsonSchema.properties?.["load_timestamp_month"]).toStrictEqual({
+        type: "integer",
+      })
+    })
+
+    it("mutation input excludes the auto-fill field and its companions", async () => {
+      await generateEndpoint({
+        definition: autoFillPartitionedDefinition,
+        outputDir,
+        skipRegistry: true,
+      })
+
+      const mutationSchema = await readFile(
+        path.join(outputDir, "mutation-schema.ts"),
+        "utf-8"
+      )
+
+      // The input type still carries the client-supplied field...
+      expect(mutationSchema).toContain("event_id")
+      // ...but never the auto-fill field or its derived companions.
+      expect(mutationSchema).not.toContain("load_timestamp_year")
+      expect(mutationSchema).not.toContain("load_timestamp_month")
+      // The bare field name may appear only inside the autoFillFields config
+      // entry; assert it is absent from the input type fields block.
+      const inputBlock = mutationSchema.slice(
+        0,
+        mutationSchema.indexOf("mutationFields")
+      )
+      expect(inputBlock).not.toContain("load_timestamp")
+    })
+
+    it("threads autoFillFields into storageConfig", async () => {
+      await generateEndpoint({
+        definition: autoFillPartitionedDefinition,
+        outputDir,
+        skipRegistry: true,
+      })
+
+      const configContent = await readFile(
+        path.join(outputDir, "config.ts"),
+        "utf-8"
+      )
+
+      expect(configContent).toContain("autoFillFields")
+      expect(configContent).toContain('"load_timestamp"')
+      expect(configContent).toContain('"write_timestamp"')
+    })
+
+    it("keeps companions present with partitioning: false (C10 — not gated on partitioning)", async () => {
+      await generateEndpoint({
+        definition: autoFillUnpartitionedDefinition,
+        outputDir,
+        skipRegistry: true,
+      })
+
+      const [interfaceContent, configContent] = await Promise.all([
+        readFile(path.join(outputDir, "interface.ts"), "utf-8"),
+        readFile(path.join(outputDir, "config.ts"), "utf-8"),
+      ])
+
+      const jsonSchema = endpointJsonSchema(autoFillUnpartitionedDefinition)
+      expect(jsonSchema.properties?.["load_timestamp_year"]).toStrictEqual({
+        type: "integer",
+      })
+      expect(jsonSchema.properties?.["load_timestamp_month"]).toStrictEqual({
+        type: "integer",
+      })
+      expect(interfaceContent).toContain("load_timestamp_year")
+      // storageConfig still carries autoFillFields and partitioning: false.
+      expect(configContent).toContain("autoFillFields")
+      expect(configContent).toContain("partitioning: false")
+    })
+
+    it("emits NO auto-fill companions when there is no auto-fill field", async () => {
+      await generateEndpoint({
+        definition: partitionedDefinition,
+        outputDir,
+        skipRegistry: true,
+      })
+
+      const configContent = await readFile(
+        path.join(outputDir, "config.ts"),
+        "utf-8"
+      )
+      const queryContent = await readFile(
+        path.join(outputDir, "query-schema.ts"),
+        "utf-8"
+      )
+
+      const jsonSchema = endpointJsonSchema(partitionedDefinition)
+      expect(jsonSchema.properties?.["event_date_year"]).toBeUndefined()
+      expect(jsonSchema.properties?.["event_date_month"]).toBeUndefined()
+      expect(queryContent).not.toContain("event_date_year")
+      expect(configContent).not.toContain("autoFillFields")
     })
   })
 })

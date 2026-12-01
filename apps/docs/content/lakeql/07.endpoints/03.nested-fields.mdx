@@ -12,7 +12,7 @@ An `Object` field nests its own `fields` array. That array has the same shape as
 
 ```json
 {
-  "version": "1.0",
+  "version": "2.0",
   "catalog": "hive",
   "schema": "sales",
   "tableName": "customers",
@@ -49,7 +49,7 @@ or an `Object` with its own `fields` array:
 
 ```json
 {
-  "version": "1.0",
+  "version": "2.0",
   "catalog": "hive",
   "schema": "sales",
   "tableName": "orders",
@@ -74,5 +74,25 @@ or an `Object` with its own `fields` array:
   ]
 }
 ```
+
+## Column per level
+
+Every field at every level has its own `name` and optional `column`. A nested `column` is the name of the field inside the stored struct, not a path. The generated code maps the API name to the column at each level, for reads and writes alike, so a nested field can be exposed under a different name than its struct field:
+
+```json
+{
+  "name": "address",
+  "type": "Object",
+  "column": "Address",
+  "fields": [
+    { "name": "street", "type": "String", "column": "Street Name" },
+    { "name": "city", "type": "String" }
+  ]
+}
+```
+
+Names and columns must each be unique within their own level. Two fields at different levels may share a name or a column.
+
+The Hive metastore stores struct field names in lower case and rejects `-` in them, even when quoted. A storage write with a `-` in a nested column fails before upload and names the field. Pick another `column` for it.
 
 `Object` and `Array` fields nest recursively. An `Object` field inside an `Array`'s `items` can itself contain further `Object` or `Array` fields, to whatever depth your table structure needs.

@@ -139,13 +139,10 @@ export function createSqlReadStrategy(
           direction: "asc" | "desc"
         }[],
         paging: { limit, offset },
-        transformFields: input.transformFields
-          ? Object.fromEntries(Object.entries(input.transformFields))
-          : undefined,
-        dateFields: [...input.dateFields],
+        fields: input.fields,
       })
 
-      const { sql } = compiled
+      const { sql, parameters } = compiled
 
       // 5. Resolve request auth
       const { requestAuth, options } = await resolveAuth(
@@ -153,28 +150,31 @@ export function createSqlReadStrategy(
         input.context
       )
 
-      // 6. Execute the query
-      const rows = await dataSource.query({ sql, requestAuth, options })
+      // 6. Execute the query; filter values travel as bind parameters
+      const rows = await dataSource.query({
+        sql,
+        ...(parameters.length > 0 ? { parameters } : {}),
+        requestAuth,
+        options,
+      })
 
       // 7. Normalize the response
       const normalizationInput: ResponseNormalizationInput = {
         response: rows,
         selectFields: input.selectFields,
-        transformFields: input.transformFields,
-        dateFields: input.dateFields,
+        fields: input.fields,
         schema: input.schema,
       }
       const normalized =
         normalizer.normalize<Record<string, unknown>>(normalizationInput)
 
       // 7b. Apply schema-aware transformation to the keyed records.
-      // transformFields maps source field names to result aliases; the
-      // transformer applies it at every schema level (nested fields that
-      // SQL aliases cannot reach).
+      // The field map renames columns to API names at every schema level
+      // (nested fields that SQL aliases cannot reach).
       const transformed = transformRecords({
         records: normalized.data,
         schema: input.schema as TransformSchema,
-        fieldMapping: input.transformFields,
+        fields: input.fields,
       })
 
       // 8. Construct final pageInfo from actual totalCount

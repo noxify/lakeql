@@ -47,9 +47,9 @@ function createTableDefinition(
     tableName: "events",
     externalLocation: "s3a://my-bucket/warehouse/events/latest.parquet/",
     columns: [
-      { name: "id", type: "VARCHAR" },
-      { name: "name", type: "VARCHAR" },
-      { name: "created_at", type: "TIMESTAMP" },
+      { name: "id", type: { kind: "scalar", name: "VARCHAR" } },
+      { name: "name", type: { kind: "scalar", name: "VARCHAR" } },
+      { name: "created_at", type: { kind: "scalar", name: "TIMESTAMP(3)" } },
     ],
     ...overrides,
   }
@@ -322,48 +322,91 @@ describe(createHiveTableManager, () => {
       })
     })
 
-    it("rejects a column type that tries to break out of the type position", async () => {
+    it("quotes nested field names so a hostile name stays inside its identifier", async () => {
       const manager = createHiveTableManager({
         dataSource: mockDataSource,
         files: createMockFiles("s3", "my-bucket"),
       })
+      const hostile = "x\" VARCHAR) WITH (external_location='x'); --"
+      await manager.createTable(
+        createTableDefinition({
+          columns: [
+            {
+              name: "meta",
+              type: {
+                kind: "row",
+                fields: [
+                  { name: hostile, type: { kind: "scalar", name: "VARCHAR" } },
+                ],
+              },
+            },
+          ],
+        })
+      )
+      const [call] = vi.mocked(mockDataSource.query).mock.calls
+      expect(call?.[0].sql).toContain(
+        '"meta" ROW("x"" VARCHAR) WITH (external_location=\'x\'); --" VARCHAR)'
+      )
+    })
 
-      // A hostile `type` string: close the column list and inject a WITH clause.
-      // It must never reach the data source as DDL.
+    it("rejects a scalar outside the closed set before any DDL runs", async () => {
+      const manager = createHiveTableManager({
+        dataSource: mockDataSource,
+        files: createMockFiles("s3", "my-bucket"),
+      })
       await expect(
         manager.createTable(
           createTableDefinition({
             columns: [
-              { name: "id", type: "VARCHAR) WITH (external_location='x'" },
+              {
+                name: "id",
+                type: {
+                  kind: "scalar",
+                  name: "VARCHAR) WITH (x" as unknown as "VARCHAR",
+                },
+              },
             ],
           })
         )
-      ).rejects.toThrow("Unsupported characters in column type")
-
+      ).rejects.toThrow("Unsupported scalar column type")
       expect(mockDataSource.query).not.toHaveBeenCalled()
     })
 
-    it("allows composite column types (ARRAY, ROW)", async () => {
+    it("renders composite column types (ARRAY, ROW) with quoted field names", async () => {
       const manager = createHiveTableManager({
         dataSource: mockDataSource,
         files: createMockFiles("s3", "my-bucket"),
       })
-
       await manager.createTable(
         createTableDefinition({
           columns: [
-            { name: "tags", type: "ARRAY(VARCHAR)" },
-            { name: "meta", type: "ROW(id BIGINT, label VARCHAR)" },
+            {
+              name: "tags",
+              type: {
+                kind: "array",
+                item: { kind: "scalar", name: "VARCHAR" },
+              },
+            },
+            {
+              name: "meta",
+              type: {
+                kind: "row",
+                fields: [
+                  { name: "id", type: { kind: "scalar", name: "BIGINT" } },
+                  { name: "Label", type: { kind: "scalar", name: "VARCHAR" } },
+                ],
+              },
+            },
           ],
         })
       )
-
       const [call] = vi.mocked(mockDataSource.query).mock.calls
       expect(call?.[0].sql).toContain('"tags" ARRAY(VARCHAR)')
-      expect(call?.[0].sql).toContain('"meta" ROW(id BIGINT, label VARCHAR)')
+      expect(call?.[0].sql).toContain(
+        '"meta" ROW("id" BIGINT, "Label" VARCHAR)'
+      )
     })
   })
-
   // ─── dropTable ───────────────────────────────────────────────────────────
 
   describe("dropTable", () => {

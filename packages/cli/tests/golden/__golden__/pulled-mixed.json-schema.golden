@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "1abc": {
+      "type": "string"
+    },
+    "Event Time": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "Größe": {
+      "type": "string"
+    },
+    "Order Date": {
+      "format": "date",
+      "type": "string"
+    },
+    "Order-Line": {
+      "type": "string"
+    },
+    "Price (EUR)": {
+      "type": "number"
+    },
+    "_id": {
+      "type": "string"
+    },
+    "active": {
+      "type": "boolean"
+    },
+    "amount": {
+      "type": "number"
+    },
+    "items": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "Sku Code": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "order__line": {
+      "type": "string"
+    },
+    "order_id": {
+      "type": "integer"
+    },
+    "shipping": {
+      "additionalProperties": false,
+      "properties": {
+        "Postal-Code": {
+          "type": "integer"
+        },
+        "Street--Name(x)": {
+          "type": "string"
+        },
+        "city": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "value_": {
+      "type": "string"
+    }
+  },
+  "type": "object"
+}

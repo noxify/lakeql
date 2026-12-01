@@ -10,6 +10,17 @@ import {
 } from "./ast-builders"
 
 /**
+ * One directory level of the partition layout in the generated storage
+ * config: a real column and, for date columns, the date component to use.
+ */
+export interface PartitionSegmentProps {
+  /** The effective column the segment reads from each record. */
+  column: string
+  /** The date component, when the segment partitions by a date part. */
+  component?: string
+}
+
+/**
  * Storage configuration for the mutation write pipeline.
  * Only contains per-endpoint concerns — infrastructure fields (bucket, type, region, endpoint)
  * are now part of the DataSource storage config.
@@ -17,12 +28,24 @@ import {
 export interface StorageConfigProps {
   /** The load strategy for the write pipeline. */
   loadStrategy: string
-  /** Base path for endpoint data. */
-  basePath: string
-  /** Partitioning mode (true, false, or field name string). */
-  partitioning?: boolean | string
-  /** Partition format granularity. */
-  partitioningFormat?: string
+  /**
+   * The write method the endpoint was generated for. Always emitted so the
+   * runtime can reject a data source whose write strategy differs.
+   */
+  writeMethod: "storage" | "insert"
+  /** Base path for endpoint data. Emitted only when present (storage). */
+  basePath?: string
+  /**
+   * Partitioning: `false` (off) or the directory levels as segments over the
+   * real columns. A write-timestamp column is an explicit `autoFill` field.
+   */
+  partitioning?: false | readonly PartitionSegmentProps[]
+  /**
+   * Declared auto-fill directives threaded into the generated `storageConfig`
+   * so the runtime populates these columns on every schema-writing load.
+   * `name` is the effective column of the auto-fill field.
+   */
+  autoFillFields?: { name: string; kind: "write_timestamp" }[]
 }
 
 /**
@@ -114,32 +137,68 @@ export function generateConfig(props: GenerateConfigProps) {
   // Generate storageConfig when mutation pipeline is configured
   if (storageConfig) {
     const storageProperties: ts.PropertyAssignment[] = [
+      property("writeMethod", stringLiteral(storageConfig.writeMethod)),
       property("loadStrategy", stringLiteral(storageConfig.loadStrategy)),
-      property("basePath", stringLiteral(storageConfig.basePath)),
     ]
 
+    if (storageConfig.basePath !== undefined) {
+      storageProperties.push(
+        property("basePath", stringLiteral(storageConfig.basePath))
+      )
+    }
+
     if (storageConfig.partitioning !== undefined) {
-      if (typeof storageConfig.partitioning === "boolean") {
+      if (storageConfig.partitioning === false) {
         storageProperties.push(
-          property(
-            "partitioning",
-            storageConfig.partitioning
-              ? ts.factory.createTrue()
-              : ts.factory.createFalse()
-          )
+          property("partitioning", ts.factory.createFalse())
         )
       } else {
         storageProperties.push(
-          property("partitioning", stringLiteral(storageConfig.partitioning))
+          property(
+            "partitioning",
+            ts.factory.createArrayLiteralExpression(
+              storageConfig.partitioning.map((segment) =>
+                objectLiteral(
+                  [
+                    property("column", stringLiteral(segment.column)),
+                    ...(segment.component === undefined
+                      ? []
+                      : [
+                          property(
+                            "component",
+                            stringLiteral(segment.component)
+                          ),
+                        ]),
+                  ],
+                  false
+                )
+              ),
+              false
+            )
+          )
         )
       }
     }
 
-    if (storageConfig.partitioningFormat) {
+    if (
+      storageConfig.autoFillFields &&
+      storageConfig.autoFillFields.length > 0
+    ) {
       storageProperties.push(
         property(
-          "partitioningFormat",
-          stringLiteral(storageConfig.partitioningFormat)
+          "autoFillFields",
+          ts.factory.createArrayLiteralExpression(
+            storageConfig.autoFillFields.map((entry) =>
+              objectLiteral(
+                [
+                  property("name", stringLiteral(entry.name)),
+                  property("kind", stringLiteral(entry.kind)),
+                ],
+                false
+              )
+            ),
+            false
+          )
         )
       )
     }

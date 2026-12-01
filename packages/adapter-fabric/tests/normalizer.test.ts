@@ -14,8 +14,7 @@ function input(
   return {
     response: [],
     selectFields: ["id", "name"],
-    transformFields: {},
-    dateFields: [],
+    fields: [],
     schema: null,
     ...overrides,
   }
@@ -90,7 +89,9 @@ describe("Fabric response normalizer", () => {
       const result = fabricResponseNormalizer.normalize(
         input({
           response: [row({ id: 1, created_at: 1000 })],
-          dateFields: ["created_at"],
+          fields: [
+            { column: "created_at", name: "created_at", type: "DateTime" },
+          ],
         })
       )
       const record = result.data[0] as Record<string, unknown>

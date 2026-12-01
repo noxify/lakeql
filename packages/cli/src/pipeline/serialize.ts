@@ -1,6 +1,10 @@
+import { deepSortKeys } from "@lakeql/schema-generator/json-schema"
+
 /**
  * Deterministic JSON serializer that produces byte-identical output
  * for the same logical input regardless of key insertion order.
+ *
+ * Key sorting is `deepSortKeys` from `@lakeql/schema-generator/json-schema`.
  *
  * Output guarantees:
  * - Recursively sorted keys (lexicographic) at all nesting levels
@@ -8,29 +12,6 @@
  * - LF line endings exclusively (no \r\n)
  * - Single trailing newline character
  */
-
-/**
- * Recursively sorts all object keys in a value at every nesting level.
- * Arrays preserve element order but objects within arrays are also sorted.
- */
-function deepSortKeys(value: unknown): unknown {
-  if (value === null || typeof value !== "object") {
-    return value
-  }
-
-  if (Array.isArray(value)) {
-    return value.map(deepSortKeys)
-  }
-
-  const sorted: Record<string, unknown> = {}
-  const keys = Object.keys(value as Record<string, unknown>).toSorted()
-
-  for (const key of keys) {
-    sorted[key] = deepSortKeys((value as Record<string, unknown>)[key])
-  }
-
-  return sorted
-}
 
 /**
  * Produces deterministic JSON with:

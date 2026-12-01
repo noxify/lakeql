@@ -1,0 +1,125 @@
+{
+  "names": {
+    "queryName": "analyticsSalesOrderLineItems",
+    "mutationName": [
+      "createanalyticsSalesOrderLineItems"
+    ]
+  },
+  "types": {
+    "AnalyticsSales_OrderLineItems": {
+      "kind": "object",
+      "fields": [
+        [
+          "_2023",
+          "Float"
+        ],
+        [
+          "_2024",
+          "Float"
+        ],
+        [
+          "order_id",
+          "Int"
+        ],
+        [
+          "status",
+          "String"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsConnection": {
+      "kind": "object",
+      "fields": [
+        [
+          "totalCount",
+          "Int"
+        ],
+        [
+          "pageInfo",
+          "PageInfo"
+        ],
+        [
+          "nodes",
+          "[AnalyticsSales_OrderLineItems]"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsFilterInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "_2023",
+          "FloatFieldComparison"
+        ],
+        [
+          "_2024",
+          "FloatFieldComparison"
+        ],
+        [
+          "order_id",
+          "IntFieldComparison"
+        ],
+        [
+          "status",
+          "StringFieldComparison"
+        ],
+        [
+          "and",
+          "[AnalyticsSales_OrderLineItemsFilterInput]"
+        ],
+        [
+          "or",
+          "[AnalyticsSales_OrderLineItemsFilterInput]"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsSortFields": {
+      "kind": "enum",
+      "fields": [],
+      "values": [
+        "_2023",
+        "_2024",
+        "order_id",
+        "status"
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsSortOrder": {
+      "kind": "input",
+      "fields": [
+        [
+          "field",
+          "AnalyticsSales_OrderLineItemsSortFields!"
+        ],
+        [
+          "direction",
+          "SortDirection!"
+        ]
+      ]
+    }
+  },
+  "duplicateTypes": [],
+  "interfaces": {
+    "AnalyticsSales_OrderLineItemsInterface": [
+      "_2023",
+      "_2024",
+      "order_id",
+      "status"
+    ],
+    "TableDefinition": [
+      "_2023",
+      "_2024",
+      "order_id",
+      "status"
+    ]
+  },
+  "transformedColumns": [
+    [
+      "_2023",
+      "2023"
+    ],
+    [
+      "_2024",
+      "2024"
+    ]
+  ]
+}

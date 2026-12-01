@@ -217,7 +217,7 @@ describe(createTrinoWriteStrategy, () => {
           tableManager: mockTableManager,
           serializer: mockSerializer,
           partitioning: undefined,
-          partitioningFormat: undefined,
+          autoFillFields: undefined,
           keepShadowTables: undefined,
         },
       })
@@ -274,7 +274,11 @@ describe(createTrinoWriteStrategy, () => {
       )
     })
 
-    it("passes partitioning and partitioningFormat through", async () => {
+    it("passes partitioning through", async () => {
+      const segments = [
+        { column: "Event Time", component: "year" },
+        { column: "Region Code" },
+      ]
       const strategy = createTrinoWriteStrategy({
         files: mockFiles,
         dataSource: mockDataSource,
@@ -287,16 +291,114 @@ describe(createTrinoWriteStrategy, () => {
         config: {
           basePath: "warehouse/events",
           table: { catalog: "hive", schema: "db", tableName: "events" },
-          partitioning: true,
-          partitioningFormat: "year/month",
+          partitioning: segments,
+        },
+      })
+
+      expect(mockExecuteWritePipeline).toHaveBeenCalledWith(
+        expect.objectContaining({
+          config: expect.objectContaining({ partitioning: segments }),
+        })
+      )
+    })
+
+    it("rejects the 1.x string form of partitioning before the pipeline runs", async () => {
+      const strategy = createTrinoWriteStrategy({
+        files: mockFiles,
+        dataSource: mockDataSource,
+        serializer: mockSerializer,
+      })
+
+      await expect(
+        strategy.write({
+          records: [{ id: 1 }],
+          schema: {},
+          config: {
+            basePath: "warehouse/events",
+            table: { catalog: "hive", schema: "db", tableName: "events" },
+            partitioning: "event_date:year",
+          },
+        })
+      ).rejects.toThrow(/array of \{ column, component\? \} segments/u)
+      expect(mockExecuteWritePipeline).not.toHaveBeenCalled()
+    })
+
+    it("fails before the pipeline when a nested field name contains '-'", async () => {
+      const strategy = createTrinoWriteStrategy({
+        files: mockFiles,
+        dataSource: mockDataSource,
+        serializer: mockSerializer,
+      })
+
+      await expect(
+        strategy.write({
+          records: [],
+          schema: {
+            type: "object",
+            properties: {
+              shipping: {
+                type: "object",
+                properties: { "Order-Line": { type: "string" } },
+              },
+            },
+          },
+          config: {
+            basePath: "warehouse/events",
+            table: { catalog: "hive", schema: "db", tableName: "events" },
+          },
+        })
+      ).rejects.toThrow(/Hive does not allow '-'.*"shipping\.Order-Line"/u)
+      expect(mockExecuteWritePipeline).not.toHaveBeenCalled()
+    })
+
+    it("still writes a top-level column with '-'", async () => {
+      const strategy = createTrinoWriteStrategy({
+        files: mockFiles,
+        dataSource: mockDataSource,
+        serializer: mockSerializer,
+      })
+
+      await strategy.write({
+        records: [],
+        schema: {
+          type: "object",
+          properties: { "Top-Col": { type: "string" } },
+        },
+        config: {
+          basePath: "warehouse/events",
+          table: { catalog: "hive", schema: "db", tableName: "events" },
+        },
+      })
+
+      expect(mockExecuteWritePipeline).toHaveBeenCalledOnce()
+    })
+
+    it("forwards autoFillFields verbatim into executeWritePipeline (C4)", async () => {
+      const strategy = createTrinoWriteStrategy({
+        files: mockFiles,
+        dataSource: mockDataSource,
+        serializer: mockSerializer,
+      })
+
+      const autoFillFields = [
+        { name: "ingested_at", kind: "write_timestamp" as const },
+      ]
+
+      await strategy.write({
+        records: [{ id: 1 }],
+        schema: {},
+        config: {
+          basePath: "warehouse/events",
+          table: { catalog: "hive", schema: "db", tableName: "events" },
+          loadStrategy: "append",
+          autoFillFields,
         },
       })
 
       expect(mockExecuteWritePipeline).toHaveBeenCalledWith(
         expect.objectContaining({
           config: expect.objectContaining({
-            partitioning: true,
-            partitioningFormat: "year/month",
+            autoFillFields,
           }),
         })
       )
@@ -482,5 +584,66 @@ describe(createTrinoWriteStrategy, () => {
       expect((caught as { phase: string }).phase).toBe("ddl")
       expect((caught as { committed: boolean }).committed).toBeFalsy()
     })
+  })
+})
+
+function buildStrategy(dataSourceName?: string) {
+  return createTrinoWriteStrategy({
+    files: createMockFiles(),
+    dataSource: createMockDataSource(),
+    dataSourceName,
+    serializer: createMockSerializer(),
+  })
+}
+
+describe("createTrinoWriteStrategy - write method check", () => {
+  const table = { catalog: "hive", schema: "s", tableName: "t" }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockExecuteWritePipeline.mockResolvedValue()
+  })
+
+  it("rejects writeMethod insert before any storage call, naming the data source", async () => {
+    const strategy = buildStrategy("warehouse")
+
+    await expect(
+      strategy.write({
+        records: [{ id: 1 }],
+        schema: {},
+        config: { table, basePath: "p", writeMethod: "insert" },
+      })
+    ).rejects.toThrow(
+      /data source "warehouse" uses the storage write strategy/u
+    )
+
+    expect(mockExecuteWritePipeline).not.toHaveBeenCalled()
+  })
+
+  it("rejects writeMethod insert without a data source name", async () => {
+    await expect(
+      buildStrategy().write({
+        records: [],
+        schema: {},
+        config: { table, writeMethod: "insert" },
+      })
+    ).rejects.toThrow(/this data source uses the storage write strategy/u)
+  })
+
+  it("skips the check when writeMethod is absent or storage", async () => {
+    const strategy = buildStrategy("warehouse")
+
+    await strategy.write({
+      records: [{ id: 1 }],
+      schema: {},
+      config: { table, basePath: "p" },
+    })
+    await strategy.write({
+      records: [{ id: 1 }],
+      schema: {},
+      config: { table, basePath: "p", writeMethod: "storage" },
+    })
+
+    expect(mockExecuteWritePipeline).toHaveBeenCalledTimes(2)
   })
 })

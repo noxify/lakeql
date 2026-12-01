@@ -16,6 +16,7 @@ async function writeTemplatePackageJson(dir: string) {
     JSON.stringify({
       dependencies: {
         "@lakeql/api": "workspace:*",
+        "@lakeql/endpoint": "workspace:*",
         dedent: "workspace:*",
       },
       devDependencies: { "@lakeql/cli": "workspace:*" },
@@ -65,6 +66,9 @@ describe("updatePackageJson (preview SHA)", () => {
     expect(pkg.dependencies["@lakeql/api"]).toBe(
       "https://pkg.pr.new/noxify/lakeql/@lakeql/api@abc1234"
     )
+    expect(pkg.dependencies["@lakeql/endpoint"]).toBe(
+      "https://pkg.pr.new/noxify/lakeql/@lakeql/endpoint@abc1234"
+    )
     expect(pkg.devDependencies["@lakeql/cli"]).toBe(
       "https://pkg.pr.new/noxify/lakeql/@lakeql/cli@abc1234"
     )
@@ -79,9 +83,10 @@ describe("updatePackageJson (preview SHA)", () => {
     const pkg = await readGeneratedPackageJson(dir)
 
     expect(pkg.dependencies["@lakeql/api"]).toBe("^9.9.9")
+    expect(pkg.dependencies["@lakeql/endpoint"]).toBe("^9.9.9")
     expect(pkg.dependencies.dedent).toBe("^9.9.9")
     expect(pkg.devDependencies["@lakeql/cli"]).toBe("^9.9.9")
-    expect(mockFetch).toHaveBeenCalledTimes(3)
+    expect(mockFetch).toHaveBeenCalledTimes(4)
   })
 
   it("keeps workspace:* unchanged in local/dev mode regardless of the preview SHA", async () => {
@@ -92,6 +97,7 @@ describe("updatePackageJson (preview SHA)", () => {
     const pkg = await readGeneratedPackageJson(dir)
 
     expect(pkg.dependencies["@lakeql/api"]).toBe("workspace:*")
+    expect(pkg.dependencies["@lakeql/endpoint"]).toBe("workspace:*")
     expect(pkg.dependencies.dedent).toBe("workspace:*")
     expect(pkg.devDependencies["@lakeql/cli"]).toBe("workspace:*")
     expect(mockFetch).not.toHaveBeenCalled()

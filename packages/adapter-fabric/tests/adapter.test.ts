@@ -5,6 +5,7 @@ import { FabricDataSource } from "../src/adapter"
 
 interface CapturedQuery {
   sql: string
+  parameters?: readonly unknown[]
 }
 
 /**
@@ -16,12 +17,14 @@ function createFakeClient(rows: Record<string, unknown>[] = []): {
   calls: CapturedQuery[]
 } {
   const calls: CapturedQuery[] = []
-  const query = vi.fn<(props: { sql: string }) => Promise<unknown[]>>(
-    (props) => {
-      calls.push({ sql: props.sql })
-      return Promise.resolve(rows)
-    }
-  )
+  const query = vi.fn<(props: CapturedQuery) => Promise<unknown[]>>((props) => {
+    calls.push(
+      props.parameters === undefined
+        ? { sql: props.sql }
+        : { sql: props.sql, parameters: props.parameters }
+    )
+    return Promise.resolve(rows)
+  })
   const client = {
     query,
     close: vi.fn<() => Promise<void>>(() => Promise.resolve()),
@@ -30,6 +33,28 @@ function createFakeClient(rows: Record<string, unknown>[] = []): {
 }
 
 describe(FabricDataSource, () => {
+  describe("query()", () => {
+    it("forwards bind parameters to the client unchanged", async () => {
+      const { client, calls } = createFakeClient()
+      const ds = new FabricDataSource(client, "fabric-source")
+
+      await ds.query({ sql: "SELECT 1 WHERE [a] = @1", parameters: ["x"] })
+
+      expect(calls).toStrictEqual([
+        { sql: "SELECT 1 WHERE [a] = @1", parameters: ["x"] },
+      ])
+    })
+
+    it("sends no parameters when the query has none", async () => {
+      const { client, calls } = createFakeClient()
+      const ds = new FabricDataSource(client, "fabric-source")
+
+      await ds.query({ sql: "SELECT 1" })
+
+      expect(calls).toStrictEqual([{ sql: "SELECT 1" }])
+    })
+  })
+
   describe("schemas()", () => {
     it("selects schema_name from the catalog's INFORMATION_SCHEMA.SCHEMATA", async () => {
       const { client, calls } = createFakeClient()

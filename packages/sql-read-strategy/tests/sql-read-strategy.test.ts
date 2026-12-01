@@ -88,8 +88,11 @@ function validInput(adapter = ADAPTER): DataSourceReadInput {
     filter: {},
     paging: { page: 1, perPage: 10 },
     sorting: [],
-    transformFields: {},
-    dateFields: [],
+    fields: [
+      { column: "id", name: "id", type: "Integer" },
+      { column: "name", name: "name", type: "String" },
+      { column: "created", name: "created", type: "DateTime" },
+    ],
     schema: {},
     context: {},
   }
@@ -278,7 +281,7 @@ describe("read-time validation", () => {
     await expect(strategy.read(input)).resolves.toBeDefined()
   })
 
-  it("warns but does not throw on an unexpected filter shape", async () => {
+  it("warns about an unexpected filter shape before the query builder rejects it", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
 
     const strategy = createSqlReadStrategy({
@@ -291,7 +294,9 @@ describe("read-time validation", () => {
     const input = validInput()
     input.filter = "not-an-object" as unknown as Record<string, unknown>
 
-    await expect(strategy.read(input)).resolves.toBeDefined()
+    // The shape check only warns; the unknown "field" names then fail the
+    // field map lookup of the query builder.
+    await expect(strategy.read(input)).rejects.toThrow("Unknown field")
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("Unexpected filter shape")
     )
@@ -366,6 +371,51 @@ describe("orchestration", () => {
     expect(queryCalls[0]?.options).toStrictEqual(fixedOptions)
   })
 
+  it("forwards filter values as bind parameters, not in the SQL text", async () => {
+    const calls: { sql: string; parameters?: readonly unknown[] }[] = []
+    const ds = fakeDataSource(ADAPTER)
+    ds.query = (props) => {
+      calls.push({ sql: props.sql, parameters: props.parameters })
+      return Promise.resolve([])
+    }
+    const strategy = createSqlReadStrategy({
+      dataSource: ds,
+      resolveAuth: noopResolveAuth,
+      dialect: createMockDialect(ADAPTER),
+      normalizer: fakeNormalizer(ADAPTER),
+    })
+
+    await strategy.read({
+      ...validInput(),
+      filter: { name: { eq: "x' OR 1=1 --" } },
+    })
+
+    expect(calls).toHaveLength(1)
+    // Count CTE and records CTE each carry the filter once.
+    expect(calls[0]?.parameters).toStrictEqual(["x' OR 1=1 --", "x' OR 1=1 --"])
+    expect(calls[0]?.sql).not.toContain("OR 1=1")
+  })
+
+  it("omits parameters when the query has none", async () => {
+    let received: { parameters?: readonly unknown[] } | undefined
+    const ds = fakeDataSource(ADAPTER)
+    ds.query = (props) => {
+      received = props
+      return Promise.resolve([])
+    }
+    const strategy = createSqlReadStrategy({
+      dataSource: ds,
+      resolveAuth: noopResolveAuth,
+      dialect: createMockDialect(ADAPTER),
+      normalizer: fakeNormalizer(ADAPTER),
+    })
+
+    await strategy.read(validInput())
+
+    expect(received).toBeDefined()
+    expect(received).not.toHaveProperty("parameters")
+  })
+
   it("passes raw query rows and input metadata to normalizer", async () => {
     const normCalls: ResponseNormalizationInput[] = []
     const rows = [{ id: 1 }, { id: 2 }]
@@ -390,14 +440,13 @@ describe("orchestration", () => {
 
     const readInput = validInput()
     readInput.selectFields = ["id", "name"]
-    readInput.dateFields = ["created"]
 
     await strategy.read(readInput)
 
     expect(normCalls).toHaveLength(1)
     expect(normCalls[0]?.response).toBe(rows)
     expect(normCalls[0]?.selectFields).toBe(readInput.selectFields)
-    expect(normCalls[0]?.dateFields).toBe(readInput.dateFields)
+    expect(normCalls[0]?.fields).toBe(readInput.fields)
   })
 })
 
@@ -506,6 +555,15 @@ describe("result construction", () => {
     })
 
     const input = validInput()
+    input.fields = [
+      { column: "id", name: "id", type: "Integer" },
+      {
+        children: [{ column: "keep", name: "keep", type: "String" }],
+        column: "nested",
+        name: "nested",
+        type: "Object",
+      },
+    ]
     input.schema = {
       type: "object",
       properties: {

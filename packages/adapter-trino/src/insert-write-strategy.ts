@@ -13,23 +13,56 @@
  */
 
 import type {
+  ColumnTypeNode,
   DataSource,
   DataSourceWriteInput,
   DataSourceWriteStrategy,
   LoadStrategy,
 } from "@lakeql/datasource"
 
-import {
-  quoteIdentifier,
-  quoteQualifiedIdentifier,
-  sanitizeColumnType,
-} from "./sql-helpers"
+import { renderColumnType } from "./column-type"
+import { quoteIdentifier, quoteQualifiedIdentifier } from "./sql-helpers"
 import { renderValuesClause } from "./value-render"
+
+/**
+ * Rejects a write whose endpoint expects the storage method, or whose config
+ * carries values the insert strategy would otherwise silently ignore.
+ */
+function assertInputMatchesInsert(
+  config: DataSourceWriteInput["config"],
+  dataSourceName: string
+): void {
+  if (config.writeMethod === "storage") {
+    throw new Error(
+      `Endpoint expects writeMethod "storage", but data source "${dataSourceName}" uses the insert write strategy. Set writeConfig.strategy to "storage" for this data source, or use writeMethod "insert" in the endpoint.`
+    )
+  }
+
+  const unsupported: string[] = []
+  if (config.basePath !== undefined) {
+    unsupported.push("basePath")
+  }
+  if (
+    config.partitioning !== undefined &&
+    config.partitioning !== false &&
+    !(Array.isArray(config.partitioning) && config.partitioning.length === 0)
+  ) {
+    unsupported.push("partitioning")
+  }
+  if (config.autoFillFields && config.autoFillFields.length > 0) {
+    unsupported.push("autoFillFields")
+  }
+  if (unsupported.length > 0) {
+    throw new Error(
+      `Trino insert write for "${dataSourceName}" does not support ${unsupported.join(", ")}; these apply only to the storage write strategy. Remove them from the write config, or use the storage strategy.`
+    )
+  }
+}
 
 /** A JSON-schema-derived column with its Trino column type. */
 interface ColumnDef {
   name: string
-  type: string
+  type: ColumnTypeNode
 }
 
 /** Default number of rows per `INSERT ... VALUES` batch. */
@@ -66,32 +99,35 @@ interface SchemaLike {
 }
 
 /**
- * Maps a JSON-schema property to a Trino column type. Union types like
+ * Maps a JSON-schema property to a scalar column type node. Union types like
  * `["string", "null"]` resolve to their first non-null member.
  */
 function schemaTypeToTrino(prop: {
   type?: string | string[]
   format?: string
-}): string {
+}): ColumnTypeNode {
   const raw = Array.isArray(prop.type)
     ? (prop.type.find((t) => t !== "null") ?? "string")
     : (prop.type ?? "string")
-
   switch (raw) {
     case "integer": {
-      return "BIGINT"
+      return { kind: "scalar", name: "BIGINT" }
     }
     case "number": {
-      return "DOUBLE"
+      return { kind: "scalar", name: "DOUBLE" }
     }
     case "boolean": {
-      return "BOOLEAN"
+      return { kind: "scalar", name: "BOOLEAN" }
     }
     case "string": {
-      return prop.format === "date-time" ? "TIMESTAMP(3)" : "VARCHAR"
+      return {
+        kind: "scalar",
+        name: prop.format === "date-time" ? "TIMESTAMP(3)" : "VARCHAR",
+      }
     }
     default: {
-      return "VARCHAR"
+      // `object` and `array` stay VARCHAR on the insert path.
+      return { kind: "scalar", name: "VARCHAR" }
     }
   }
 }
@@ -114,6 +150,10 @@ export function createTrinoInsertWriteStrategy(
 
   return {
     async write(input: DataSourceWriteInput): Promise<void> {
+      // Checked before the empty-records return so a misconfiguration is
+      // never masked by an empty write.
+      assertInputMatchesInsert(input.config, dataSourceName)
+
       const loadStrategy: LoadStrategy = input.config.loadStrategy ?? "append"
       const target = input.config.table
 
@@ -129,6 +169,7 @@ export function createTrinoInsertWriteStrategy(
         )
       }
       const columnNames = columns.map((c) => c.name)
+      const records = coerceTimestamps(input.records, columns)
 
       assertCapabilities(dataSource, loadStrategy, config, dataSourceName)
 
@@ -137,20 +178,14 @@ export function createTrinoInsertWriteStrategy(
           if (config.autoCreateTable) {
             await createIfNotExists(dataSource, target, columns)
           }
-          await insertAll(
-            dataSource,
-            target,
-            input.records,
-            columnNames,
-            batchSize
-          )
+          await insertAll(dataSource, target, records, columnNames, batchSize)
           break
         }
         case "full_load": {
           await fullLoadSwap(
             dataSource,
             target,
-            input.records,
+            records,
             columns,
             batchSize,
             dataSourceName
@@ -170,7 +205,7 @@ export function createTrinoInsertWriteStrategy(
           await fullLoadSwap(
             dataSource,
             latest,
-            input.records,
+            records,
             columns,
             batchSize,
             dataSourceName
@@ -178,13 +213,7 @@ export function createTrinoInsertWriteStrategy(
           if (config.autoCreateTable) {
             await createIfNotExists(dataSource, all, columns)
           }
-          await insertAll(
-            dataSource,
-            all,
-            input.records,
-            columnNames,
-            batchSize
-          )
+          await insertAll(dataSource, all, records, columnNames, batchSize)
           break
         }
         default: {
@@ -195,6 +224,42 @@ export function createTrinoInsertWriteStrategy(
       }
     },
   }
+}
+
+/**
+ * Parses string values of `TIMESTAMP(3)` columns into `Date`s, so they render
+ * as `TIMESTAMP` literals instead of `VARCHAR` ones (GraphQL delivers DateTime
+ * input as an ISO string). Other values are kept as they are.
+ *
+ * @throws {TypeError} When a string is not a parseable date-time.
+ */
+function coerceTimestamps(
+  records: readonly Record<string, unknown>[],
+  columns: readonly ColumnDef[]
+): Record<string, unknown>[] {
+  const timestampColumns = columns
+    .filter((c) => c.type.kind === "scalar" && c.type.name === "TIMESTAMP(3)")
+    .map((c) => c.name)
+  if (timestampColumns.length === 0) {
+    return [...records]
+  }
+  return records.map((record) => {
+    const coerced = { ...record }
+    for (const column of timestampColumns) {
+      const value = coerced[column]
+      if (typeof value !== "string") {
+        continue
+      }
+      const date = new Date(value)
+      if (Number.isNaN(date.getTime())) {
+        throw new TypeError(
+          `Cannot write "${value}" to timestamp column "${column}": not a valid date-time`
+        )
+      }
+      coerced[column] = date
+    }
+    return coerced
+  })
 }
 
 /**
@@ -267,7 +332,7 @@ async function createIfNotExists(
   columns: readonly ColumnDef[]
 ): Promise<void> {
   const columnList = columns
-    .map((c) => `${quoteIdentifier(c.name)} ${sanitizeColumnType(c.type)}`)
+    .map((c) => `${quoteIdentifier(c.name)} ${renderColumnType(c.type)}`)
     .join(", ")
   const sql = `CREATE TABLE IF NOT EXISTS ${qualified(target)} (${columnList})`
   await dataSource.query({ sql })
@@ -359,7 +424,7 @@ async function createTable(
   columns: readonly ColumnDef[]
 ): Promise<void> {
   const columnList = columns
-    .map((c) => `${quoteIdentifier(c.name)} ${sanitizeColumnType(c.type)}`)
+    .map((c) => `${quoteIdentifier(c.name)} ${renderColumnType(c.type)}`)
     .join(", ")
   await dataSource.query({
     sql: `CREATE TABLE ${qualified(target)} (${columnList})`,

@@ -5,7 +5,7 @@ import {
   fieldNameError,
   fieldTypeOptions,
   metadataFieldError,
-} from "@/ui/field-meta"
+} from "@/components/studio/field-meta"
 
 describe("field type option lists", () => {
   it("offers the six primitives plus Object and Array as field types", () => {
@@ -64,9 +64,9 @@ describe("field name validation", () => {
     expect(fieldNameError("first_name")).toBeUndefined()
   })
 
-  it("rejects a value over 64 characters", () => {
-    expect(fieldNameError("a".repeat(65))).toBeDefined()
-    expect(fieldNameError("a".repeat(64))).toBeUndefined()
+  it("rejects a value over 128 characters", () => {
+    expect(fieldNameError("a".repeat(129))).toBeDefined()
+    expect(fieldNameError("a".repeat(128))).toBeUndefined()
   })
 
   it("rejects a leading digit", () => {

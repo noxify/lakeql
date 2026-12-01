@@ -1,0 +1,307 @@
+{
+  "names": {
+    "queryName": "analyticsSalesOrderLineItems",
+    "mutationName": [
+      "createanalyticsSalesOrderLineItems"
+    ]
+  },
+  "types": {
+    "AnalyticsSales_OrderLineItems": {
+      "kind": "object",
+      "fields": [
+        [
+          "order_id",
+          "Int"
+        ],
+        [
+          "Order_Line",
+          "String"
+        ],
+        [
+          "Order_Date",
+          "Date"
+        ],
+        [
+          "Event_Time",
+          "DateTime"
+        ],
+        [
+          "amount",
+          "Float"
+        ],
+        [
+          "active",
+          "Boolean"
+        ],
+        [
+          "id",
+          "String"
+        ],
+        [
+          "value",
+          "String"
+        ],
+        [
+          "order_line",
+          "String"
+        ],
+        [
+          "_1abc",
+          "String"
+        ],
+        [
+          "Groesse",
+          "String"
+        ],
+        [
+          "Price_EUR",
+          "Float"
+        ],
+        [
+          "tags",
+          "[String]"
+        ],
+        [
+          "shipping",
+          "AnalyticsSales_OrderLineItems_Shipping"
+        ],
+        [
+          "items",
+          "[AnalyticsSales_OrderLineItems_Items]"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsConnection": {
+      "kind": "object",
+      "fields": [
+        [
+          "totalCount",
+          "Int"
+        ],
+        [
+          "pageInfo",
+          "PageInfo"
+        ],
+        [
+          "nodes",
+          "[AnalyticsSales_OrderLineItems]"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsFilterInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "order_id",
+          "IntFieldComparison"
+        ],
+        [
+          "Order_Line",
+          "StringFieldComparison"
+        ],
+        [
+          "Order_Date",
+          "DateFieldComparison"
+        ],
+        [
+          "Event_Time",
+          "DateTimeFieldComparison"
+        ],
+        [
+          "amount",
+          "FloatFieldComparison"
+        ],
+        [
+          "active",
+          "BooleanFieldComparison"
+        ],
+        [
+          "id",
+          "StringFieldComparison"
+        ],
+        [
+          "value",
+          "StringFieldComparison"
+        ],
+        [
+          "order_line",
+          "StringFieldComparison"
+        ],
+        [
+          "_1abc",
+          "StringFieldComparison"
+        ],
+        [
+          "Groesse",
+          "StringFieldComparison"
+        ],
+        [
+          "Price_EUR",
+          "FloatFieldComparison"
+        ],
+        [
+          "and",
+          "[AnalyticsSales_OrderLineItemsFilterInput]"
+        ],
+        [
+          "or",
+          "[AnalyticsSales_OrderLineItemsFilterInput]"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsSortFields": {
+      "kind": "enum",
+      "fields": [],
+      "values": [
+        "order_id",
+        "Order_Line",
+        "Order_Date",
+        "Event_Time",
+        "amount",
+        "active",
+        "id",
+        "value",
+        "order_line",
+        "_1abc",
+        "Groesse",
+        "Price_EUR"
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsSortOrder": {
+      "kind": "input",
+      "fields": [
+        [
+          "field",
+          "AnalyticsSales_OrderLineItemsSortFields!"
+        ],
+        [
+          "direction",
+          "SortDirection!"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItems_Items": {
+      "kind": "object",
+      "fields": [
+        [
+          "Sku_Code",
+          "String"
+        ],
+        [
+          "quantity",
+          "Int"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItems_Shipping": {
+      "kind": "object",
+      "fields": [
+        [
+          "Street_Name_x",
+          "String"
+        ],
+        [
+          "city",
+          "String"
+        ],
+        [
+          "Postal_Code",
+          "Int"
+        ]
+      ]
+    }
+  },
+  "duplicateTypes": [],
+  "interfaces": {
+    "AnalyticsSales_OrderLineItems_ItemsInterface": [
+      "Sku_Code",
+      "quantity"
+    ],
+    "AnalyticsSales_OrderLineItems_ShippingInterface": [
+      "Street_Name_x",
+      "city",
+      "Postal_Code"
+    ],
+    "AnalyticsSales_OrderLineItemsInterface": [
+      "order_id",
+      "Order_Line",
+      "Order_Date",
+      "Event_Time",
+      "amount",
+      "active",
+      "id",
+      "value",
+      "order_line",
+      "_1abc",
+      "Groesse",
+      "Price_EUR",
+      "tags",
+      "shipping",
+      "items"
+    ],
+    "TableDefinition": [
+      "order_id",
+      "Order_Line",
+      "Order_Date",
+      "Event_Time",
+      "amount",
+      "active",
+      "id",
+      "value",
+      "order_line",
+      "_1abc",
+      "Groesse",
+      "Price_EUR"
+    ]
+  },
+  "transformedColumns": [
+    [
+      "_1abc",
+      "1abc"
+    ],
+    [
+      "Event_Time",
+      "Event Time"
+    ],
+    [
+      "Groesse",
+      "Größe"
+    ],
+    [
+      "id",
+      "_id"
+    ],
+    [
+      "Order_Date",
+      "Order Date"
+    ],
+    [
+      "order_line",
+      "order__line"
+    ],
+    [
+      "Order_Line",
+      "Order-Line"
+    ],
+    [
+      "Postal_Code",
+      "Postal-Code"
+    ],
+    [
+      "Price_EUR",
+      "Price (EUR)"
+    ],
+    [
+      "Sku_Code",
+      "Sku Code"
+    ],
+    [
+      "Street_Name_x",
+      "Street--Name(x)"
+    ],
+    [
+      "value",
+      "value_"
+    ]
+  ]
+}

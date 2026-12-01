@@ -26,22 +26,20 @@ const TRINO_TO_FIELD_TYPE: Record<string, string> = {
 
 // --- Arbitraries ---
 
-/** Generate a valid column/field name matching /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/ */
+/**
+ * Generate a column name that `pull` keeps as the API name: lowercase
+ * segments joined by single underscores, starting with a letter, so
+ * `sanitizeFieldName` returns it unchanged and no two columns collide.
+ */
 const columnNameArb = fc
   .tuple(
-    fc.string({
-      unit: fc.constantFrom(..."abcdefghijklmnopqrstuvwxyz_"),
-      minLength: 1,
-      maxLength: 1,
-    }),
-    fc.string({
-      unit: fc.constantFrom(..."abcdefghijklmnopqrstuvwxyz0123456789_"),
+    fc.stringMatching(/^[a-z][a-z0-9]{0,3}$/u),
+    fc.array(fc.stringMatching(/^[a-z0-9]{1,4}$/u), {
       minLength: 0,
-      maxLength: 10,
+      maxLength: 2,
     })
   )
-  .map(([first, rest]: [string, string]) => first + rest)
-
+  .map(([first, rest]) => [first, ...rest].join("_"))
 /** Known Trino primitive type strings (including parameterized ones) */
 const trinoPrimitiveTypes = [
   "varchar",
@@ -412,7 +410,7 @@ describe("Trino column conversion produces valid definitions", () => {
     )
   })
 
-  it("version is always '1.0' and metadata fields pass through unchanged", () => {
+  it("version is always '2.0' and metadata fields pass through unchanged", () => {
     fc.assert(
       fc.property(
         metadataNameArb,
@@ -428,7 +426,7 @@ describe("Trino column conversion produces valid definitions", () => {
             parsedColumns,
           })
 
-          expect(result.version).toBe("1.0")
+          expect(result.version).toBe("2.0")
           expect(result.tableName).toBe(tableName)
           expect(result.catalog).toBe(catalog)
           expect(result.schema).toBe(schema)

@@ -227,6 +227,14 @@ async function writeConfig(entries: unknown[], fileName = "import.config.mjs") {
 
 // --- Tests ---
 
+const skipOne = (params?: { skipped?: unknown[] }) => {
+  params?.skipped?.push({
+    table: "default_catalog.schema1.t1",
+    reasons: ["  - reason"],
+  })
+  return Promise.resolve()
+}
+
 describe("bulk-pull (integration)", () => {
   beforeEach(async () => {
     testDir = path.join(
@@ -695,6 +703,34 @@ describe("bulk-pull (integration)", () => {
     })
   })
 
+  describe("skipped tables", () => {
+    it("pulls every entry, then fails with BULK_PULL_PARTIAL_FAILURE", async () => {
+      mockExecutePull.mockImplementationOnce(skipOne)
+      await writeConfig([
+        { schema: "schema1", tables: ["t1"] },
+        { schema: "schema2", tables: ["t2"] },
+      ])
+      await expect(
+        executeBulkPull({
+          configPath: "import.config.mjs",
+          skipRegistry: true,
+        })
+      ).rejects.toMatchObject({ code: "BULK_PULL_PARTIAL_FAILURE" })
+      expect(mockExecutePull).toHaveBeenCalledTimes(2)
+    })
+
+    it("does not fail with allowSkipped", async () => {
+      mockExecutePull.mockImplementationOnce(skipOne)
+      vi.spyOn(console, "log").mockImplementation(() => {})
+      await writeConfig([{ schema: "schema1", tables: ["t1"] }])
+      await executeBulkPull({
+        configPath: "import.config.mjs",
+        skipRegistry: true,
+        allowSkipped: true,
+      })
+      expect(mockExecutePull).toHaveBeenCalledOnce()
+    })
+  })
   describe("namePrefix validation", () => {
     it("surfaces INVALID_NAME_PREFIX and fails before any pull work when the prefix is invalid", async () => {
       configuredDataSources = { trino: {} }

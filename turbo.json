@@ -22,6 +22,25 @@
       "persistent": true,
       "cache": false
     },
+    "@lakeql/studio#dev": {
+      "dependsOn": ["@lakeql/studio#dev:prep"],
+      "with": ["@lakeql/studio#dev:css"],
+      "persistent": true,
+      "cache": false
+    },
+    "@lakeql/studio#dev:css": {
+      "dependsOn": ["@lakeql/studio#dev:prep"],
+      "persistent": true,
+      "cache": false
+    },
+    "@lakeql/studio#dev:prep": {
+      "outputs": ["dist/**"]
+    },
+    "editor#dev": {
+      "dependsOn": ["@lakeql/studio#dev:prep"],
+      "persistent": true,
+      "cache": false
+    },
     "//#lint": {},
     "//#lint:fix": {
       "cache": false

@@ -10,3 +10,5 @@ apiReference:
 The complete public API of `@lakeql/adapter-fabric`, generated from the package's TypeScript source.
 
 Register the adapter with [`fabricAdapterDefinition`](#fabric-adapter-definition) in your config. The rest of the surface is the connection config ([`FabricConnectionConfig`](#fabric-connection-config), [`FabricAuth`](#fabric-auth)), the SQL dialect, the response normalizer, and the type mapper that the runtime wires together.
+
+The read path takes the endpoint field map (`DataSourceReadInput.fields`) and the normalizer reads it through `ResponseNormalizationInput.fields`. The dialect's `toUnixTimestamp(column)` quotes the column it receives. Fabric is read-only and has no write path.

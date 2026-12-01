@@ -9,7 +9,9 @@ import { endpointDefinitionSchema } from "../../src/pipeline/schema"
 const _validMetadataStr = fc.stringMatching(/^[a-zA-Z_][a-zA-Z0-9_]{0,15}$/u)
 
 /** Valid field name generator */
-const validFieldName = fc.stringMatching(/^[a-zA-Z_][a-zA-Z0-9_]{0,15}$/u)
+const validFieldName = fc
+  .stringMatching(/^[a-zA-Z_][a-zA-Z0-9_]{0,15}$/u)
+  .filter((name) => !name.startsWith("__"))
 
 /** Valid primitive type literal */
 const validPrimitiveType = fc.constantFrom(
@@ -30,7 +32,7 @@ const _validPrimitiveField = fc.record({
 /** Build a minimal valid definition for mutation purposes */
 function buildValidBase() {
   return {
-    version: "1.0" as const,
+    version: "2.0" as const,
     tableName: "test_table",
     catalog: "test_catalog",
     schema: "test_schema",
@@ -112,10 +114,10 @@ describe("Schema validation rejects invalid definitions", () => {
     )
   })
 
-  it("rejects definitions with field names exceeding 64 characters", () => {
+  it("rejects definitions with field names exceeding 128 characters", () => {
     fc.assert(
       fc.property(
-        fc.stringMatching(/^[a-zA-Z_][a-zA-Z0-9_]{64,80}$/u),
+        fc.stringMatching(/^[a-zA-Z_][a-zA-Z0-9_]{128,140}$/u),
         (tooLongName) => {
           const def = {
             ...buildValidBase(),

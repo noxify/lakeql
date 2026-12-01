@@ -15,6 +15,8 @@ import { withSpinner } from "@/with-spinner"
 import { buildPullCommandStructure } from "../metadata/pull-metadata"
 import { executeBulkPull } from "./bulk-pull"
 import { executePull } from "./pull-action"
+import { reportSkippedTables } from "./skipped-tables"
+import type { SkippedPullTable } from "./skipped-tables"
 
 const LARGE_PULL_THRESHOLD = 10
 const MAX_ACTIVE_PREVIEW = 5
@@ -42,6 +44,7 @@ export default function PullCommand() {
       bulkConfig,
       source: sourceFlag,
       concurrency = DEFAULT_PULL_CONCURRENCY,
+      allowSkipped,
     } = props
 
     // CLI --source-path overrides config; if it's the default (invocation cwd), use config
@@ -60,6 +63,7 @@ export default function PullCommand() {
         sourcePathOverride: cliOverride,
         skipRegistry,
         sourceFlag,
+        allowSkipped,
       })
       return
     }
@@ -150,6 +154,8 @@ export default function PullCommand() {
         )
       )
 
+      const skipped: SkippedPullTable[] = []
+
       // Switch to compact live output for large pulls to avoid flooding terminal logs
       const useCompactLargePullMode = tables.length > LARGE_PULL_THRESHOLD
 
@@ -174,6 +180,7 @@ export default function PullCommand() {
                         skipRegistry: true,
                         sourcePathOverride: cliOverride,
                         namePrefix: dsConfig.namePrefix,
+                        skipped,
                       })
                     },
                   })),
@@ -228,6 +235,7 @@ export default function PullCommand() {
                     skipRegistry: true,
                     sourcePathOverride: cliOverride,
                     namePrefix: dsConfig.namePrefix,
+                    skipped,
                   })
 
                   activeLoads.delete(table)
@@ -255,11 +263,12 @@ export default function PullCommand() {
       )
 
       await pullTasks.run()
+      reportSkippedTables(skipped, allowSkipped)
 
       // oxlint-disable-next-line no-console
       console.log(
         success(
-          `Pull completed: ${tables.length} item(s) generated under ${resolvedTargetPath}/schemas/generated/${dataSourceName}/${catalog}/${schema}`
+          `Pull completed: ${tables.length - skipped.length} item(s) generated under ${resolvedTargetPath}/schemas/generated/${dataSourceName}/${catalog}/${schema}`
         )
       )
     } finally {

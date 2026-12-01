@@ -1,0 +1,340 @@
+{
+  "names": {
+    "queryName": "analyticsSalesOrderLineItems",
+    "mutationName": [
+      "createanalyticsSalesOrderLineItems"
+    ]
+  },
+  "types": {
+    "AnalyticsSales_OrderLineItems": {
+      "kind": "object",
+      "fields": [
+        [
+          "order_id",
+          "Int"
+        ],
+        [
+          "status",
+          "String"
+        ],
+        [
+          "amount",
+          "Float"
+        ],
+        [
+          "active",
+          "Boolean"
+        ],
+        [
+          "order_date",
+          "Date"
+        ],
+        [
+          "created_at",
+          "DateTime"
+        ],
+        [
+          "internal_note",
+          "String"
+        ],
+        [
+          "shipping",
+          "AnalyticsSales_OrderLineItems_Shipping"
+        ],
+        [
+          "items",
+          "[AnalyticsSales_OrderLineItems_Items]"
+        ],
+        [
+          "tags",
+          "[String]"
+        ],
+        [
+          "scores",
+          "[Int]"
+        ],
+        [
+          "created_at_year",
+          "Int"
+        ],
+        [
+          "created_at_month",
+          "Int"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsConnection": {
+      "kind": "object",
+      "fields": [
+        [
+          "totalCount",
+          "Int"
+        ],
+        [
+          "pageInfo",
+          "PageInfo"
+        ],
+        [
+          "nodes",
+          "[AnalyticsSales_OrderLineItems]"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsFilterInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "order_id",
+          "IntFieldComparison"
+        ],
+        [
+          "status",
+          "StringFieldComparison"
+        ],
+        [
+          "amount",
+          "FloatFieldComparison"
+        ],
+        [
+          "active",
+          "BooleanFieldComparison"
+        ],
+        [
+          "order_date",
+          "DateFieldComparison"
+        ],
+        [
+          "created_at",
+          "DateTimeFieldComparison"
+        ],
+        [
+          "internal_note",
+          "StringFieldComparison"
+        ],
+        [
+          "created_at_year",
+          "IntFieldComparison"
+        ],
+        [
+          "created_at_month",
+          "IntFieldComparison"
+        ],
+        [
+          "and",
+          "[AnalyticsSales_OrderLineItemsFilterInput]"
+        ],
+        [
+          "or",
+          "[AnalyticsSales_OrderLineItemsFilterInput]"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "order_id",
+          "int!"
+        ],
+        [
+          "status",
+          "string"
+        ],
+        [
+          "amount",
+          "float!"
+        ],
+        [
+          "active",
+          "boolean"
+        ],
+        [
+          "order_date",
+          "string"
+        ],
+        [
+          "shipping",
+          "AnalyticsSales_OrderLineItems_ShippingInput"
+        ],
+        [
+          "items",
+          "[AnalyticsSales_OrderLineItems_ItemsInput]"
+        ],
+        [
+          "tags",
+          "stringList"
+        ],
+        [
+          "scores",
+          "intList"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsSortFields": {
+      "kind": "enum",
+      "fields": [],
+      "values": [
+        "order_id",
+        "status",
+        "amount",
+        "active",
+        "order_date",
+        "created_at",
+        "internal_note",
+        "created_at_year",
+        "created_at_month"
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsSortOrder": {
+      "kind": "input",
+      "fields": [
+        [
+          "field",
+          "AnalyticsSales_OrderLineItemsSortFields!"
+        ],
+        [
+          "direction",
+          "SortDirection!"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItems_Geo": {
+      "kind": "object",
+      "fields": [
+        [
+          "lat",
+          "Float"
+        ],
+        [
+          "lon",
+          "Float"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItems_GeoInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "lat",
+          "float!"
+        ],
+        [
+          "lon",
+          "float!"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItems_Items": {
+      "kind": "object",
+      "fields": [
+        [
+          "sku_code",
+          "String"
+        ],
+        [
+          "quantity",
+          "Int"
+        ],
+        [
+          "discount",
+          "Float"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItems_ItemsInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "sku_code",
+          "string!"
+        ],
+        [
+          "quantity",
+          "int!"
+        ],
+        [
+          "discount",
+          "float!"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItems_Shipping": {
+      "kind": "object",
+      "fields": [
+        [
+          "street",
+          "String"
+        ],
+        [
+          "city",
+          "String"
+        ],
+        [
+          "geo",
+          "AnalyticsSales_OrderLineItems_Geo"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItems_ShippingInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "street",
+          "string!"
+        ],
+        [
+          "city",
+          "string!"
+        ],
+        [
+          "geo",
+          "AnalyticsSales_OrderLineItems_GeoInput!"
+        ]
+      ]
+    }
+  },
+  "duplicateTypes": [],
+  "interfaces": {
+    "AnalyticsSales_OrderLineItems_GeoInterface": [
+      "lat",
+      "lon"
+    ],
+    "AnalyticsSales_OrderLineItems_ItemsInterface": [
+      "sku_code",
+      "quantity",
+      "discount"
+    ],
+    "AnalyticsSales_OrderLineItems_ShippingInterface": [
+      "street",
+      "city",
+      "geo"
+    ],
+    "AnalyticsSales_OrderLineItemsInterface": [
+      "order_id",
+      "status",
+      "amount",
+      "active",
+      "order_date",
+      "created_at",
+      "internal_note",
+      "shipping",
+      "items",
+      "tags",
+      "scores",
+      "created_at_year",
+      "created_at_month"
+    ],
+    "TableDefinition": [
+      "order_id",
+      "status",
+      "amount",
+      "active",
+      "order_date",
+      "created_at",
+      "internal_note",
+      "created_at_year",
+      "created_at_month"
+    ]
+  },
+  "transformedColumns": []
+}

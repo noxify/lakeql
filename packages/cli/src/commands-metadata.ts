@@ -12,6 +12,7 @@ import { buildInitCommandStructure } from "@/commands/init-metadata"
 import { buildAddCommandStructure } from "@/metadata/add-metadata"
 import { buildCreateEndpointCommandStructure } from "@/metadata/create-endpoint-metadata"
 import { buildCreateRegistryCommandStructure } from "@/metadata/create-registry-metadata"
+import { buildExportCommandStructure } from "@/metadata/export-metadata"
 import { buildGenerateImportConfigCommandStructure } from "@/metadata/generate-import-config-metadata"
 import { buildListColumnsCommandStructure } from "@/metadata/list-columns-metadata"
 import { buildListSchemasCommandStructure } from "@/metadata/list-schemas-metadata"
@@ -24,6 +25,7 @@ type AvailableCommand =
   | "add"
   | "create-registry"
   | "create-endpoint"
+  | "export"
   | "generate-import-config"
   | "init"
   | "list-columns"
@@ -113,6 +115,7 @@ const commandFactories: Record<string, () => unknown> = {
   add: buildAddCommandStructure,
   "create-registry": buildCreateRegistryCommandStructure,
   "create-endpoint": buildCreateEndpointCommandStructure,
+  export: buildExportCommandStructure,
   "generate-import-config": buildGenerateImportConfigCommandStructure,
   init: buildInitCommandStructure,
   "list-columns": buildListColumnsCommandStructure,

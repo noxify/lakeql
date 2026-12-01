@@ -17,8 +17,7 @@ function input(
   return {
     response: [],
     selectFields: ["id", "name"],
-    transformFields: {},
-    dateFields: [],
+    fields: [],
     schema: null,
     ...overrides,
   }
@@ -459,7 +458,9 @@ describe("Trino response normalizer", () => {
       const result = trinoResponseNormalizer.normalize(
         input({
           response: [row({ created_at: 1000 })],
-          dateFields: ["created_at"],
+          fields: [
+            { column: "created_at", name: "created_at", type: "DateTime" },
+          ],
         })
       )
 
@@ -471,7 +472,9 @@ describe("Trino response normalizer", () => {
       const result = trinoResponseNormalizer.normalize(
         input({
           response: [row({ created_at: 0 })],
-          dateFields: ["created_at"],
+          fields: [
+            { column: "created_at", name: "created_at", type: "DateTime" },
+          ],
         })
       )
 
@@ -483,7 +486,9 @@ describe("Trino response normalizer", () => {
       const result = trinoResponseNormalizer.normalize(
         input({
           response: [row({ created_at: null })],
-          dateFields: ["created_at"],
+          fields: [
+            { column: "created_at", name: "created_at", type: "DateTime" },
+          ],
         })
       )
 
@@ -496,7 +501,9 @@ describe("Trino response normalizer", () => {
         trinoResponseNormalizer.normalize(
           input({
             response: [row({ created_at: "2024-01-01" })],
-            dateFields: ["created_at"],
+            fields: [
+              { column: "created_at", name: "created_at", type: "DateTime" },
+            ],
           })
         )
       ).toThrow(/created_at/u)
@@ -507,7 +514,9 @@ describe("Trino response normalizer", () => {
         trinoResponseNormalizer.normalize(
           input({
             response: [row({ created_at: Number.NaN })],
-            dateFields: ["created_at"],
+            fields: [
+              { column: "created_at", name: "created_at", type: "DateTime" },
+            ],
           })
         )
       ).toThrow(/created_at/u)
@@ -518,7 +527,9 @@ describe("Trino response normalizer", () => {
         trinoResponseNormalizer.normalize(
           input({
             response: [row({ created_at: Infinity })],
-            dateFields: ["created_at"],
+            fields: [
+              { column: "created_at", name: "created_at", type: "DateTime" },
+            ],
           })
         )
       ).toThrow(/created_at/u)
@@ -528,7 +539,9 @@ describe("Trino response normalizer", () => {
       const result = trinoResponseNormalizer.normalize(
         input({
           response: [row({ created_at: 1000, score: 1000 })],
-          dateFields: ["created_at"],
+          fields: [
+            { column: "created_at", name: "created_at", type: "DateTime" },
+          ],
         })
       )
 
@@ -541,7 +554,9 @@ describe("Trino response normalizer", () => {
       const result = trinoResponseNormalizer.normalize(
         input({
           response: [row({ created_at: -100 })],
-          dateFields: ["created_at"],
+          fields: [
+            { column: "created_at", name: "created_at", type: "DateTime" },
+          ],
         })
       )
 
@@ -553,11 +568,13 @@ describe("Trino response normalizer", () => {
   // ── Field keys not renamed ─────────────────────────────────
 
   describe("field key preservation", () => {
-    it("keys are NOT renamed via transformFields", () => {
+    it("keys are NOT renamed through the field map", () => {
       const result = trinoResponseNormalizer.normalize(
         input({
           response: [row({ logical_name: "value" })],
-          transformFields: { logical_name: "physical_col" },
+          fields: [
+            { column: "physical_col", name: "logical_name", type: "String" },
+          ],
         })
       )
 
@@ -640,7 +657,9 @@ describe("Trino response normalizer", () => {
             row({ id: 1, created_at: 100, status: "active" }, 2),
             row({ id: 2, created_at: 200, status: "inactive" }, 2),
           ],
-          dateFields: ["created_at"],
+          fields: [
+            { column: "created_at", name: "created_at", type: "DateTime" },
+          ],
         })
       )
 

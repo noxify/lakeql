@@ -38,7 +38,7 @@ The `pull` and `bulk-pull` commands read the resolved data-source config and app
 `namePrefix` applies to `pull` and `bulk-pull`, and intentionally not to `create-endpoint`. This is a design decision, not an inconsistency: the two commands generate different kinds of endpoints.
 
 - `pull` and `bulk-pull` introspect a live data source and always generate **read-only** schemas. Their names are derived entirely from `schema` and `tableName`, so a per-source prefix is the mechanism that keeps same-named tables from different sources apart.
-- `create-endpoint` builds from a hand-authored (or previously committed) `endpoint.json`. Those definitions — including any mutations — are written and owned manually, so their names are whatever the author chose. There is no live source config to read a prefix from, and applying one would silently rename names the author set on purpose.
+- `create-endpoint` builds from a hand-authored definition (JSON or a code file). Those definitions — including any mutations — are written and owned manually, so their names are whatever the author chose. There is no live source config to read a prefix from, and applying one would silently rename names the author set on purpose.
 
 In short, pulled schemas and manually defined endpoints are separate worlds: automatic prefixing belongs to the generated, read-only side and stays out of the manual side.
 

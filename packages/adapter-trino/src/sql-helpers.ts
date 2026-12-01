@@ -237,63 +237,6 @@ export function parseTrinoColumnType(type: string): string {
   return `${upperName}(${args.join(",")})`
 }
 
-/**
- * Characters allowed in a (possibly composite) Trino column type rendered into
- * DDL: ASCII letters, digits, underscore, spaces, parentheses and commas. This
- * covers scalar types (`VARCHAR`, `DECIMAL(10,2)`), multi-word types
- * (`TIMESTAMP WITH TIME ZONE`) and composites (`ARRAY(VARCHAR)`,
- * `ROW(id BIGINT, label VARCHAR)`), but excludes quotes, `=`, `'`, `;` and
- * every other character an injection would need to break out of the type
- * position.
- */
-const SAFE_COLUMN_TYPE_RE = /^[A-Za-z0-9_ (),]+$/u
-
-/**
- * Validates a column type string before it is interpolated into DDL, allowing
- * composite types that {@link parseTrinoColumnType} (scalar-only) rejects.
- *
- * Unlike `parseTrinoColumnType`, this does not canonicalize or whitelist type
- * names — it is a trust-boundary guard for the DDL sites that accept the
- * open-ended output of a JSON-Schema-to-SQL mapper (`ARRAY`, `ROW`, …). It
- * rejects control characters, SQL comment markers, semicolons, any character
- * outside {@link SAFE_COLUMN_TYPE_RE}, and unbalanced parentheses.
- *
- * @param type - The raw column type string.
- * @returns The trimmed type string, unchanged, when it is safe.
- * @throws {Error} When the type is empty or contains disallowed characters or
- *   unbalanced parentheses.
- */
-export function sanitizeColumnType(type: string): string {
-  rejectControlChars(type, "Column type")
-  rejectDangerousPatterns(type)
-
-  const trimmed = type.trim()
-  if (trimmed.length === 0) {
-    throw new Error("Column type must not be empty")
-  }
-
-  if (!SAFE_COLUMN_TYPE_RE.test(trimmed)) {
-    throw new Error(`Unsupported characters in column type: "${type}"`)
-  }
-
-  let depth = 0
-  for (const ch of trimmed) {
-    if (ch === "(") {
-      depth += 1
-    } else if (ch === ")") {
-      depth -= 1
-      if (depth < 0) {
-        throw new Error(`Unbalanced parentheses in column type: "${type}"`)
-      }
-    }
-  }
-  if (depth !== 0) {
-    throw new Error(`Unbalanced parentheses in column type: "${type}"`)
-  }
-
-  return trimmed
-}
-
 type Token =
   | { kind: "word"; value: string }
   | { kind: "lparen" }

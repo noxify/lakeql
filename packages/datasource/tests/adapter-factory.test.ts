@@ -66,8 +66,7 @@ describe("AdapterFactory contract", () => {
       filter: undefined,
       paging: { page: 1, perPage: 10 },
       sorting: [],
-      transformFields: {},
-      dateFields: [],
+      fields: [],
       schema: undefined,
       context: undefined,
     }

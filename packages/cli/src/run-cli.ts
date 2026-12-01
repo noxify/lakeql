@@ -2,6 +2,7 @@ import { readPackage } from "read-pkg"
 
 import addCommand from "@/commands/add"
 import createEndpointCommand from "@/commands/create-endpoint"
+import exportCommand from "@/commands/export"
 import generateImportConfigCommand from "@/commands/generate-import-config"
 import listColumnsCommand from "@/commands/list-columns"
 import listSchemasCommand from "@/commands/list-schemas"
@@ -42,6 +43,7 @@ function createProgram(packageInfo: PackageInfo) {
     .addCommand(listColumnsCommand())
     .addCommand(pullCommand())
     .addCommand(createEndpointCommand())
+    .addCommand(exportCommand())
     .addCommand(createRegistryCommand())
     .addCommand(generateImportConfigCommand())
     .addCommand(initCommand())

@@ -2,7 +2,10 @@ import type { JSONType } from "@lakeql/column-parser"
 import type { PrimitiveType, TypeMapper } from "@lakeql/datasource"
 import { describe, expect, it, vi } from "vitest"
 
-import { columnsToDefinition } from "@/pipeline/columns-to-definition"
+import {
+  PullNamingError,
+  columnsToDefinition,
+} from "@/pipeline/columns-to-definition"
 
 /**
  * A small Trino-like mapper used to exercise the structural conversion.
@@ -51,7 +54,7 @@ describe(columnsToDefinition, () => {
   it("sets version, tableName, catalog, and schema from options", () => {
     const result = columnsToDefinition({ ...baseOptions, parsedColumns: {} })
 
-    expect(result.version).toBe("1.0")
+    expect(result.version).toBe("2.0")
     expect(result.tableName).toBe("user_events")
     expect(result.catalog).toBe("analytics")
     expect(result.schema).toBe("tracking")
@@ -142,5 +145,111 @@ describe(columnsToDefinition, () => {
     const parsedColumns: Record<string, JSONType> = { id: "varchar" }
     const result = columnsToDefinition({ ...baseOptions, parsedColumns })
     expect(result.mutation).toBeFalsy()
+  })
+  describe("naming", () => {
+    it.each([
+      ["Order-Line", "Order_Line"],
+      ["order line", "order_line"],
+      ["1abc", "_1abc"],
+      ["_id", "id"],
+      ["__hidden__", "hidden"],
+      ["value_", "value"],
+      ["a--b", "a_b"],
+      ["---", "field"],
+    ])("names column %j %j and keeps the column", (column, name) => {
+      const result = columnsToDefinition({
+        ...baseOptions,
+        parsedColumns: { [column]: "varchar" },
+      })
+      expect(result.fields).toStrictEqual([{ name, column, type: "String" }])
+    })
+
+    it("leaves out column when the name equals it", () => {
+      const result = columnsToDefinition({
+        ...baseOptions,
+        parsedColumns: { order_id: "varchar" },
+      })
+      expect(result.fields).toStrictEqual([
+        { name: "order_id", type: "String" },
+      ])
+    })
+
+    it("keeps a 128 character column as name without a column", () => {
+      const column = "a".repeat(128)
+      const result = columnsToDefinition({
+        ...baseOptions,
+        parsedColumns: { [column]: "varchar" },
+      })
+      expect(result.fields).toStrictEqual([{ name: column, type: "String" }])
+    })
+
+    it("does not truncate a 129 character column", () => {
+      const column = "a".repeat(129)
+      const result = columnsToDefinition({
+        ...baseOptions,
+        parsedColumns: { [column]: "varchar" },
+      })
+      expect(result.fields).toStrictEqual([{ name: column, type: "String" }])
+    })
+
+    it("names nested struct fields per level, in objects and array items", () => {
+      const result = columnsToDefinition({
+        ...baseOptions,
+        parsedColumns: {
+          "Home-Address": { "Street Name": "varchar", zip: "integer" },
+          "Line-Items": [{ "Unit-Price": "double" }],
+        },
+      })
+      expect(result.fields).toStrictEqual([
+        {
+          name: "Home_Address",
+          column: "Home-Address",
+          type: "Object",
+          fields: [
+            { name: "Street_Name", column: "Street Name", type: "String" },
+            { name: "zip", type: "Integer" },
+          ],
+        },
+        {
+          name: "Line_Items",
+          column: "Line-Items",
+          type: "Array",
+          items: {
+            type: "Object",
+            fields: [
+              { name: "Unit_Price", column: "Unit-Price", type: "Float" },
+            ],
+          },
+        },
+      ])
+    })
+
+    it("allows the same name on different levels", () => {
+      const result = columnsToDefinition({
+        ...baseOptions,
+        parsedColumns: { "a-b": { "a b": "varchar" } },
+      })
+      expect(result.fields[0]?.fields).toStrictEqual([
+        { name: "a_b", column: "a b", type: "String" },
+      ])
+    })
+
+    it.each([
+      ["root", { "a-b": "varchar", "a b": "varchar" }],
+      ["nested", { parent: { "a-b": "varchar", "a b": "varchar" } }],
+      ["array item", { parent: [{ "a-b": "varchar", "a b": "varchar" }] }],
+    ] as [string, Record<string, JSONType>][])(
+      "fails on a collision at %s level",
+      (_level, parsedColumns) => {
+        expect(() =>
+          columnsToDefinition({ ...baseOptions, parsedColumns })
+        ).toThrow(PullNamingError)
+        expect(() =>
+          columnsToDefinition({ ...baseOptions, parsedColumns })
+        ).toThrow(
+          /"a b" collides with "a-b".*both become "a_b".*create-endpoint/u
+        )
+      }
+    )
   })
 })
