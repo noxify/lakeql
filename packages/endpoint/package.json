@@ -1,6 +1,6 @@
 {
   "name": "@lakeql/endpoint",
-  "version": "0.0.0",
+  "version": "1.0.1",
   "description": "Code-first authoring of LakeQL endpoint definitions with defineEndpoint",
   "keywords": [
     "definition",
