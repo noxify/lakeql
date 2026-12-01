@@ -814,6 +814,21 @@ describe("export command", () => {
     expect(await readFile(outPath, "utf-8")).toBe("keep")
   })
 
+  it("overwrites an existing --out file after the prompt is confirmed", async () => {
+    const tsPath = await writeFixture("endpoint.ts", tsSource)
+    const outPath = await writeFixture("existing.json", "keep")
+    confirmMock.mockResolvedValue(true)
+
+    expect(await runExport(tsPath, ["--out", outPath])).toBeUndefined()
+
+    expect(confirmMock).toHaveBeenCalledExactlyOnceWith(
+      `File "${outPath}" already exists. Overwrite?`
+    )
+    expect(JSON.parse(await readFile(outPath, "utf-8"))).toStrictEqual(
+      jsonDefinition
+    )
+  })
+
   it("overwrites an existing --out file with --force without asking", async () => {
     const tsPath = await writeFixture("endpoint.ts", tsSource)
     const outPath = await writeFixture("existing.json", "keep")
