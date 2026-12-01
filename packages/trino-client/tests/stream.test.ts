@@ -1,7 +1,7 @@
 import { setupServer } from "msw/node"
-import { TrinoCancellationError } from "../src"
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 
+import { TrinoCancellationError } from "../src"
 import {
   createClient,
   multiPageHandlers,
