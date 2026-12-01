@@ -322,6 +322,6 @@ Stop the cluster when done: `pnpm mt:stop` (keep volumes) or `pnpm mt:clean` (re
 - **Mutation input is an array** (`[<Model>Input!]!`). Passing a single object used to silently write zero rows while returning `true`; that generator bug is fixed, but always send an array (a single row is a one-element array).
 - **Load strategy is baked at generation time**, not a GraphQL argument. To change it, edit the endpoint JSON's `mutation.loadStrategy` and regenerate.
 - **Field/type names** follow `create<Schema><Table>` (schema lowercased in the field name as emitted) and `<Schema>_<Table>Input`. When in doubt, read the generated `mutation-schema.ts` or introspect the live schema.
-- **`pnpm query` runs every statement twice** (it re-sends the SQL to read the column names). Use it only for reads and idempotent DDL (`DROP … IF EXISTS`, `CREATE SCHEMA IF NOT EXISTS`); an `INSERT` through it writes duplicate rows. Write test data through the GraphQL mutations.
+- **`pnpm query` runs each statement once** and reads the column names from the same run, so a result without rows prints only `(0 rows)`.
 - **Wait for Trino readiness** (`/v1/info` → 200) after `mt:start` before seeding or querying; "provisioning complete" can precede query readiness.
 - The scaffolded app under `examples/trino-mutation-smoke` is git-ignored (`examples/*`), so nothing here is committed; recreate it from this runbook.

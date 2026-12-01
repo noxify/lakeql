@@ -40,7 +40,7 @@ function validateFormat(value: string): OutputFormat {
 
 function formatTable(columns: string[], rows: unknown[][]): string {
   if (rows.length === 0) {
-    return `(0 rows)\n\nColumns: ${columns.join(", ")}`
+    return "(0 rows)"
   }
 
   // Calculate column widths
@@ -103,13 +103,20 @@ async function main() {
   })
 
   try {
-    // Use the raw query to get columns + data
-    const rows = await client.query<unknown[]>({ sql })
-
-    // Get column info via a describe-like approach
-    // The TrinoClient returns raw arrays — we need column names
-    // Let's do a quick columns fetch from the first result page
-    const columnNames = await getColumnNames(client, sql)
+    // Run the statement exactly once. The client hands the column metadata to
+    // `transform` with every row, so the names are read from the same run (a
+    // second request would execute the statement again, which duplicates an
+    // INSERT). A result without rows therefore has no column names.
+    let columnNames: string[] = []
+    const rows = await client.query<unknown[]>({
+      sql,
+      transform: (row, columns) => {
+        if (columnNames.length === 0) {
+          columnNames = columns.map((column) => column.name)
+        }
+        return row
+      },
+    })
 
     if (format === "json") {
       // Convert to array of objects
@@ -133,56 +140,6 @@ async function main() {
     console.error(`Query failed: ${message}`)
     process.exit(1)
   }
-}
-
-/**
- * Fetches column names by running the query through the raw statement endpoint
- * and reading the columns from the first result page.
- */
-async function getColumnNames(
-  client: TrinoClient,
-  sql: string
-): Promise<string[]> {
-  const { host, port } = client
-  const response = await fetch(`${host}:${port}/v1/statement`, {
-    method: "POST",
-    body: sql,
-    headers: client.getHeaders(),
-  })
-
-  if (!response.ok) {
-    return []
-  }
-
-  const result = (await response.json()) as {
-    columns?: { name: string }[]
-    nextUri?: string
-  }
-
-  // Cancel the query since we only needed column names
-  if (result.nextUri) {
-    // Follow until we get columns or it finishes
-    let { nextUri } = result
-    let { columns } = result
-
-    while (!columns && nextUri) {
-      // oxlint-disable-next-line no-await-in-loop
-      const nextResponse = await fetch(nextUri, {
-        headers: client.getHeaders(),
-      })
-      // oxlint-disable-next-line no-await-in-loop
-      const nextResult = (await nextResponse.json()) as {
-        columns?: { name: string }[]
-        nextUri?: string
-      }
-      ;({ columns } = nextResult)
-      nextUri = nextResult.nextUri ?? ""
-    }
-
-    return columns?.map((c) => c.name) ?? []
-  }
-
-  return result.columns?.map((c) => c.name) ?? []
 }
 
 try {
