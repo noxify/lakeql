@@ -131,13 +131,13 @@ Each generated endpoint bakes its load strategy into `config.ts` at generation t
     { "name": "name", "type": "String", "options": { "required": true } },
     { "name": "amount", "type": "Float" }
   ],
-  "mutation": { "loadStrategy": "append", "basePath": "unused" }
+  "mutation": { "loadStrategy": "append", "writeMethod": "insert" }
 }
 ```
 
 `full.json` and `fla.json` are identical except for `tableName` (`mutation_smoke_full` / `mutation_smoke_fla`) and `mutation.loadStrategy` (`full_load` / `full_load_append`).
 
-> `mutation.basePath` is required by the schema (min length 1) even though the INSERT strategy ignores it — pass a dummy like `"unused"`.
+> `mutation.writeMethod: "insert"` must match the data source's `writeConfig.strategy` (`"insert"` in step 3). With the INSERT method the schema **rejects** `basePath`, a partition string and auto-fill fields, so leave them out. Without `writeMethod` the endpoint defaults to `storage` and every write fails with a mismatch error.
 
 Generate the endpoints **from inside the app directory** (critical — see the gotcha below), after building the CLI:
 
