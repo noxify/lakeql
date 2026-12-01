@@ -133,7 +133,7 @@ interface Harness {
 
 /**
  * Builds a read strategy over a fake client that returns one data row with the
- * given columns and values, preceded by the CTE's `total_records` column.
+ * given columns and values, preceded by the CTE's `__lakeql_total_records` column.
  */
 function harness(columns: Column[], values: unknown[]): Harness {
   const query = vi.fn(
@@ -144,7 +144,7 @@ function harness(columns: Column[], values: unknown[]): Harness {
       transform: (row: unknown[], columns: Column[]) => unknown
     }) => {
       const all = [
-        column("total_records", "bigint"),
+        column("__lakeql_total_records", "bigint"),
         ...columns,
         column("__lakeql_record_present", "boolean"),
       ]

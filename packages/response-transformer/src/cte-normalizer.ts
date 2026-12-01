@@ -4,7 +4,7 @@
  *
  * Both the Trino and Fabric adapters drive the same Kysely-based
  * `generateQuery()`, which produces an identical CTE result shape: a
- * `total_records` column from the count CTE propagated to every row via a FULL
+ * `__lakeql_total_records` column from the count CTE propagated to every row via a FULL
  * JOIN, and a `__lakeql_record_present` sentinel that is `null` on the synthetic
  * count-only row and truthy on real data rows. This factory owns that shared
  * decoding; adapters inject only what genuinely differs between them.
@@ -24,7 +24,7 @@ import type {
  * Column name emitted by the `total_count` CTE and propagated to every result
  * row via the FULL JOIN.
  */
-const TOTAL_RECORDS_KEY = "total_records"
+const TOTAL_RECORDS_KEY = "__lakeql_total_records"
 
 /**
  * Sentinel column emitted by the `records` CTE. A `null` value identifies the
@@ -34,37 +34,39 @@ const TOTAL_RECORDS_KEY = "total_records"
 const RECORD_PRESENT_KEY = "__lakeql_record_present"
 
 /**
- * Validate and extract the total count from a raw `total_records` value.
+ * Validate and extract the total count from a raw `__lakeql_total_records` value.
  *
  * @throws {Error} If the value is absent, non-numeric, negative, non-finite,
  *   or non-integral.
  */
 function extractTotalCount(value: unknown): number {
   if (value === undefined || value === null) {
-    throw new Error("Malformed count metadata: total_records is absent or null")
+    throw new Error(
+      "Malformed count metadata: __lakeql_total_records is absent or null"
+    )
   }
 
   if (typeof value !== "number") {
     throw new TypeError(
-      `Malformed count metadata: total_records must be a number, got ${typeof value}`
+      `Malformed count metadata: __lakeql_total_records must be a number, got ${typeof value}`
     )
   }
 
   if (!Number.isFinite(value)) {
     throw new TypeError(
-      `Malformed count metadata: total_records must be finite, got ${String(value)}`
+      `Malformed count metadata: __lakeql_total_records must be finite, got ${String(value)}`
     )
   }
 
   if (value < 0) {
     throw new RangeError(
-      `Malformed count metadata: total_records must be non-negative, got ${value}`
+      `Malformed count metadata: __lakeql_total_records must be non-negative, got ${value}`
     )
   }
 
   if (!Number.isInteger(value)) {
     throw new TypeError(
-      `Malformed count metadata: total_records must be an integer, got ${value}`
+      `Malformed count metadata: __lakeql_total_records must be an integer, got ${value}`
     )
   }
 
@@ -145,7 +147,7 @@ export interface CteResponseNormalizerOptions {
 /**
  * Creates a {@link ResponseNormalizer} for the shared CTE query shape.
  *
- * The returned normalizer extracts and validates `total_records`, drops the
+ * The returned normalizer extracts and validates `__lakeql_total_records`, drops the
  * synthetic count-only row and the internal metadata columns, converts date
  * fields from seconds to milliseconds, and preserves all other values. Date
  * fields are the root `DateTime` fields of the field map. The

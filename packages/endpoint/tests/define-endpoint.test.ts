@@ -204,7 +204,7 @@ describe("defineEndpoint does not validate", () => {
     ["an unknown field type", { order_id: { type: "Text" } }],
     [
       "a reserved column",
-      { order_id: { type: "String", column: "total_records" } },
+      { order_id: { type: "String", column: "__lakeql_total_records" } },
     ],
     [
       "duplicate columns",

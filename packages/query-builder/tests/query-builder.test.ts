@@ -78,7 +78,7 @@ describe("Query Builder", () => {
         WITH
           "total_count" AS (
               SELECT
-                count(*) AS "total_records"
+                count(*) AS "__lakeql_total_records"
               FROM
                 "hive"."demo_sales"."dummy_table"
           ),
@@ -128,7 +128,7 @@ describe("Query Builder", () => {
         WITH
           "total_count" AS (
               SELECT
-                count(*) AS "total_records"
+                count(*) AS "__lakeql_total_records"
               FROM
                 "hive"."demo_sales"."dummy_table"
               WHERE
@@ -184,7 +184,7 @@ describe("Query Builder", () => {
         WITH
           "total_count" AS (
               SELECT
-                count(*) AS "total_records"
+                count(*) AS "__lakeql_total_records"
               FROM
                 "hive"."demo_sales"."dummy_table"
               WHERE
@@ -247,7 +247,7 @@ describe("Query Builder", () => {
         WITH
           "total_count" AS (
               SELECT
-                count(*) AS "total_records"
+                count(*) AS "__lakeql_total_records"
               FROM
                 "hive"."demo_sales"."dummy_table"
               WHERE
@@ -315,7 +315,7 @@ describe("Query Builder", () => {
         WITH
           "total_count" AS (
               SELECT
-                count(*) AS "total_records"
+                count(*) AS "__lakeql_total_records"
               FROM
                 "hive"."demo_sales"."dummy_table"
               WHERE
@@ -379,7 +379,7 @@ describe("Query Builder", () => {
         WITH
           "total_count" AS (
               SELECT
-                count(*) AS "total_records"
+                count(*) AS "__lakeql_total_records"
               FROM
                 "hive"."demo_sales"."dummy_table"
           ),
@@ -431,7 +431,7 @@ describe("Query Builder", () => {
         WITH
           "total_count" AS (
               SELECT
-                count(*) AS "total_records"
+                count(*) AS "__lakeql_total_records"
               FROM
                 "hive"."demo_sales"."dummy_table"
           ),
@@ -485,7 +485,7 @@ describe("Query Builder", () => {
         WITH
           "total_count" AS (
               SELECT
-                count(*) AS "total_records"
+                count(*) AS "__lakeql_total_records"
               FROM
                 "hive"."demo_sales"."dummy_table"
           ),
@@ -537,7 +537,7 @@ describe("Query Builder", () => {
         WITH
           "total_count" AS (
               SELECT
-                count(*) AS "total_records"
+                count(*) AS "__lakeql_total_records"
               FROM
                 "hive"."demo_sales"."dummy_table"
           ),
@@ -589,7 +589,7 @@ describe("Query Builder", () => {
         WITH
           "total_count" AS (
               SELECT
-                count(*) AS "total_records"
+                count(*) AS "__lakeql_total_records"
               FROM
                 "hive"."demo_sales"."dummy_table"
           ),
@@ -638,7 +638,7 @@ describe("Query Builder", () => {
         WITH
           "total_count" AS (
             SELECT
-              count(*) AS "total_records"
+              count(*) AS "__lakeql_total_records"
             FROM
               "hive"."demo_sales"."dummy_table"
           ),
@@ -695,7 +695,7 @@ describe("Query Builder", () => {
         WITH
           "total_count" AS (
             SELECT
-              count(*) AS "total_records"
+              count(*) AS "__lakeql_total_records"
             FROM
               "hive"."demo_sales"."dummy_table"
             WHERE

@@ -32,7 +32,7 @@ function row(
   totalRecords = 42
 ): Record<string, unknown> {
   return {
-    total_records: totalRecords,
+    __lakeql_total_records: totalRecords,
     __lakeql_record_present: true,
     ...data,
   }
@@ -44,7 +44,7 @@ function row(
  */
 function syntheticRow(totalRecords: number): Record<string, unknown> {
   return {
-    total_records: totalRecords,
+    __lakeql_total_records: totalRecords,
     __lakeql_record_present: null,
   }
 }
@@ -61,7 +61,7 @@ describe("Trino response normalizer", () => {
   // ── Total count extraction ──────────────────────────
 
   describe("total count extraction", () => {
-    it("extracts totalCount from first row's total_records", () => {
+    it("extracts totalCount from first row's __lakeql_total_records", () => {
       const result = trinoResponseNormalizer.normalize(
         input({
           response: [row({ id: 1, name: "a" }, 7)],
@@ -78,117 +78,117 @@ describe("Trino response normalizer", () => {
       expect(result).toStrictEqual({ totalCount: 0, data: [] })
     })
 
-    it("throws when total_records is missing", () => {
+    it("throws when __lakeql_total_records is missing", () => {
       expect(() =>
         trinoResponseNormalizer.normalize(
           input({
             response: [{ __lakeql_record_present: true, id: 1 }],
           })
         )
-      ).toThrow(/total_records/u)
+      ).toThrow(/__lakeql_total_records/u)
     })
 
-    it("throws when total_records is null", () => {
+    it("throws when __lakeql_total_records is null", () => {
       expect(() =>
         trinoResponseNormalizer.normalize(
           input({
             response: [
               {
-                total_records: null,
+                __lakeql_total_records: null,
                 __lakeql_record_present: true,
                 id: 1,
               },
             ],
           })
         )
-      ).toThrow(/total_records/u)
+      ).toThrow(/__lakeql_total_records/u)
     })
 
-    it("throws when total_records is a string", () => {
+    it("throws when __lakeql_total_records is a string", () => {
       expect(() =>
         trinoResponseNormalizer.normalize(
           input({
             response: [
               {
-                total_records: "42",
+                __lakeql_total_records: "42",
                 __lakeql_record_present: true,
                 id: 1,
               },
             ],
           })
         )
-      ).toThrow(/total_records/u)
+      ).toThrow(/__lakeql_total_records/u)
     })
 
-    it("throws when total_records is negative", () => {
+    it("throws when __lakeql_total_records is negative", () => {
       expect(() =>
         trinoResponseNormalizer.normalize(
           input({
             response: [
               {
-                total_records: -1,
+                __lakeql_total_records: -1,
                 __lakeql_record_present: true,
                 id: 1,
               },
             ],
           })
         )
-      ).toThrow(/total_records/u)
+      ).toThrow(/__lakeql_total_records/u)
     })
 
-    it("throws when total_records is Infinity", () => {
+    it("throws when __lakeql_total_records is Infinity", () => {
       expect(() =>
         trinoResponseNormalizer.normalize(
           input({
             response: [
               {
-                total_records: Infinity,
+                __lakeql_total_records: Infinity,
                 __lakeql_record_present: true,
                 id: 1,
               },
             ],
           })
         )
-      ).toThrow(/total_records/u)
+      ).toThrow(/__lakeql_total_records/u)
     })
 
-    it("throws when total_records is NaN", () => {
+    it("throws when __lakeql_total_records is NaN", () => {
       expect(() =>
         trinoResponseNormalizer.normalize(
           input({
             response: [
               {
-                total_records: Number.NaN,
+                __lakeql_total_records: Number.NaN,
                 __lakeql_record_present: true,
                 id: 1,
               },
             ],
           })
         )
-      ).toThrow(/total_records/u)
+      ).toThrow(/__lakeql_total_records/u)
     })
 
-    it("throws when total_records is non-integer (1.5)", () => {
+    it("throws when __lakeql_total_records is non-integer (1.5)", () => {
       expect(() =>
         trinoResponseNormalizer.normalize(
           input({
             response: [
               {
-                total_records: 1.5,
+                __lakeql_total_records: 1.5,
                 __lakeql_record_present: true,
                 id: 1,
               },
             ],
           })
         )
-      ).toThrow(/total_records/u)
+      ).toThrow(/__lakeql_total_records/u)
     })
   })
 
   // ── Metadata column removal ────────────────────────────────
 
   describe("metadata column removal", () => {
-    it("total_records is removed from output rows", () => {
+    it("__lakeql_total_records is removed from output rows", () => {
       const result = trinoResponseNormalizer.normalize(
         input({
           response: [row({ id: 1, name: "alice" })],
@@ -196,7 +196,7 @@ describe("Trino response normalizer", () => {
       )
 
       const record = result.data[0] as Record<string, unknown>
-      expect(record).not.toHaveProperty("total_records")
+      expect(record).not.toHaveProperty("__lakeql_total_records")
       expect(record).toHaveProperty("id", 1)
       expect(record).toHaveProperty("name", "alice")
     })
@@ -252,7 +252,7 @@ describe("Trino response normalizer", () => {
         input({
           response: [
             {
-              total_records: 1,
+              __lakeql_total_records: 1,
               __lakeql_record_present: true,
               id: null,
               name: null,
@@ -287,7 +287,7 @@ describe("Trino response normalizer", () => {
           input({
             response: [
               {
-                total_records: 1,
+                __lakeql_total_records: 1,
                 __lakeql_record_present: false,
                 id: 1,
               },
@@ -303,7 +303,7 @@ describe("Trino response normalizer", () => {
           input({
             response: [
               {
-                total_records: 1,
+                __lakeql_total_records: 1,
                 __lakeql_record_present: 0,
                 id: 1,
               },
@@ -319,7 +319,7 @@ describe("Trino response normalizer", () => {
           input({
             response: [
               {
-                total_records: 1,
+                __lakeql_total_records: 1,
                 __lakeql_record_present: 1,
                 id: 1,
               },
@@ -335,7 +335,7 @@ describe("Trino response normalizer", () => {
           input({
             response: [
               {
-                total_records: 1,
+                __lakeql_total_records: 1,
                 __lakeql_record_present: "true",
                 id: 1,
               },
@@ -351,7 +351,7 @@ describe("Trino response normalizer", () => {
           input({
             response: [
               {
-                total_records: 1,
+                __lakeql_total_records: 1,
                 id: 1,
               },
             ],
@@ -365,7 +365,7 @@ describe("Trino response normalizer", () => {
         input({
           response: [
             {
-              total_records: 1,
+              __lakeql_total_records: 1,
               __lakeql_record_present: true,
               id: 1,
             },

@@ -44,7 +44,7 @@ export const FIELD_NAME_RULE =
  * The inline message shown when a `column` is not a valid column name.
  */
 export const COLUMN_NAME_RULE =
-  "Any characters except control characters, max 128 characters. Not total_records or __lakeql_record_present."
+  "Any characters except control characters, max 128 characters. Not __lakeql_total_records or __lakeql_record_present."
 
 /**
  * Validates a controlled metadata input against the canonical

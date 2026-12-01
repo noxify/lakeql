@@ -40,7 +40,7 @@ A field's `name` is its name in the GraphQL API. The optional `column` is the re
 { "name": "order_line", "type": "String", "column": "Order-Line" }
 ```
 
-A `column` is a non-empty string of up to 128 characters without control characters. It must not be `__lakeql_record_present` or `total_records` (compared case-insensitively), because the generated queries use these as aliases. Every access to the data source uses the column, for reads, writes, partitioning and table creation. Names are unique per level and compared exactly. Effective columns are unique per level and compared case-insensitively. Derived auto-fill columns count as columns of their level.
+A `column` is a non-empty string of up to 128 characters without control characters. It must not be `__lakeql_record_present` or `__lakeql_total_records` (compared case-insensitively), because the generated queries use these as aliases. Every access to the data source uses the column, for reads, writes, partitioning and table creation. Names are unique per level and compared exactly. Effective columns are unique per level and compared case-insensitively. Derived auto-fill columns count as columns of their level.
 
 Only `pull` sanitizes names. A custom field keeps the `name` you write, so `_id`, `value_` and `order__line` reach the GraphQL schema as written. See [Upgrade From 1.x](/docs/lakeql/guides/upgrade-from-1x) for the 1.x behavior.
 
@@ -74,10 +74,10 @@ A read-only endpoint with three flat fields and no mutation:
 Run it through [`create-endpoint`](/docs/cli/commands/create-endpoint) to generate the same `config.ts`, `interface.ts`, `query-schema.ts` and `endpoint.ts` that [`pull`](/docs/cli/commands/pull) would have produced for an equivalent live table. There's no `mutation` block, so no `mutation-schema.ts` is written.
 
 <Warning>
-  `pull` does not write the `dataSource` it used into the generated
-  `endpoint.ts`. The field only flows into `config.ts`. The definition records
-  no adapter either. If you recreate a pulled endpoint from its `endpoint.ts`
-  with `create-endpoint --from-file`, add the `dataSource` field back by hand
-  first. For a Fabric data source, also pass `--adapter fabric`. Without them,
-  generation falls back to the `"default"` data source and the Trino adapter.
+  The definition records the data source, but not its adapter. `create-endpoint`
+  writes the adapter given by `--adapter` (default `trino`) into `config.ts`.
+  For a Fabric data source, pass `--adapter fabric`. A definition without
+  `dataSource` targets the `"default"` data source. The API checks every
+  generated endpoint at startup and refuses to start when its data source is not
+  configured or uses a different adapter.
 </Warning>
