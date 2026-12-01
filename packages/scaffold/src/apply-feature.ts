@@ -17,7 +17,15 @@
  * guidance-only steps never touch those files.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import path from "node:path"
 
 import type { FeatureResult } from "./features/types"
@@ -96,6 +104,48 @@ function existingEnvKeys(content: string): Set<string> {
   return keys
 }
 
+/** Whether an error is a Node file-system error with the given `code`. */
+function hasErrorCode(error: unknown, code: string): boolean {
+  return (
+    error instanceof Error && (error as NodeJS.ErrnoException).code === code
+  )
+}
+
+/**
+ * Reads a UTF-8 file, or returns `undefined` when it does not exist. Reading
+ * directly and handling `ENOENT` avoids a separate existence check that could
+ * race with the read.
+ */
+function readFileIfExists(filePath: string): string | undefined {
+  try {
+    return readFileSync(filePath, "utf-8")
+  } catch (error) {
+    if (hasErrorCode(error, "ENOENT")) {
+      return undefined
+    }
+    throw error
+  }
+}
+
+/**
+ * Replaces a file's content atomically: the content goes to a temporary file
+ * in the same directory, which is then renamed over the target. A reader sees
+ * either the old or the new file, never a partly written one.
+ */
+function writeFileAtomic(filePath: string, content: string): void {
+  const tempPath = path.join(
+    path.dirname(filePath),
+    `.${path.basename(filePath)}.${randomUUID()}.tmp`
+  )
+  try {
+    writeFileSync(tempPath, content, "utf-8")
+    renameSync(tempPath, filePath)
+  } catch (error) {
+    rmSync(tempPath, { force: true })
+    throw error
+  }
+}
+
 /** Apply an `addDeps` op: add only absent entries, write back sorted. */
 function applyAddDeps(
   op: AddDepsOp,
@@ -104,17 +154,15 @@ function applyAddDeps(
   applied: string[]
 ): void {
   const pkgPath = path.join(projectDir, "package.json")
-  if (!existsSync(pkgPath)) {
+  const pkgContent = readFileIfExists(pkgPath)
+  if (pkgContent === undefined) {
     throw new InvalidProjectError(
       `No package.json found in ${projectDir}; not a valid project.`
     )
   }
 
   const field = op.dev ? "devDependencies" : "dependencies"
-  const pkg = JSON.parse(readFileSync(pkgPath, "utf-8")) as Record<
-    string,
-    unknown
-  >
+  const pkg = JSON.parse(pkgContent) as Record<string, unknown>
   const current: Record<string, string> = {
     ...(pkg[field] as Record<string, string> | undefined),
   }
@@ -146,7 +194,7 @@ function applyAddDeps(
   }
 
   pkg[field] = sorted
-  writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, "utf-8")
+  writeFileAtomic(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`)
 }
 
 /**
@@ -160,8 +208,8 @@ function applyAddEnvVars(
   applied: string[]
 ): void {
   const envPath = path.join(projectDir, ".env.example")
-  const exists = existsSync(envPath)
-  const content = exists ? readFileSync(envPath, "utf-8") : ""
+  const existing = readFileIfExists(envPath)
+  const content = existing ?? ""
   const present = existingEnvKeys(content)
   const group = op.group ?? "General"
 
@@ -188,15 +236,21 @@ function applyAddEnvVars(
     return
   }
 
-  if (exists) {
-    const separator = content.endsWith("\n") ? "\n" : "\n\n"
-    writeFileSync(envPath, `${content}${separator}${block}\n`, "utf-8")
+  if (existing === undefined) {
+    writeFileAtomic(envPath, `${block}\n`)
   } else {
-    writeFileSync(envPath, `${block}\n`, "utf-8")
+    const separator = existing.endsWith("\n") ? "\n" : "\n\n"
+    writeFileAtomic(envPath, `${existing}${separator}${block}\n`)
   }
 }
 
-/** Apply an `addFile` op: write only when the file is absent. */
+/**
+ * Apply an `addFile` op: write only when the file is absent.
+ *
+ * The write uses the exclusive `wx` flag, so creating the file and checking
+ * that it is absent are one step; an existing file (`EEXIST`) is skipped. The
+ * dry run only reports, so it checks for existence without writing.
+ */
 function applyAddFile(
   op: AddFileOp,
   projectDir: string,
@@ -204,19 +258,24 @@ function applyAddFile(
   applied: string[]
 ): void {
   const filePath = path.join(projectDir, op.path)
-  if (existsSync(filePath)) {
-    applied.push(`skipped file ${op.path} (already exists)`)
-    return
-  }
-
-  applied.push(`${mode === "dry-run" ? "would create" : "created"} ${op.path}`)
+  const skipped = `skipped file ${op.path} (already exists)`
 
   if (mode === "dry-run") {
+    applied.push(existsSync(filePath) ? skipped : `would create ${op.path}`)
     return
   }
 
   mkdirSync(path.dirname(filePath), { recursive: true })
-  writeFileSync(filePath, op.content, "utf-8")
+  try {
+    writeFileSync(filePath, op.content, { encoding: "utf-8", flag: "wx" })
+  } catch (error) {
+    if (hasErrorCode(error, "EEXIST")) {
+      applied.push(skipped)
+      return
+    }
+    throw error
+  }
+  applied.push(`created ${op.path}`)
 }
 
 /** Collect env-schema guidance for the user-authored `src/env.ts`. */
