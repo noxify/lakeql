@@ -3,15 +3,11 @@
 import { existsSync, mkdirSync } from "node:fs"
 import path from "node:path"
 
-import { cancel, intro, note, outro, tasks } from "@clack/prompts"
-import { buildPlan, materializeFiles } from "@lakeql/scaffold"
+import { cancel, intro, note, outro } from "@clack/prompts"
 import pc from "picocolors"
 import terminalLink from "terminal-link"
 
 import { buildCreateAppCommandStructure } from "./command-metadata"
-import type { AdapterDefinition } from "./features/adapters"
-import { opsForAdapters } from "./features/adapters"
-import { opsForAuth } from "./features/auth"
 import { ensureUniqueValues } from "./materialize"
 import {
   promptAdapters,
@@ -26,17 +22,12 @@ import {
   validatePackageManager,
 } from "./prompts/install"
 import { promptProjectName, validateProjectName } from "./prompts/project-name"
-import {
-  allowsExoticSubdeps,
-  installDependencies,
-} from "./runtime/dependencies"
+import { executeTasks } from "./runtime/execute-tasks"
 import {
   invocationCwd,
   resolveLocalTemplateDir,
   resolveTargetDir,
 } from "./runtime/local-template"
-import { updatePackageJson } from "./runtime/package-json"
-import { downloadTemplate } from "./runtime/template"
 
 // === Gather user input (prompts or flags) ===
 
@@ -112,103 +103,6 @@ async function gatherConfig(
   }
 }
 
-// === Execute scaffolding tasks ===
-
-async function executeTasks(opts: {
-  adapters: AdapterDefinition[]
-  authStrategy: string
-  dsNames: Record<string, string>
-  dryRun: boolean
-  installDeps: boolean
-  localTemplateDir?: string
-  packageManager: string
-  projectName: string
-  targetDir: string
-}) {
-  // Auth ops first so the Authentication section leads the generated
-  // .env.example; adapters follow in selection order. Ordering is irrelevant
-  // for the keyed deps/dataSources/adapters maps.
-  const plan = buildPlan([
-    ...opsForAuth(opts.authStrategy),
-    ...opsForAdapters(opts.adapters, opts.dsNames),
-  ])
-
-  const localMode = opts.localTemplateDir !== undefined
-
-  // Surface the relaxed install setting rather than applying it silently.
-  // Only a pnpm install of a pkg.pr.new preview build opts out of pnpm's
-  // exotic-subdependency block (see allowsExoticSubdeps); released scaffolds
-  // never hit this path.
-  if (
-    opts.installDeps &&
-    !opts.dryRun &&
-    !localMode &&
-    allowsExoticSubdeps(opts.packageManager)
-  ) {
-    note(
-      [
-        "This is a pkg.pr.new preview build, so the generated project pins its",
-        "@lakeql/* dependencies (and their transitive @lakeql/* deps) to",
-        "pkg.pr.new URLs. The generated pnpm-workspace.yaml sets",
-        "`blockExoticSubdeps: false` so pnpm resolves those URL subdependencies",
-        "on install and on every later pnpm command. Released scaffolds resolve",
-        "from npm and never set this.",
-      ].join(" "),
-      "Preview build"
-    )
-  }
-
-  await tasks([
-    {
-      title: localMode ? "Copying local template" : "Downloading template",
-      task: async () => {
-        await downloadTemplate(opts.targetDir, opts.localTemplateDir)
-        return localMode ? "Template copied" : "Template downloaded"
-      },
-    },
-    {
-      title: "Configuring package.json",
-      task: async () => {
-        await updatePackageJson(
-          opts.targetDir,
-          opts.projectName,
-          plan.deps,
-          plan.devDeps,
-          localMode
-        )
-        return "Dependencies configured"
-      },
-    },
-    {
-      title: "Generating project files",
-      task: () => {
-        materializeFiles(
-          opts.targetDir,
-          plan,
-          opts.dryRun ? "dry-run" : "write"
-        )
-        return "Files generated"
-      },
-    },
-    {
-      enabled: opts.installDeps && !opts.dryRun,
-      title: localMode
-        ? "Skipping install (local monorepo owns dependencies)"
-        : `Installing dependencies with ${opts.packageManager}`,
-      task: async () => {
-        await installDependencies(
-          opts.targetDir,
-          opts.packageManager,
-          localMode
-        )
-        return localMode
-          ? "Install skipped (run install from the monorepo root)"
-          : "Dependencies installed"
-      },
-    },
-  ])
-}
-
 // === CLI Program ===
 
 const program = buildCreateAppCommandStructure().action(
@@ -237,7 +131,10 @@ const program = buildCreateAppCommandStructure().action(
       return process.exit(1)
     }
 
-    mkdirSync(targetDir, { recursive: true })
+    // A dry run must not touch disk, not even to create the target directory.
+    if (!dryRun) {
+      mkdirSync(targetDir, { recursive: true })
+    }
 
     try {
       await executeTasks({
@@ -278,7 +175,7 @@ const program = buildCreateAppCommandStructure().action(
       ].join("\n")
 
       note(
-        `${pc.green("Created")} ${displayPath}\nAdapters: ${config.selectedAdapters.map((a) => a.label).join(", ")}`,
+        `${pc.green(dryRun ? "Would create" : "Created")} ${displayPath}\nAdapters: ${config.selectedAdapters.map((a) => a.label).join(", ")}`,
         "Done"
       )
       note(nextSteps, "Next steps")
