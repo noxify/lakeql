@@ -54,7 +54,7 @@ export interface GenerateModelProps {
   schema: JSONSchema7
   /** The name of the model being generated. */
   name: string
-  /** The parent model name for nested models. */
+  /** The model name of the enclosing level, for nested models. */
   parent?: string
   /** Accumulated model definitions. */
   models: Record<string, ModelResponse>
@@ -102,6 +102,9 @@ export const generateModel = ({
 }: GenerateModelProps) => {
   const nestedModels: Record<string, ModelResponse> = { ...models }
   const currentModel: Record<string, CurrentModelResponse> = {}
+  // A nested model is named after its full path (`Root_Shipping_Address`),
+  // so equally named fields at different levels get distinct models.
+  const modelKey = isRoot ? name : `${parent}_${toCapitalize(name)}`
 
   for (const definition of fields) {
     const column = effectiveColumn(definition)
@@ -118,7 +121,7 @@ export const generateModel = ({
     const field = generateFieldDefinition({
       fieldDefinition: fragment,
       fieldName: definition.name,
-      parent: parent ?? name,
+      parent: modelKey,
       rawFieldName: column,
     })
 
@@ -147,13 +150,20 @@ export const generateModel = ({
         isRoot: false,
         models: nestedModels,
         name: definition.name,
-        parent: parent ?? name,
+        parent: modelKey,
         schema: level.schema,
       })
     )
   }
 
-  const modelKey = isRoot ? name : `${parent}_${toCapitalize(name)}`
+  // Path names are unique per path, but the capitalized segment lower-cases
+  // the rest of the name, so `address` and `Address` at one level map onto one
+  // name. Fail instead of letting one model silently replace the other.
+  if (Object.hasOwn(nestedModels, modelKey)) {
+    throw new Error(
+      `Two fields generate the GraphQL type "${modelKey}"; rename one of them (field "${name}").`
+    )
+  }
 
   nestedModels[modelKey] = {
     fields: currentModel,
