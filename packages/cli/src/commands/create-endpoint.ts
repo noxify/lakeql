@@ -176,8 +176,8 @@ export default function createEndpointCommand() {
       }
 
       // The adapter comes from `--adapter` (default "trino"), not from the data
-      // source: resolving it would require loading lakeql.config.ts, which this
-      // command deliberately avoids (it must not trigger env validation). A value
+      // source: the command only loads lakeql.config.ts for `sourcePath` (and
+      // not at all with --source-path) and never resolves data sources. A value
       // that differs from the data source's adapter makes every query fail.
       await generateEndpoint({
         definition,
