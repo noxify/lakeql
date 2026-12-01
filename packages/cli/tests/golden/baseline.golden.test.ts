@@ -330,33 +330,96 @@ const baselineFixtures = [
   "pulled-integer-like",
 ] as const satisfies FixtureName[]
 
+/** A generated type as the surface records it. */
+interface SurfaceType {
+  kind: string
+  fields: [string, string][]
+}
+
 /**
- * Nested input fields whose required flag differs from 1.x: 1.x made every
- * field inside an `Object` or `Array` item required (the lookup only knew
- * top-level names); 2.0 follows `options.required` at each level. Values are
- * the input field lists as 2.0 generates them.
+ * The expected differences of the nested fixtures in 2.0, applied to the 1.x
+ * baseline before the comparison:
+ *
+ * - `rename`: nested models below the first level are named by path
+ *   (`<Root>_Shipping_Geo`); 1.x named every nested model after the root
+ *   (`<Root>_Geo`), so equally named objects at different levels shared one
+ *   model and one of them lost its fields.
+ * - `types` / `interfaces`: types whose content differs, as 2.0 generates
+ *   them. Nested input fields follow `options.required` at their own level;
+ *   1.x made every nested input field required.
  */
-const nestedInputFields2: Partial<
-  Record<FixtureName, Record<string, [string, string][]>>
+const nestedDifferences2: Partial<
+  Record<
+    FixtureName,
+    {
+      rename?: Record<string, string>
+      types: Record<string, SurfaceType>
+      interfaces?: Record<string, string[]>
+    }
+  >
 > = {
   "custom-nested": {
-    [`${ROOT}_ShippingInput`]: [
-      ["street", "string!"],
-      ["city", "string"],
-      ["geo", `${ROOT}_GeoInput`],
-    ],
-    [`${ROOT}_GeoInput`]: [
-      ["lat", "float"],
-      ["lon", "float"],
-    ],
-    [`${ROOT}_ItemsInput`]: [
-      ["sku_code", "string"],
-      ["quantity", "int"],
-      ["discount", "float"],
-    ],
+    rename: {
+      [`${ROOT}_Geo`]: `${ROOT}_Shipping_Geo`,
+      [`${ROOT}_GeoInput`]: `${ROOT}_Shipping_GeoInput`,
+      [`${ROOT}_GeoInterface`]: `${ROOT}_Shipping_GeoInterface`,
+    },
+    types: {
+      [`${ROOT}_ShippingInput`]: {
+        kind: "input",
+        fields: [
+          ["street", "string!"],
+          ["city", "string"],
+          ["geo", `${ROOT}_Shipping_GeoInput`],
+        ],
+      },
+      [`${ROOT}_Shipping_GeoInput`]: {
+        kind: "input",
+        fields: [
+          ["lat", "float"],
+          ["lon", "float"],
+        ],
+      },
+      [`${ROOT}_ItemsInput`]: {
+        kind: "input",
+        fields: [
+          ["sku_code", "string"],
+          ["quantity", "int"],
+          ["discount", "float"],
+        ],
+      },
+    },
   },
   "custom-equal-nested-names": {
-    [`${ROOT}_AddressInput`]: [["zip", "string"]],
+    // 1.x: `<Root>_Address` held only `zip` (from `shipping.address`), so the
+    // root `address.street` was neither readable nor writable.
+    types: {
+      [`${ROOT}_Address`]: { kind: "object", fields: [["street", "String"]] },
+      [`${ROOT}_AddressInput`]: {
+        kind: "input",
+        fields: [["street", "string"]],
+      },
+      [`${ROOT}_Shipping`]: {
+        kind: "object",
+        fields: [["address", `${ROOT}_Shipping_Address`]],
+      },
+      [`${ROOT}_ShippingInput`]: {
+        kind: "input",
+        fields: [["address", `${ROOT}_Shipping_AddressInput`]],
+      },
+      [`${ROOT}_Shipping_Address`]: {
+        kind: "object",
+        fields: [["zip", "String"]],
+      },
+      [`${ROOT}_Shipping_AddressInput`]: {
+        kind: "input",
+        fields: [["zip", "string"]],
+      },
+    },
+    interfaces: {
+      [`${ROOT}_AddressInterface`]: ["street"],
+      [`${ROOT}_Shipping_AddressInterface`]: ["zip"],
+    },
   },
 }
 
@@ -392,28 +455,29 @@ describe("golden comparison of generated output", () => {
     }
   )
 
-  it.each(Object.keys(nestedInputFields2) as FixtureName[])(
-    "%s: equals the baseline except the required flags of nested input fields",
+  it.each(Object.keys(nestedDifferences2) as FixtureName[])(
+    "%s: equals the baseline except the documented nested-type differences",
     async (name) => {
-      const endpoint = await load(name)
-      const baseline = JSON.parse(
+      const surface = await surfaceOf(await load(name))
+      const recorded = JSON.parse(
         await readFile(path.join(goldenDir, `${name}.surface.golden`), "utf-8")
       ) as Awaited<ReturnType<typeof surfaceOf>>
-      const surface = await surfaceOf(endpoint)
-      const changes = nestedInputFields2[name] ?? {}
+      const difference = nestedDifferences2[name]
+      const baseline = renameStrings(
+        recorded,
+        difference?.rename ?? {}
+      ) as typeof recorded
 
-      for (const [type, fields] of Object.entries(changes)) {
-        // 1.x marked every nested field required; the names stay the same.
-        const before = baseline.types[type]?.fields ?? []
-        expect(before.map(([field]) => field)).toStrictEqual(
-          fields.map(([field]) => field)
-        )
-        expect(before.every(([, kind]) => kind.endsWith("!"))).toBeTruthy()
-        expect(surface.types[type]?.fields).toStrictEqual(fields)
-        baseline.types[type] = {
-          ...baseline.types[type],
-          fields,
-        } as (typeof baseline.types)[string]
+      for (const [type, expected] of Object.entries(difference?.types ?? {})) {
+        expect(surface.types[type]).toStrictEqual(expected)
+        baseline.types[type] = expected as (typeof baseline.types)[string]
+      }
+      for (const [type, expected] of Object.entries(
+        difference?.interfaces ?? {}
+      )) {
+        expect(surface.interfaces[type]).toStrictEqual(expected)
+        baseline.interfaces[type] =
+          expected as (typeof baseline.interfaces)[string]
       }
 
       expect(structuredClone(surface)).toStrictEqual(baseline)

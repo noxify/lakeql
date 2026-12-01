@@ -217,7 +217,7 @@ describe("golden baseline of API names (1.x)", () => {
     ).toBe("Street--Name(x)")
   })
 
-  it("merges equally named nested objects at different levels into one model", () => {
+  it("names nested models by path, so equally named objects keep their own fields", () => {
     const models = modelsOf(
       [
         {
@@ -240,13 +240,21 @@ describe("golden baseline of API names (1.x)", () => {
       "OrderLineItems"
     )
 
+    // 1.x merged both into `OrderLineItems_Address` (only `zip` survived).
     expect(Object.keys(models).toSorted()).toStrictEqual([
       "OrderLineItems",
       "OrderLineItems_Address",
       "OrderLineItems_Shipping",
+      "OrderLineItems_Shipping_Address",
     ])
     expect(
       Object.keys(models["OrderLineItems_Address"]?.fields ?? {})
+    ).toStrictEqual(["street"])
+    expect(
+      Object.keys(models["OrderLineItems_Shipping_Address"]?.fields ?? {})
     ).toStrictEqual(["zip"])
+    expect(
+      models["OrderLineItems_Shipping"]?.fields["address"]?.graphqlType
+    ).toBe("OrderLineItems_Shipping_Address")
   })
 })

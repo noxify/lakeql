@@ -315,7 +315,7 @@ describe(generateModel, () => {
       )
     })
 
-    it("merges equally named nested objects at different levels into one model", () => {
+    it("names nested models by path, so equally named objects stay separate", () => {
       const models = modelsOf(
         [
           {
@@ -342,7 +342,59 @@ describe(generateModel, () => {
         "Orders",
         "Orders_Address",
         "Orders_Shipping",
+        "Orders_Shipping_Address",
       ])
+    })
+
+    it("names an Array item model by path inside an Object", () => {
+      const models = modelsOf(
+        [
+          {
+            name: "shipping",
+            type: "Object",
+            fields: [
+              {
+                name: "parcels",
+                type: "Array",
+                items: {
+                  type: "Object",
+                  fields: [{ name: "weight", type: "Float" }],
+                },
+              },
+            ],
+          },
+        ],
+        "Orders"
+      )
+
+      expect(models["Orders_Shipping"]?.fields["parcels"]?.graphqlType).toBe(
+        "[Orders_Shipping_Parcels]"
+      )
+      expect(
+        Object.keys(models["Orders_Shipping_Parcels"]?.fields ?? {})
+      ).toStrictEqual(["weight"])
+    })
+
+    it("throws when two fields map onto the same type name", () => {
+      // The type name capitalizes the field name (rest lower-cased), so names
+      // that differ only in case collide.
+      expect(() =>
+        modelsOf(
+          [
+            {
+              name: "address",
+              type: "Object",
+              fields: [{ name: "street", type: "String" }],
+            },
+            {
+              name: "Address",
+              type: "Object",
+              fields: [{ name: "zip", type: "String" }],
+            },
+          ],
+          "Orders"
+        )
+      ).toThrow('Two fields generate the GraphQL type "Orders_Address"')
     })
 
     it("throws when a field has no property for its column in the schema", () => {
