@@ -18,6 +18,12 @@ const integer: ClientTypeSignature = { rawType: "integer", arguments: [] }
 function array(item: ClientTypeSignature): ClientTypeSignature {
   return { rawType: "array", arguments: [{ kind: "TYPE", value: item }] }
 }
+function timestamp(precision: number): ClientTypeSignature {
+  return {
+    rawType: "timestamp",
+    arguments: [{ kind: "LONG", value: precision }],
+  }
+}
 
 describe(normalizeRowValue, () => {
   it("zips a positional ROW with the field names of its signature", () => {
@@ -89,6 +95,50 @@ describe(normalizeRowValue, () => {
       row([["__proto__", varchar]])
     ) as Record<string, unknown>
     expect(Object.keys(value)).toStrictEqual(["__proto__"])
+  })
+
+  it("converts nested timestamps to ISO UTC with millisecond precision", () => {
+    const signature = row([
+      ["seen at", timestamp(3)],
+      ["events", array(row([["at", timestamp(6)]]))],
+      ["days", array(timestamp(0))],
+    ])
+    expect(
+      normalizeRowValue(
+        [
+          "2026-11-26 09:00:00.123",
+          [["2026-11-26 09:00:00.123456"], [null]],
+          ["2026-01-01 00:00:00"],
+        ],
+        signature
+      )
+    ).toStrictEqual({
+      "seen at": "2026-11-26T09:00:00.123Z",
+      events: [{ at: "2026-11-26T09:00:00.123Z" }, { at: null }],
+      days: ["2026-01-01T00:00:00.000Z"],
+    })
+  })
+
+  it("pads a short fraction and keeps an unexpected timestamp form", () => {
+    const signature = row([
+      ["a", timestamp(1)],
+      ["b", timestamp(3)],
+    ])
+    expect(
+      normalizeRowValue(
+        ["2026-11-26 09:00:00.5", "+12345-01-01 00:00:00"],
+        signature
+      )
+    ).toStrictEqual({
+      a: "2026-11-26T09:00:00.500Z",
+      b: "+12345-01-01 00:00:00",
+    })
+  })
+
+  it("leaves a top-level timestamp unchanged", () => {
+    expect(normalizeRowValue("2026-11-26 09:00:00.123", timestamp(3))).toBe(
+      "2026-11-26 09:00:00.123"
+    )
   })
 
   it("throws when the value count does not match the field count", () => {

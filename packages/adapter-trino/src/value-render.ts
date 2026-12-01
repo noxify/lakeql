@@ -1,6 +1,7 @@
 /**
  * Type-aware rendering of JavaScript values into Trino SQL literals for the
- * INSERT write strategy.
+ * INSERT write strategy and for bound read parameters. Nested `row` / `array`
+ * columns render as one typed `CAST(ROW(...) / ARRAY[...] AS <type>)`.
  *
  * This slice renders literals rather than using prepared statements; each
  * conversion is deliberately narrow and rejects values that cannot be
@@ -9,7 +10,14 @@
  * @module
  */
 
-import { escapeLiteral } from "./sql-helpers"
+import type {
+  ColumnDefinition,
+  ColumnTypeNode,
+  ScalarColumnType,
+} from "@lakeql/datasource"
+
+import { renderColumnType } from "./column-type"
+import { escapeLiteral, isPlainObject } from "./sql-helpers"
 
 /**
  * Renders a single value as a Trino SQL literal.
@@ -79,31 +87,187 @@ function renderDate(value: Date, column: string): string {
 }
 
 /**
- * Renders one record as a parenthesized `VALUES` tuple, in the given column
- * order.
+ * Renders a value for a column of the given type.
  *
- * @param record - The source record.
- * @param columnNames - Ordered column names to emit.
- * @returns A `(v1, v2, ...)` literal tuple.
+ * - A scalar column renders as {@link renderValue}; for `TIMESTAMP(3)` an ISO
+ *   string is parsed first, so it becomes a `TIMESTAMP` literal.
+ * - A `row` or `array` column renders as one `CAST(<expr> AS <type>)`, where
+ *   `<expr>` is `ROW(...)` / `ARRAY[...]` built from the type tree. Row fields
+ *   are read by name in tree order (missing fields are `NULL`, unknown keys
+ *   are ignored); the outer cast types empty arrays and `NULL` fields.
+ * - `null` / `undefined` render as `NULL` at every level.
+ *
+ * Nested scalars are shape-checked, because the cast would otherwise convert
+ * silently (for example `1.5` to `BIGINT`).
+ *
+ * @param value - The value to render.
+ * @param type - The column's type tree.
+ * @param path - Real column names from the top-level column down, for errors.
+ * @returns The Trino SQL expression.
+ * @throws {TypeError} When the value does not match its type or has no safe
+ *   literal; the message names the dotted path.
  */
-export function renderRow(
-  record: Record<string, unknown>,
-  columnNames: readonly string[]
+export function renderTypedValue(
+  value: unknown,
+  type: ColumnTypeNode,
+  path: readonly string[]
 ): string {
-  const rendered = columnNames.map((name) => renderValue(record[name], name))
-  return `(${rendered.join(", ")})`
+  if (type.kind === "scalar") {
+    return renderValue(coerceTimestamp(value, type, path), path.join("."))
+  }
+  if (value === null || value === undefined) {
+    return "NULL"
+  }
+  return `CAST(${renderNested(value, type, path)} AS ${renderColumnType(type)})`
+}
+
+/** Renders a nested value without casts; the caller casts the whole tree. */
+function renderNested(
+  value: unknown,
+  type: ColumnTypeNode,
+  path: readonly string[]
+): string {
+  if (value === null || value === undefined) {
+    return "NULL"
+  }
+  switch (type.kind) {
+    case "scalar": {
+      assertScalarShape(value, type.name, path)
+      return renderValue(coerceTimestamp(value, type, path), path.join("."))
+    }
+    case "row": {
+      if (!isPlainObject(value)) {
+        throw shapeError(path, "an object", value)
+      }
+      const fields = type.fields.map((field) =>
+        renderNested(
+          Object.hasOwn(value, field.name) ? value[field.name] : undefined,
+          field.type,
+          [...path, field.name]
+        )
+      )
+      return `ROW(${fields.join(", ")})`
+    }
+    case "array": {
+      if (!Array.isArray(value)) {
+        throw shapeError(path, "an array", value)
+      }
+      const items = value.map((item: unknown) =>
+        renderNested(item, type.item, path)
+      )
+      return `ARRAY[${items.join(", ")}]`
+    }
+    default: {
+      const unknownNode: never = type
+      throw new TypeError(
+        `Unsupported column type node: ${JSON.stringify(unknownNode)}`
+      )
+    }
+  }
+}
+
+/** Rejects a nested scalar whose JavaScript type does not fit the column type. */
+function assertScalarShape(
+  value: unknown,
+  name: ScalarColumnType,
+  path: readonly string[]
+): void {
+  switch (name) {
+    case "VARCHAR": {
+      if (typeof value !== "string") {
+        throw shapeError(path, "a string", value)
+      }
+      return
+    }
+    case "BIGINT": {
+      if (
+        typeof value !== "bigint" &&
+        !(typeof value === "number" && Number.isInteger(value))
+      ) {
+        throw shapeError(path, "an integer", value)
+      }
+      return
+    }
+    case "DOUBLE": {
+      if (typeof value !== "number") {
+        throw shapeError(path, "a number", value)
+      }
+      return
+    }
+    case "BOOLEAN": {
+      if (typeof value !== "boolean") {
+        throw shapeError(path, "a boolean", value)
+      }
+      return
+    }
+    case "TIMESTAMP(3)": {
+      if (typeof value !== "string" && !(value instanceof Date)) {
+        throw shapeError(path, "a date-time", value)
+      }
+      return
+    }
+    default: {
+      const unknownName: never = name
+      throw new TypeError(
+        `Unsupported scalar column type: ${String(unknownName)}`
+      )
+    }
+  }
+}
+
+/** Parses an ISO string for a `TIMESTAMP(3)` column; other values pass through. */
+function coerceTimestamp(
+  value: unknown,
+  type: Extract<ColumnTypeNode, { kind: "scalar" }>,
+  path: readonly string[]
+): unknown {
+  if (type.name !== "TIMESTAMP(3)" || typeof value !== "string") {
+    return value
+  }
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    throw new TypeError(
+      `Cannot write "${value}" to timestamp column "${path.join(".")}": not a valid date-time`
+    )
+  }
+  return date
+}
+
+/** Builds a shape error without echoing the value. */
+function shapeError(
+  path: readonly string[],
+  expected: string,
+  value: unknown
+): TypeError {
+  const actual = Array.isArray(value)
+    ? "an array"
+    : value instanceof Date
+      ? "a Date"
+      : typeof value
+  return new TypeError(
+    `Cannot write ${path.join(".")}: expected ${expected}, got ${actual}`
+  )
 }
 
 /**
- * Renders multiple records as a comma-separated `VALUES` clause body.
+ * Renders one record as a parenthesized `VALUES` tuple, in the given column
+ * order, with each value rendered for its column type.
  *
- * @param records - The source records (one batch).
- * @param columnNames - Ordered column names to emit.
- * @returns A string like `(...), (...), ...` suitable after `VALUES`.
+ * @param record - The source record, keyed by real column.
+ * @param columns - Ordered columns to emit, with their types.
+ * @returns A `(v1, v2, ...)` tuple.
+ * @throws {TypeError} When a value does not match its column type.
  */
-export function renderValuesClause(
-  records: readonly Record<string, unknown>[],
-  columnNames: readonly string[]
+export function renderRow(
+  record: Record<string, unknown>,
+  columns: readonly ColumnDefinition[]
 ): string {
-  return records.map((record) => renderRow(record, columnNames)).join(", ")
+  const rendered = columns.map((column) =>
+    renderTypedValue(
+      Object.hasOwn(record, column.name) ? record[column.name] : undefined,
+      column.type,
+      [column.name]
+    )
+  )
+  return `(${rendered.join(", ")})`
 }

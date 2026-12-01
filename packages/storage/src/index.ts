@@ -24,7 +24,6 @@ export {
   enrichJsonSchemaWithAutoFill,
   injectAutoFillValues,
   PartitionFieldError,
-  jsonSchemaToColumns,
   generateCustomPartitionPath,
   groupRecordsByCustomPartition,
 } from "./write-pipeline"

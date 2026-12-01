@@ -1,7 +1,8 @@
 // oxlint-disable no-await-in-loop
 import crypto from "node:crypto"
 
-import type { ColumnTypeNode, LoadStrategy } from "@lakeql/datasource"
+import { jsonSchemaToColumns } from "@lakeql/datasource"
+import type { LoadStrategy } from "@lakeql/datasource"
 import type { JsonSchema } from "@lakeql/parquet"
 import { AUTO_FILL_WRITE_TIMESTAMP } from "@lakeql/schema-generator/endpoint-schema"
 import type { PartitioningComponent } from "@lakeql/schema-generator/endpoint-schema"
@@ -392,80 +393,6 @@ export function groupRecordsByCustomPartition(
   }
 
   return result
-}
-
-/**
- * Derives the typed column definitions of a table from a JSON Schema. The
- * property keys are the real column names; the order is the schema's key
- * order.
- *
- * @param jsonSchema - The schema keyed by real column name at every level.
- * @returns One column per top-level property, with a structured type tree.
- */
-export function jsonSchemaToColumns(
-  jsonSchema: JsonSchema
-): ManagedTableDefinition["columns"] {
-  const { properties } = jsonSchema
-  if (!properties) {
-    return []
-  }
-
-  return Object.entries(properties).map(([name, fieldSchema]) => ({
-    name,
-    type: resolveColumnType(fieldSchema),
-  }))
-}
-
-/**
- * Resolves a JSON Schema field to a structured column type. Objects become
- * `row` nodes whose field names are the schema's property keys (the real
- * column names); the Trino adapter quotes them when it renders the tree.
- */
-function resolveColumnType(schema: JsonSchema): ColumnTypeNode {
-  const type = Array.isArray(schema.type)
-    ? (schema.type.find((t) => t !== "null") ?? "string")
-    : (schema.type ?? "string")
-
-  switch (type) {
-    case "string": {
-      return {
-        kind: "scalar",
-        name: schema.format === "date-time" ? "TIMESTAMP(3)" : "VARCHAR",
-      }
-    }
-    case "integer": {
-      return { kind: "scalar", name: "BIGINT" }
-    }
-    case "number": {
-      return { kind: "scalar", name: "DOUBLE" }
-    }
-    case "boolean": {
-      return { kind: "scalar", name: "BOOLEAN" }
-    }
-    case "object": {
-      if (!schema.properties) {
-        return { kind: "scalar", name: "VARCHAR" }
-      }
-      return {
-        kind: "row",
-        fields: Object.entries(schema.properties).map(([name, field]) => ({
-          name,
-          type: resolveColumnType(field),
-        })),
-      }
-    }
-    case "array": {
-      return {
-        kind: "array",
-        item: schema.items
-          ? resolveColumnType(schema.items)
-          : { kind: "scalar", name: "VARCHAR" },
-      }
-    }
-    default: {
-      return { kind: "scalar", name: "VARCHAR" }
-    }
-  }
 }
 
 /**

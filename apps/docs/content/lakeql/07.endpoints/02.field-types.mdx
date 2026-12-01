@@ -21,7 +21,7 @@ Every entry in `fields` has a `name`, a `type`, an optional `column` and an opti
 { "name": "quantity", "type": "Integer" }
 ```
 
-The read path converts top-level `DateTime` fields only. `Date` fields are never converted. A `DateTime` field inside an `Object` or an `Array` of `Object` keeps the value the data source returns, which is a known limitation.
+The read path returns every `DateTime` field as an ISO 8601 UTC value with millisecond precision. A top-level field is converted in the query; a `DateTime` inside an `Object` or an `Array` is converted by the adapter (the Trino adapter for `timestamp` values). `Date` fields are never converted.
 
 ## Field options
 

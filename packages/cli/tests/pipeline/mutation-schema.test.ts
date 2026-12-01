@@ -1,5 +1,8 @@
 // oxlint-disable vitest/max-expects
+import type { FieldDefinition } from "@lakeql/schema-generator/endpoint-schema"
+import { generateModel } from "@lakeql/schema-generator/graphql-schema"
 import type { ModelResponse } from "@lakeql/schema-generator/graphql-schema"
+import { generateJsonSchemaFromFields } from "@lakeql/schema-generator/json-schema"
 import ts from "typescript"
 import { describe, expect, it } from "vitest"
 
@@ -558,5 +561,93 @@ describe(generateMutationSchema, () => {
     // loadStrategy and basePath now come from storageConfig at runtime, not hardcoded
     expect(output).toContain("storageConfig.loadStrategy")
     expect(output).toContain("storageConfig.basePath")
+  })
+})
+
+/** Models generated the way generate.ts builds them. */
+function modelsFor(
+  definitions: FieldDefinition[]
+): Record<string, ModelResponse> {
+  return generateModel({
+    fields: definitions,
+    isRoot: true,
+    models: {},
+    name: "Shop_Orders",
+    schema: generateJsonSchemaFromFields(definitions),
+  })
+}
+
+/** One printed `builder.inputType(...)` declaration (declarations are separated by a blank line). */
+function inputTypeBody(printed: string, inputTypeName: string): string {
+  const start = printed.indexOf(`builder.inputType("${inputTypeName}"`)
+  if (start === -1) {
+    throw new Error(`No input type ${inputTypeName} in the output`)
+  }
+  const end = printed.indexOf("\n\n", start)
+  return printed.slice(start, end === -1 ? undefined : end)
+}
+
+describe("generateMutationSchema - required and read-only per level", () => {
+  const fields: FieldDefinition[] = [
+    { name: "order_id", type: "Integer", options: { required: true } },
+    // Same name as a nested field below, required only here.
+    { name: "label", type: "String", options: { required: true } },
+    // Same name as a nested field below, read-only only here.
+    { name: "note", type: "String", options: { readOnly: true } },
+    {
+      name: "meta",
+      type: "Object",
+      fields: [
+        { name: "label", type: "String" },
+        { name: "note", type: "String" },
+        { name: "code", type: "String", options: { required: true } },
+        { name: "secret", type: "String", options: { readOnly: true } },
+      ],
+    },
+    {
+      name: "items",
+      type: "Array",
+      items: {
+        type: "Object",
+        fields: [
+          { name: "sku", type: "String" },
+          { name: "qty", type: "Integer", options: { required: true } },
+        ],
+      },
+    },
+  ]
+
+  function output(): string {
+    return printNodes(
+      generate({
+        models: modelsFor(fields),
+        mutationName: "createShopOrders",
+        mutationConfig: { loadStrategy: "append", basePath: "shop/orders" },
+        fieldDefinitions: fields,
+      })
+    )
+  }
+
+  it("makes nested fields optional unless options.required is set at that level", () => {
+    const meta = inputTypeBody(output(), "Shop_Orders_MetaInput")
+    expect(meta).toContain("label: t.string({ required: false })")
+    expect(meta).toContain("code: t.string({ required: true })")
+
+    const items = inputTypeBody(output(), "Shop_Orders_ItemsInput")
+    expect(items).toContain("sku: t.string({ required: false })")
+    expect(items).toContain("qty: t.int({ required: true })")
+  })
+
+  it("keeps the root rules at the root", () => {
+    const root = inputTypeBody(output(), "Shop_OrdersInput")
+    expect(root).toContain("order_id: t.int({ required: true })")
+    expect(root).toContain("label: t.string({ required: true })")
+    expect(root).not.toContain("note:")
+  })
+
+  it("applies readOnly per level, not by name across levels", () => {
+    const meta = inputTypeBody(output(), "Shop_Orders_MetaInput")
+    expect(meta).toContain("note: t.string({ required: false })")
+    expect(meta).not.toContain("secret:")
   })
 })

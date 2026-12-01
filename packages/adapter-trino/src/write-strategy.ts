@@ -1,10 +1,7 @@
+import { jsonSchemaToColumns } from "@lakeql/datasource"
 import type { DataSource, DataSourceWriteStrategy } from "@lakeql/datasource"
 import type { JsonSchema } from "@lakeql/parquet"
-import {
-  createStorageOperations,
-  executeWritePipeline,
-  jsonSchemaToColumns,
-} from "@lakeql/storage"
+import { createStorageOperations, executeWritePipeline } from "@lakeql/storage"
 import type { PartitionSegment, Serializer } from "@lakeql/storage"
 import type { Files } from "files-sdk"
 

@@ -44,15 +44,56 @@ function zipRowFields(
   return Object.fromEntries(
     names.map((name, index) => [
       name,
-      normalizeRowValue(values[index], signatures[index]),
+      normalizeNested(values[index], signatures[index]),
     ])
   )
+}
+
+/** Trino's text form of a `timestamp(p)` value. */
+const TRINO_TIMESTAMP =
+  /^(?<date>\d{4}-\d{2}-\d{2}) (?<time>\d{2}:\d{2}:\d{2})(?:\.(?<fraction>\d+))?$/u
+
+/**
+ * Converts Trino's `timestamp(p)` text (`2026-11-26 09:00:00.123456`) into an
+ * ISO 8601 UTC string with millisecond precision (`2026-11-26T09:00:00.123Z`),
+ * the same instant and precision a top-level `DateTime` field reads as. A
+ * value in any other form is kept unchanged.
+ */
+function toIsoTimestamp(value: unknown): unknown {
+  if (typeof value !== "string") {
+    return value
+  }
+  const groups = TRINO_TIMESTAMP.exec(value)?.groups
+  if (groups === undefined) {
+    return value
+  }
+  const { date, time, fraction = "" } = groups
+  const millis = fraction.padEnd(3, "0").slice(0, 3)
+  return `${date}T${time}.${millis}Z`
+}
+
+/**
+ * Normalizes a value nested inside a `ROW` or an `ARRAY`: like
+ * {@link normalizeRowValue}, and a `timestamp` value becomes an ISO string.
+ * Top-level timestamps are not touched; the read query converts top-level
+ * `DateTime` fields itself.
+ */
+function normalizeNested(
+  value: unknown,
+  signature: ClientTypeSignature | undefined
+): unknown {
+  if (signature?.rawType.toLowerCase() === "timestamp") {
+    return toIsoTimestamp(value)
+  }
+  return normalizeRowValue(value, signature)
 }
 
 /**
  * Normalizes a value against its Trino type signature: a `ROW` array becomes
  * an object keyed by field name, an `ARRAY` is normalized element by element,
- * and everything else (including a `ROW` that already is an object) is kept.
+ * a `timestamp` inside a row or an array becomes an ISO 8601 UTC string, and
+ * everything else (including a `ROW` that already is an object and a
+ * top-level timestamp) is kept.
  *
  * @param value - The value as delivered by the Trino client.
  * @param signature - The column's or field's type signature, when known.
@@ -75,7 +116,7 @@ export function normalizeRowValue(
     if (parameter?.kind !== "TYPE") {
       return value
     }
-    return value.map((element) => normalizeRowValue(element, parameter.value))
+    return value.map((element) => normalizeNested(element, parameter.value))
   }
   return value
 }

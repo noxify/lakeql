@@ -48,6 +48,9 @@ export { UnsupportedWriteStrategy } from "./unsupported-write-strategy"
 export { createTypeMapper } from "./type-mapper-factory"
 export type { TypeMapperTables } from "./type-mapper-factory"
 
+// Runtime exports — column types from a JSON Schema
+export { jsonSchemaToColumns } from "./column-schema"
+export type { ColumnDefinition, ColumnSchema } from "./column-schema"
 // Runtime exports — validation
 export { DEFAULT_MAX_PER_PAGE, validatePaging } from "./validation/paging"
 export type { ReadValidationConfig } from "./validation/paging"

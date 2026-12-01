@@ -94,6 +94,15 @@ export interface TrinoInsertWriteConfig {
    */
   batchSize?: number
   /**
+   * Maximum length of one `INSERT` statement, in characters. Batches are
+   * split so no statement exceeds it; a single row that does not fit fails
+   * the write before any statement is sent. Set it to the cluster's
+   * `query.max-length` when that differs from Trino's default.
+   *
+   * @default 1000000
+   */
+  maxStatementLength?: number
+  /**
    * When `true`, issue `CREATE TABLE IF NOT EXISTS` before appending, and use
    * a pending-table swap for `full_load`.
    *
@@ -114,6 +123,7 @@ export type TrinoWriteConfig = TrinoStorageWriteConfig | TrinoInsertWriteConfig
 const INSERT_WRITE_FIELDS = new Set([
   "strategy",
   "batchSize",
+  "maxStatementLength",
   "autoCreateTable",
   "tableProperties",
 ])
@@ -172,6 +182,18 @@ export function validateTrinoWriteConfig(
   ) {
     throw new Error(
       'Invalid Trino writeConfig: "batchSize" must be a positive integer'
+    )
+  }
+
+  const { maxStatementLength } = writeConfig
+  if (
+    maxStatementLength !== undefined &&
+    (typeof maxStatementLength !== "number" ||
+      !Number.isInteger(maxStatementLength) ||
+      maxStatementLength < 1)
+  ) {
+    throw new Error(
+      'Invalid Trino writeConfig: "maxStatementLength" must be a positive integer'
     )
   }
 

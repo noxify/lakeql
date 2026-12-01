@@ -77,11 +77,9 @@ export function generateMutationSchema({
     return []
   }
 
-  // Build a lookup map from field name → options.required
-  const requiredMap = buildRequiredMap(fieldDefinitions)
-
-  // Build a set of field names that are read-only (excluded from mutation input)
-  const excludedSet = buildExcludedSet(fieldDefinitions)
+  // The definitions of every model level, so required and read-only come from
+  // the field at that level, never from a same-named field elsewhere.
+  const levels = buildModelLevels(rootModel, models, fieldDefinitions)
 
   if (!storageConfig) {
     throw new Error(
@@ -97,9 +95,9 @@ export function generateMutationSchema({
     ...generateRealResolverImports(hasValidations),
     ...endpointDerivations(),
     ...nestedModels.map((model) =>
-      generateInputType(model, models, requiredMap, excludedSet)
+      generateInputType(model, models, levels.get(model.modelName))
     ),
-    generateInputType(rootModel, models, requiredMap, excludedSet),
+    generateInputType(rootModel, models, levels.get(rootModel.modelName)),
     generateRealMutationFields(
       mutationName,
       rootModel,
@@ -109,51 +107,85 @@ export function generateMutationSchema({
   ]
 }
 
-/**
- * Builds a map from field name → whether the field is required based on field definitions.
- * When fieldDefinitions are provided, uses options.required (defaulting to false when absent).
- * When fieldDefinitions are not provided, returns an empty map (all fields default to required: true for backward compat).
- */
-function buildRequiredMap(
-  fieldDefinitions?: FieldDefinition[]
-): Map<string, boolean> {
-  const map = new Map<string, boolean>()
-  if (!fieldDefinitions) {
-    return map
-  }
-  for (const field of fieldDefinitions) {
-    // options.required defaults to false when options is absent or required is not set
-    const isRequired = field.options?.required === true
-    map.set(field.name, isRequired)
-  }
-  return map
+/** The input rules of one model level: which fields are required and which are left out. */
+interface ModelLevel {
+  /** Names of the fields that are required in the input (`options.required: true`). */
+  required: Set<string>
+  /** Names of the fields excluded from the input (DD4). */
+  excluded: Set<string>
 }
 
 /**
- * Builds the set of field names excluded from mutation input types (DD4).
+ * Pairs every model with the field definitions of its level by walking the
+ * model graph from the root: a nested field's model is the one its
+ * `graphqlType` names, and its definitions are the `Object` field's `fields`
+ * or the `Array` item's `fields`.
  *
- * A field is excluded when it is `readOnly`, when it carries an `autoFill`
- * directive, or when it is a derived companion column of an `autoFill` field
- * (`<name>_year`/`<name>_month`). Query and interface generation never apply
- * this set, so those fields remain query-visible while being mutation-hidden.
+ * Per level, a field is required only when `options.required` is `true`, and
+ * excluded when it is `readOnly`. At the root, `autoFill` fields and their
+ * companion columns (`<name>_year` / `<name>_month`) are excluded too; query
+ * and interface generation never apply these rules.
+ *
+ * Without definitions the map is empty and every field stays required, as in
+ * the legacy mode.
  */
-function buildExcludedSet(fieldDefinitions?: FieldDefinition[]): Set<string> {
-  const set = new Set<string>()
+function buildModelLevels(
+  rootModel: ModelResponse,
+  models: Record<string, ModelResponse>,
+  fieldDefinitions?: FieldDefinition[]
+): Map<string, ModelLevel> {
+  const levels = new Map<string, ModelLevel>()
   if (!fieldDefinitions) {
-    return set
+    return levels
   }
-  for (const field of fieldDefinitions) {
-    if (field.options?.readOnly === true) {
-      set.add(field.name)
-    }
-    if (field.options?.autoFill !== undefined) {
-      set.add(field.name)
-      for (const companion of autoFillCompanionNames(field)) {
-        set.add(companion)
+
+  const visit = (
+    model: ModelResponse,
+    definitions: FieldDefinition[],
+    isRoot: boolean
+  ): void => {
+    const level: ModelLevel = { required: new Set(), excluded: new Set() }
+    levels.set(model.modelName, level)
+    for (const definition of definitions) {
+      if (definition.options?.required === true) {
+        level.required.add(definition.name)
+      }
+      if (definition.options?.readOnly === true) {
+        level.excluded.add(definition.name)
+      }
+      if (isRoot && definition.options?.autoFill !== undefined) {
+        level.excluded.add(definition.name)
+        for (const companion of autoFillCompanionNames(definition)) {
+          level.excluded.add(companion)
+        }
+      }
+
+      const children =
+        definition.type === "Object"
+          ? definition.fields
+          : definition.items?.type === "Object"
+            ? definition.items.fields
+            : undefined
+      const field = Object.hasOwn(model.fields, definition.name)
+        ? model.fields[definition.name]
+        : undefined
+      if (children === undefined || field === undefined) {
+        continue
+      }
+      const nestedKey = field.graphqlType
+        .replace(/^\[/u, "")
+        .replace(/\]$/u, "")
+      const nestedModel = Object.hasOwn(models, nestedKey)
+        ? models[nestedKey]
+        : undefined
+      if (nestedModel !== undefined && !levels.has(nestedKey)) {
+        visit(nestedModel, children, false)
       }
     }
   }
-  return set
+
+  visit(rootModel, fieldDefinitions, true)
+  return levels
 }
 
 /**
@@ -181,14 +213,20 @@ function generateRealResolverImports(
 function generateInputType(
   model: ModelResponse,
   allModels: Record<string, ModelResponse>,
-  requiredMap: Map<string, boolean>,
-  excludedSet: Set<string>
+  level: ModelLevel | undefined
 ): ts.Node {
   const inputTypeName = `${model.modelName}Input`
 
   const fieldProperties = Object.values(model.fields)
-    .filter((field) => !excludedSet.has(field.name))
-    .map((field) => generateInputField(field, allModels, requiredMap))
+    .filter((field) => !(level?.excluded.has(field.name) ?? false))
+    .map((field) =>
+      generateInputField(
+        field,
+        allModels,
+        // Without definitions (legacy mode) every field stays required.
+        level === undefined ? true : level.required.has(field.name)
+      )
+    )
 
   return constStatement(
     inputTypeName,
@@ -209,10 +247,8 @@ function generateInputField(
     isArray: boolean
   },
   allModels: Record<string, ModelResponse>,
-  requiredMap: Map<string, boolean>
+  isRequired: boolean
 ): ts.PropertyAssignment {
-  // Determine required from field options: true only if options.required is explicitly true
-  const isRequired = requiredMap.get(field.name) ?? true
   const requiredOption = property("required", bool(isRequired))
 
   if (field.isArray) {

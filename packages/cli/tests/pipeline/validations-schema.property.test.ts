@@ -238,7 +238,7 @@ describe("Zod Validation Schema Generation Correctness", () => {
     )
   })
 
-  it("includes .nullable() when options.required is false", () => {
+  it("includes .nullish() when options.required is false", () => {
     const fieldNotRequiredArb: fc.Arbitrary<FieldDefinition> =
       zodFieldTypeArb.chain((fieldType) =>
         fc
@@ -257,13 +257,13 @@ describe("Zod Validation Schema Generation Correctness", () => {
 
         // oxlint-disable-next-line typescript/no-non-null-assertion -- asserted above
         const output = printNodes(result!)
-        expect(output).toContain(".nullable()")
+        expect(output).toContain(".nullish()")
       }),
       { numRuns: 100 }
     )
   })
 
-  it("does NOT include .nullable() when options.required is true", () => {
+  it("does NOT include .nullish() when options.required is true", () => {
     const fieldRequiredArb: fc.Arbitrary<FieldDefinition> =
       zodFieldTypeArb.chain((fieldType) =>
         fc
@@ -282,7 +282,7 @@ describe("Zod Validation Schema Generation Correctness", () => {
 
         // oxlint-disable-next-line typescript/no-non-null-assertion -- asserted above
         const output = printNodes(result!)
-        expect(output).not.toContain(".nullable()")
+        expect(output).not.toContain(".nullish()")
       }),
       { numRuns: 100 }
     )
@@ -317,10 +317,10 @@ describe("Zod Validation Schema Generation Correctness", () => {
           // oxlint-disable-next-line vitest/no-conditional-expect -- property test checks per-field
           if (required) {
             // oxlint-disable-next-line vitest/no-conditional-expect -- property test checks per-field
-            expect(fieldLine).not.toContain(".nullable()")
+            expect(fieldLine).not.toContain(".nullish()")
           } else {
             // oxlint-disable-next-line vitest/no-conditional-expect -- property test checks per-field
-            expect(fieldLine).toContain(".nullable()")
+            expect(fieldLine).toContain(".nullish()")
           }
         }
       }),

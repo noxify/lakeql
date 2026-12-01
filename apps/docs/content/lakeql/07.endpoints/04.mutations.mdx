@@ -66,9 +66,9 @@ Auto-fill and partitioning are independent. The field is populated and its colum
 
 Auto-fill is only valid under an enabled `append` or `full_load_append` mutation with the `storage` write method; combining it with `full_load`, placing it on a nested or non-`DateTime` field, or declaring it without an enabled mutation is a validation error.
 
-### Known limitation: nested values with the insert method
+### Nested fields
 
-With `writeMethod: "insert"`, writing `Object` or `Array` values fails with an "unsupported object type" error, although the table is created with `VARCHAR` columns for them. Use the `storage` write method for endpoints with nested fields. A follow-up change will add nested values to the insert method.
+Both write methods write `Object` fields as `ROW` columns and `Array` fields as `ARRAY` columns. For the insert method's rules on struct field names, statement length and older tables, see [Nested fields with INSERT](/docs/data-sources/trino/write-config#nested-fields-with-insert).
 
 ## Load strategies
 
