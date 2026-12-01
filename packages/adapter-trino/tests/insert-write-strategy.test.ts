@@ -171,6 +171,35 @@ describe(createTrinoInsertWriteStrategy, () => {
       expect(fake.sqls[0]).toContain('"Order Date" TIMESTAMP(3)')
       expect(fake.sqls[0]).toContain('"Meta" VARCHAR')
       expect(fake.sqls[0]).toContain('"Tags" VARCHAR')
+      // An ISO string for a TIMESTAMP(3) column is written as a TIMESTAMP
+      // literal, not a VARCHAR one (which Trino rejects with TYPE_MISMATCH).
+      expect(fake.sqls[1]).toContain(
+        "(TIMESTAMP '2026-01-02 03:04:05.000', NULL, NULL, NULL)"
+      )
+    })
+
+    it("rejects a string that is not a date-time for a timestamp column", async () => {
+      const strategy = createTrinoInsertWriteStrategy({
+        dataSource: fake.dataSource,
+        dataSourceName: "src",
+        config: {},
+      })
+      await expect(
+        strategy.write(
+          writeInput({
+            records: [{ "Event-Time": "not a date" }],
+            schema: {
+              type: "object",
+              properties: {
+                "Event-Time": { type: "string", format: "date-time" },
+              },
+            },
+          })
+        )
+      ).rejects.toThrow(
+        'Cannot write "not a date" to timestamp column "Event-Time"'
+      )
+      expect(fake.sqls).toStrictEqual([])
     })
 
     it("does nothing for empty records", async () => {

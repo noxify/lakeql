@@ -43,6 +43,12 @@ export interface FabricClientProps {
 export interface QueryProps {
   /** SQL statement to execute. */
   sql: string
+  /**
+   * Positional bind values for the `@1`, `@2`, ... placeholders in
+   * {@link QueryProps.sql}, in placeholder order. Bound as TDS request
+   * parameters, never spliced into the statement text.
+   */
+  parameters?: readonly unknown[]
   /** Optional cancellation signal. */
   signal?: AbortSignal
   /** Optional bearer token for OBO (on-behalf-of) flow. */

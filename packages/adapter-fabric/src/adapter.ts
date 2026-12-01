@@ -162,6 +162,9 @@ class FabricDataSource implements DataSource {
     return this.executeWithErrorHandling(async () =>
       this.client.query<TRow>({
         sql: props.sql,
+        ...(props.parameters === undefined
+          ? {}
+          : { parameters: props.parameters }),
         signal: props.signal,
         bearerToken,
       })

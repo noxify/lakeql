@@ -538,6 +538,21 @@ export function generateQuery<TableDefinition>({
     tableName: table,
   })
 
+  // Sort columns resolved once; the `records` CTE and the outer select both
+  // order by them, because the order inside a CTE does not survive the join.
+  const sortColumns = sorting.map((sort) => ({
+    column: resolveField(sort.field as unknown as string).column,
+    direction: sort.direction.toLowerCase() as "asc" | "desc",
+  }))
+  // A sort field that is not selected is still selected in `records`, so the
+  // outer select can order by it.
+  const recordFields = [
+    ...new Set([
+      ...selectFields,
+      ...sorting.map((sort) => sort.field as unknown as string),
+    ]),
+  ]
+
   const withStatement = db
     // here we calculate the total count based on the user query ( if there is any )
     // the `total_records` will be used later in the graphql `pageInfo`
@@ -565,7 +580,7 @@ export function generateQuery<TableDefinition>({
       let query = withDb
         .selectFrom(sql.raw(tableName) as unknown as "tablename")
         .select(
-          selectFields.map((apiName) => {
+          recordFields.map((apiName) => {
             const { column, type } = resolveField(apiName)
             return type === "DateTime"
               ? dialect.toUnixTimestamp(column).as(column)
@@ -597,12 +612,8 @@ export function generateQuery<TableDefinition>({
       // Note: We need at least one sort field
       // otherwise there is a risk that the user
       // will get the same result while using the paging
-      for (const sort of sorting) {
-        const { column } = resolveField(sort.field as unknown as string)
-        query = query.orderBy(
-          sql.id(column),
-          sort.direction.toLowerCase() as "asc" | "desc"
-        )
+      for (const { column, direction } of sortColumns) {
+        query = query.orderBy(sql.id(column), direction)
       }
       // add paging using dialect-specific pagination
       const limit = paging?.limit ?? 100
@@ -619,7 +630,14 @@ export function generateQuery<TableDefinition>({
     .selectAll()
     .fullJoin("records", (join) => join.on(sql<SqlBool>`1=1`))
 
-  return withStatement.compile()
+  // The engine may return the joined rows in any order, so the outer select
+  // repeats the sort. `records` selects each column under its own name.
+  let outerQuery = withStatement
+  for (const { column, direction } of sortColumns) {
+    outerQuery = outerQuery.orderBy(sql.id("records", column), direction)
+  }
+
+  return outerQuery.compile()
 }
 
 export interface GetSelectFieldProps {

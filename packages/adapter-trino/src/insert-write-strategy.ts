@@ -169,6 +169,7 @@ export function createTrinoInsertWriteStrategy(
         )
       }
       const columnNames = columns.map((c) => c.name)
+      const records = coerceTimestamps(input.records, columns)
 
       assertCapabilities(dataSource, loadStrategy, config, dataSourceName)
 
@@ -177,20 +178,14 @@ export function createTrinoInsertWriteStrategy(
           if (config.autoCreateTable) {
             await createIfNotExists(dataSource, target, columns)
           }
-          await insertAll(
-            dataSource,
-            target,
-            input.records,
-            columnNames,
-            batchSize
-          )
+          await insertAll(dataSource, target, records, columnNames, batchSize)
           break
         }
         case "full_load": {
           await fullLoadSwap(
             dataSource,
             target,
-            input.records,
+            records,
             columns,
             batchSize,
             dataSourceName
@@ -210,7 +205,7 @@ export function createTrinoInsertWriteStrategy(
           await fullLoadSwap(
             dataSource,
             latest,
-            input.records,
+            records,
             columns,
             batchSize,
             dataSourceName
@@ -218,13 +213,7 @@ export function createTrinoInsertWriteStrategy(
           if (config.autoCreateTable) {
             await createIfNotExists(dataSource, all, columns)
           }
-          await insertAll(
-            dataSource,
-            all,
-            input.records,
-            columnNames,
-            batchSize
-          )
+          await insertAll(dataSource, all, records, columnNames, batchSize)
           break
         }
         default: {
@@ -235,6 +224,42 @@ export function createTrinoInsertWriteStrategy(
       }
     },
   }
+}
+
+/**
+ * Parses string values of `TIMESTAMP(3)` columns into `Date`s, so they render
+ * as `TIMESTAMP` literals instead of `VARCHAR` ones (GraphQL delivers DateTime
+ * input as an ISO string). Other values are kept as they are.
+ *
+ * @throws {TypeError} When a string is not a parseable date-time.
+ */
+function coerceTimestamps(
+  records: readonly Record<string, unknown>[],
+  columns: readonly ColumnDef[]
+): Record<string, unknown>[] {
+  const timestampColumns = columns
+    .filter((c) => c.type.kind === "scalar" && c.type.name === "TIMESTAMP(3)")
+    .map((c) => c.name)
+  if (timestampColumns.length === 0) {
+    return [...records]
+  }
+  return records.map((record) => {
+    const coerced = { ...record }
+    for (const column of timestampColumns) {
+      const value = coerced[column]
+      if (typeof value !== "string") {
+        continue
+      }
+      const date = new Date(value)
+      if (Number.isNaN(date.getTime())) {
+        throw new TypeError(
+          `Cannot write "${value}" to timestamp column "${column}": not a valid date-time`
+        )
+      }
+      coerced[column] = date
+    }
+    return coerced
+  })
 }
 
 /**

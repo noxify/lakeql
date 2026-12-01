@@ -142,7 +142,7 @@ export function createSqlReadStrategy(
         fields: input.fields,
       })
 
-      const { sql } = compiled
+      const { sql, parameters } = compiled
 
       // 5. Resolve request auth
       const { requestAuth, options } = await resolveAuth(
@@ -150,8 +150,13 @@ export function createSqlReadStrategy(
         input.context
       )
 
-      // 6. Execute the query
-      const rows = await dataSource.query({ sql, requestAuth, options })
+      // 6. Execute the query; filter values travel as bind parameters
+      const rows = await dataSource.query({
+        sql,
+        ...(parameters.length > 0 ? { parameters } : {}),
+        requestAuth,
+        options,
+      })
 
       // 7. Normalize the response
       const normalizationInput: ResponseNormalizationInput = {

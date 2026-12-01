@@ -371,6 +371,51 @@ describe("orchestration", () => {
     expect(queryCalls[0]?.options).toStrictEqual(fixedOptions)
   })
 
+  it("forwards filter values as bind parameters, not in the SQL text", async () => {
+    const calls: { sql: string; parameters?: readonly unknown[] }[] = []
+    const ds = fakeDataSource(ADAPTER)
+    ds.query = (props) => {
+      calls.push({ sql: props.sql, parameters: props.parameters })
+      return Promise.resolve([])
+    }
+    const strategy = createSqlReadStrategy({
+      dataSource: ds,
+      resolveAuth: noopResolveAuth,
+      dialect: createMockDialect(ADAPTER),
+      normalizer: fakeNormalizer(ADAPTER),
+    })
+
+    await strategy.read({
+      ...validInput(),
+      filter: { name: { eq: "x' OR 1=1 --" } },
+    })
+
+    expect(calls).toHaveLength(1)
+    // Count CTE and records CTE each carry the filter once.
+    expect(calls[0]?.parameters).toStrictEqual(["x' OR 1=1 --", "x' OR 1=1 --"])
+    expect(calls[0]?.sql).not.toContain("OR 1=1")
+  })
+
+  it("omits parameters when the query has none", async () => {
+    let received: { parameters?: readonly unknown[] } | undefined
+    const ds = fakeDataSource(ADAPTER)
+    ds.query = (props) => {
+      received = props
+      return Promise.resolve([])
+    }
+    const strategy = createSqlReadStrategy({
+      dataSource: ds,
+      resolveAuth: noopResolveAuth,
+      dialect: createMockDialect(ADAPTER),
+      normalizer: fakeNormalizer(ADAPTER),
+    })
+
+    await strategy.read(validInput())
+
+    expect(received).toBeDefined()
+    expect(received).not.toHaveProperty("parameters")
+  })
+
   it("passes raw query rows and input metadata to normalizer", async () => {
     const normCalls: ResponseNormalizationInput[] = []
     const rows = [{ id: 1 }, { id: 2 }]

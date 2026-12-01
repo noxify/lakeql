@@ -18,11 +18,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => {
   const state: {
     lastSql: string | undefined
+    lastInputs: [string, unknown][]
     lastConfig: unknown
     instances: MockConnectionPoolT[]
     queryImpl: (sql: string) => Promise<{ recordset: unknown[] }>
   } = {
     lastSql: undefined,
+    lastInputs: [],
     lastConfig: undefined,
     instances: [],
     queryImpl: () => Promise.resolve({ recordset: [] }),
@@ -31,6 +33,7 @@ const mocks = vi.hoisted(() => {
   interface MockRequest {
     cancel: ReturnType<typeof vi.fn>
     on: (event: string, cb: () => void) => MockRequest
+    input: (name: string, value: unknown) => MockRequest
     query: <T>(sql: string) => Promise<{ recordset: T[] }>
   }
 
@@ -42,9 +45,14 @@ const mocks = vi.hoisted(() => {
   }
 
   function createRequest(): MockRequest {
+    state.lastInputs = []
     return {
       cancel: vi.fn<() => void>(),
       on(_event: string, _cb: () => void) {
+        return this
+      },
+      input(name: string, value: unknown) {
+        state.lastInputs.push([name, value])
         return this
       },
       query<T>(sql: string): Promise<{ recordset: T[] }> {
@@ -223,6 +231,26 @@ describe(FabricClient, () => {
       const client = new FabricClient(bearerProps())
       await client.query({ sql: "SELECT 42 AS answer" })
       expect(mockState.lastSql).toBe("SELECT 42 AS answer")
+    })
+
+    it("binds parameters as numbered request inputs, not in the SQL text", async () => {
+      const client = new FabricClient(bearerProps())
+      const when = new Date("2026-01-01T00:00:00Z")
+      await client.query({
+        sql: "SELECT 1 WHERE [a] = @1 AND [b] >= @2",
+        parameters: ["x' OR 1=1 --", when],
+      })
+      expect(mockState.lastSql).toBe("SELECT 1 WHERE [a] = @1 AND [b] >= @2")
+      expect(mockState.lastInputs).toStrictEqual([
+        ["1", "x' OR 1=1 --"],
+        ["2", when],
+      ])
+    })
+
+    it("binds no inputs when there are no parameters", async () => {
+      const client = new FabricClient(bearerProps())
+      await client.query({ sql: "SELECT 1" })
+      expect(mockState.lastInputs).toStrictEqual([])
     })
 
     it("connects the pool with database set to the catalog", async () => {

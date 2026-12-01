@@ -41,6 +41,25 @@ describe("Trino Kysely dialect", () => {
     expect(compiler).toBeInstanceOf(PostgresQueryCompiler)
   })
 
+  it("compiles parameters to positional ? placeholders", () => {
+    const db = new Kysely<{ t: { a: string; b: number } }>({
+      dialect: {
+        createAdapter: () => trinoDialect.createAdapter(),
+        createDriver: () => new DummyDriver(),
+        createIntrospector: (d) => trinoDialect.createIntrospector(d),
+        createQueryCompiler: () => trinoDialect.createQueryCompiler(),
+      },
+    })
+    const query = db
+      .selectFrom("t")
+      .select("a")
+      .where("a", "=", "x")
+      .where("b", ">", 1)
+      .compile()
+    expect(query.sql).toBe(`select "a" from "t" where "a" = ? and "b" > ?`)
+    expect(query.parameters).toStrictEqual(["x", 1])
+  })
+
   it("createIntrospector returns a PostgresIntrospector", () => {
     const db = new Kysely<unknown>({
       dialect: {

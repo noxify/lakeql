@@ -41,8 +41,37 @@ import {
   quoteQualifiedIdentifier,
 } from "./sql-helpers"
 import { trinoTypeMapper } from "./type-mapper"
+import { renderValue } from "./value-render"
 import { createTrinoWriteStrategy } from "./write-strategy"
 import type { TrinoWriteStrategyConfig } from "./write-strategy"
+
+/**
+ * Binds positional parameters to a statement with `?` placeholders.
+ *
+ * The Trino HTTP protocol has no bind values, so the statement runs as
+ * `EXECUTE IMMEDIATE '<sql>' USING <v1>, <v2>, ...`: the statement text is a
+ * single escaped string literal and each value is a type-aware literal
+ * (see {@link renderValue}). Trino parses the values as expressions bound to
+ * the placeholders, so they cannot change the statement's structure.
+ *
+ * @param sql - Statement with `?` placeholders.
+ * @param parameters - Values in placeholder order.
+ * @returns The statement unchanged when there are no parameters, otherwise
+ *   the `EXECUTE IMMEDIATE` form.
+ * @throws {TypeError} When a value cannot be rendered as a Trino literal.
+ */
+export function bindParameters(
+  sql: string,
+  parameters: readonly unknown[] | undefined
+): string {
+  if (parameters === undefined || parameters.length === 0) {
+    return sql
+  }
+  const values = parameters.map((value, index) =>
+    renderValue(value, `parameter ${index + 1}`)
+  )
+  return `EXECUTE IMMEDIATE ${escapeLiteral(sql)} USING ${values.join(", ")}`
+}
 
 /**
  * Unique symbol that marks errors originating from the row zipper.
@@ -273,7 +302,9 @@ class TrinoDataSource implements DataSource {
    *
    * Rejects `requestAuth` before evaluating options or invoking the
    * client. Forwards `sql`, `signal`, and `options.impersonateAs` to
-   * `TrinoClient.query()` with the adapter-owned row zipper.
+   * `TrinoClient.query()` with the adapter-owned row zipper. Non-empty
+   * `parameters` are bound to the statement's `?` placeholders through
+   * `EXECUTE IMMEDIATE ... USING` (see {@link bindParameters}).
    */
   async query<TRow>(props: QueryProps): Promise<TRow[]> {
     this.assertNotClosed()
@@ -291,7 +322,7 @@ class TrinoDataSource implements DataSource {
 
     return this.executeWithErrorHandling(async () =>
       this.client.query<TRow>({
-        sql: props.sql,
+        sql: bindParameters(props.sql, props.parameters),
         signal: props.signal,
         impersonateAs,
         transform: ROW_TRANSFORM as (row: unknown[], columns: Column[]) => TRow,
@@ -324,7 +355,7 @@ class TrinoDataSource implements DataSource {
     // The initial stream() call may throw — classify immediately.
     const clientGenerator = await this.executeWithErrorHandling(async () =>
       this.client.stream<TRow>({
-        sql: props.sql,
+        sql: bindParameters(props.sql, props.parameters),
         signal: props.signal,
         impersonateAs,
         transform: ROW_TRANSFORM as (row: unknown[], columns: Column[]) => TRow,

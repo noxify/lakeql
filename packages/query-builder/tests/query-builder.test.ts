@@ -98,6 +98,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -150,6 +152,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -210,6 +214,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -271,6 +277,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -343,6 +351,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -390,6 +400,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -426,6 +438,7 @@ describe("Query Builder", () => {
           "records" AS (
             SELECT
               "stringField" AS "stringField",
+              "numberField" AS "numberField",
               TRUE AS "__lakeql_record_present"
             FROM
               "hive"."demo_sales"."dummy_table"
@@ -440,6 +453,9 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC,
+          "records"."numberField" DESC
         `,
     })
 
@@ -489,6 +505,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -540,6 +558,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -590,6 +610,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."stringField" ASC
         `,
     })
 
@@ -637,6 +659,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."string-field" ASC
         `,
     })
 
@@ -696,6 +720,8 @@ describe("Query Builder", () => {
         FROM
           "total_count"
         FULL JOIN "records" ON 1 = 1
+        ORDER BY
+          "records"."string-field" ASC
         `,
     })
 
@@ -735,6 +761,24 @@ describe("Query Builder column references", () => {
     expect(sql).toContain(String.raw`"Quote""Col" as "Quote""Col"`)
     expect(sql).toContain(String.raw`order by "Order.Date" desc`)
     expect(sql).toContain(String.raw`where "Region Code" = $1`)
+    expect(sql).toMatch(/1=1 order by "records"\."Order\.Date" desc$/u)
+  })
+
+  it("selects a sort field that is not selected so the outer sort can use it", () => {
+    const { sql } = build({
+      selectFields: ["region"],
+      sorting: [{ direction: "asc", field: "event_time" as never }],
+    })
+    expect(sql).toContain(String.raw`to_unixtime("Event Time") as "Event Time"`)
+    expect(sql).toMatch(/1=1 order by "records"\."Event Time" asc$/u)
+  })
+
+  it("selects a field that is both selected and sorted only once", () => {
+    const { sql } = build({
+      selectFields: ["region"],
+      sorting: [{ direction: "asc", field: "region" as never }],
+    })
+    expect(sql.match(/"Region Code" as "Region Code"/gu)).toHaveLength(1)
   })
 
   it("wraps only root DateTime fields in the timestamp conversion", () => {

@@ -6,6 +6,13 @@ import type { DataSourceAuth } from "./auth"
 export interface QueryProps {
   /** SQL statement to execute. */
   sql: string
+  /**
+   * Positional bind values for the placeholders in {@link QueryProps.sql},
+   * in placeholder order. The placeholder syntax is the one emitted by the
+   * adapter's query dialect; the adapter binds the values to them and never
+   * splices them into the statement text.
+   */
+  parameters?: readonly unknown[]
   /** Optional cancellation signal for the query. */
   signal?: AbortSignal
   /** Credentials resolved for this request. */

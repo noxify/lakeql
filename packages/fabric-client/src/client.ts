@@ -114,6 +114,10 @@ export class FabricClient {
       const pool = oboPool ?? (await this.getPool())
       const request = pool.request()
       FabricClient.wireCancellation(request, props.signal)
+      // Kysely's MSSQL compiler numbers placeholders `@1`, `@2`, ...
+      for (const [index, value] of (props.parameters ?? []).entries()) {
+        request.input(String(index + 1), value)
+      }
 
       const result = await request.query<TRow>(props.sql)
       return result.recordset ?? []
