@@ -1,5 +1,4 @@
 // oxlint-disable no-await-in-loop
-import { existsSync } from "node:fs"
 import { mkdir, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 
@@ -249,10 +248,10 @@ export async function generateEndpoint(
     })
   }
 
-  // 10. Write all files to output directory (remove existing dir first, then recreate)
-  if (existsSync(outputDir)) {
-    await rm(outputDir, { force: true, recursive: true })
-  }
+  // 10. Write all files to output directory (remove existing dir first, then
+  // recreate). `force` makes rm a no-op for a missing directory, so there is
+  // no separate existence check that could race with the removal.
+  await rm(outputDir, { force: true, recursive: true })
 
   await mkdir(outputDir, { recursive: true })
 

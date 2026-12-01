@@ -1,6 +1,7 @@
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -83,6 +84,30 @@ describe("applying a feature into an existing project", () => {
           { projectDir }
         )
       ).toThrow(InvalidProjectError)
+    })
+
+    it("replaces package.json and .env.example atomically, leaving no temp files", () => {
+      writePackageJson({ zod: "3.0.0" })
+      writeFileSync(path.join(projectDir, ".env.example"), "A=1\n", "utf-8")
+
+      applyFeature(
+        result([
+          { type: "addDeps", deps: { "@azure/identity": "4.14.1" } },
+          { type: "addEnvVars", vars: { B: "2" } },
+        ]),
+        { projectDir }
+      )
+
+      expect(readdirSync(projectDir).toSorted()).toStrictEqual([
+        ".env.example",
+        "package.json",
+      ])
+      expect(
+        readFileSync(path.join(projectDir, ".env.example"), "utf-8")
+      ).toContain("B=2")
+      expect(
+        Object.keys(readJson("package.json").dependencies as object)
+      ).toContain("@azure/identity")
     })
   })
 

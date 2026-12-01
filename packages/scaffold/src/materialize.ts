@@ -4,7 +4,6 @@
  * and a dry-run mode for CI preview.
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
 import {
@@ -12,6 +11,7 @@ import {
   generateEnvTs,
   generateLakeqlConfig,
 } from "./builders"
+import { readFileIfExists, writeFileAtomic } from "./fs-utils"
 import type { Plan } from "./ops"
 
 export type WriteMode = "write" | "dry-run"
@@ -25,7 +25,7 @@ function writeIfChanged(
   content: string,
   mode: WriteMode
 ): void {
-  const prev = existsSync(filePath) ? readFileSync(filePath, "utf-8") : ""
+  const prev = readFileIfExists(filePath) ?? ""
 
   if (prev === content) {
     return
@@ -37,7 +37,7 @@ function writeIfChanged(
     return
   }
 
-  writeFileSync(filePath, content, "utf-8")
+  writeFileAtomic(filePath, content)
 }
 
 /**

@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 
@@ -30,18 +29,42 @@ export default function exportCommand() {
     const outPath = path.isAbsolute(out)
       ? out
       : path.resolve(process.cwd(), out)
-    if (existsSync(outPath) && !force) {
-      const shouldOverwrite = await confirm(
-        `File "${outPath}" already exists. Overwrite?`
-      )
-      if (!shouldOverwrite) {
-        throw createAbortError("Aborted: export was not confirmed.")
-      }
-    }
 
     await mkdir(path.dirname(outPath), { recursive: true })
-    await writeFile(outPath, json, "utf-8")
+    // Without --force, create the file exclusively (`wx`), so the existence
+    // check and the write are one step. Only an existing file (EEXIST) asks
+    // before it is overwritten.
+    const created = force ? false : await writeExclusive(outPath, json)
+    if (!created) {
+      if (!force) {
+        const shouldOverwrite = await confirm(
+          `File "${outPath}" already exists. Overwrite?`
+        )
+        if (!shouldOverwrite) {
+          throw createAbortError("Aborted: export was not confirmed.")
+        }
+      }
+      await writeFile(outPath, json, "utf-8")
+    }
     // oxlint-disable-next-line no-console
     console.log(success(`Definition exported to: ${outPath}`))
   })
+}
+
+/**
+ * Writes a file only when it does not exist yet.
+ *
+ * @returns `true` when the file was created, `false` when it already existed.
+ * @throws {NodeJS.ErrnoException} When the write fails for any other reason.
+ */
+async function writeExclusive(filePath: string, content: string) {
+  try {
+    await writeFile(filePath, content, { encoding: "utf-8", flag: "wx" })
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      return false
+    }
+    throw error
+  }
 }

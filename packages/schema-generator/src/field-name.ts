@@ -14,10 +14,14 @@ import replaceSpecialCharacters from "@lakeql/helpers/special-characters"
  * @returns A name that is valid as an API field name.
  */
 export function sanitizeFieldName(rawFieldName: string): string {
+  // Collapsing runs of `_` and trimming them is done by splitting on `_` and
+  // dropping empty segments: same result as `/_+/` plus `/^_+|_+$/`, linear
+  // on any input.
   const normalizedFieldName = replaceSpecialCharacters(rawFieldName)
     .replaceAll(/[^a-zA-Z0-9_]/gu, "_")
-    .replaceAll(/_+/gu, "_")
-    .replaceAll(/^_+|_+$/gu, "")
+    .split("_")
+    .filter((segment) => segment.length > 0)
+    .join("_")
 
   if (normalizedFieldName.length === 0) {
     return "field"
