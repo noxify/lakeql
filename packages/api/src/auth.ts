@@ -20,8 +20,13 @@ export async function tokenResolver(
     env.AUTH_MOCK === true &&
     authHeader === env.AUTH_MOCK_TOKEN
   ) {
+    const userName = req.headers.get("x-username") ?? "###FALLBACK_MOCK_USER###"
+    // Entra ID-shaped human claims, so the default identity resolver keeps the
+    // user name and does not classify the mock user as a service principal.
     const user: JWTPayload = {
-      userName: req.headers.get("x-username") ?? "###FALLBACK_MOCK_USER###",
+      idtyp: "user",
+      preferred_username: userName,
+      userName,
     }
 
     // eslint-disable-next-line no-console
