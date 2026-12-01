@@ -1,7 +1,11 @@
 import type { JSONSchema7 } from "json-schema"
 import { describe, expect, it } from "vitest"
 
-import { generateFieldDefinition, generateModel } from "../src/graphql-schema"
+import {
+  generateFieldDefinition,
+  generateModel,
+  sanitizeFieldName,
+} from "../src/graphql-schema"
 
 /**
  * Characterization test pinning the schema generator's `toCapitalize`-dependent
@@ -112,5 +116,132 @@ describe("schema generator capitalize characterization (vs lodash-es@4.18.1)", (
 
     expect(field.graphqlType).toBe("Parent_Caf_field")
     expect(field.interfaceName).toBe("Parent_Caf_fieldInterface")
+  })
+})
+
+/**
+ * Golden baseline of the 1.x naming rules, recorded before the 2.0 refactor.
+ * `pull` keeps producing exactly these API names (D4); the cases marked as
+ * expected differences change on purpose (FR4.1, D9).
+ */
+describe("golden baseline of API names (1.x)", () => {
+  it.each([
+    ["order_id", "order_id"],
+    ["Order-Line", "Order_Line"],
+    ["Order Date", "Order_Date"],
+    ["Price (EUR)", "Price_EUR"],
+    ["Street--Name(x)", "Street_Name_x"],
+    ["order__line", "order_line"],
+    ["_id", "id"],
+    ["value_", "value"],
+    ["__private__", "private"],
+    ["1abc", "_1abc"],
+    ["2023", "_2023"],
+    ["Größe", "Groesse"],
+    ["caféField", "caf_Field"],
+    ["---", "field"],
+    ["", "field"],
+  ])("sanitizeFieldName(%j) = %j", (raw, expected) => {
+    expect(sanitizeFieldName(raw)).toBe(expected)
+  })
+
+  it("lists integer-like columns first (expected difference: definition order in 2.0)", () => {
+    const models = generateModel({
+      isRoot: true,
+      models: {},
+      name: "OrderLineItems",
+      source: {
+        properties: {
+          order_id: { type: "integer" },
+          "2023": { type: "number" },
+          status: { type: "string" },
+          "2024": { type: "number" },
+        },
+        type: "object",
+      } satisfies JSONSchema7,
+    })
+
+    expect(Object.keys(models.OrderLineItems?.fields ?? {})).toStrictEqual([
+      "_2023",
+      "_2024",
+      "order_id",
+      "status",
+    ])
+  })
+
+  it("exposes a custom name with edge underscores rewritten (expected difference: kept as written in 2.0)", () => {
+    const models = generateModel({
+      isRoot: true,
+      models: {},
+      name: "OrderLineItems",
+      source: {
+        properties: {
+          _id: { type: "string" },
+          value_: { type: "integer" },
+        },
+        type: "object",
+      } satisfies JSONSchema7,
+    })
+
+    expect(models.OrderLineItems?.transformFields).toStrictEqual([
+      ["id", "_id"],
+      ["value", "value_"],
+    ])
+  })
+
+  it("sanitizes nested names containing `--` and `(`", () => {
+    const models = generateModel({
+      isRoot: true,
+      models: {},
+      name: "OrderLineItems",
+      source: {
+        properties: {
+          shipping: {
+            properties: { "Street--Name(x)": { type: "string" } },
+            type: "object",
+          },
+        },
+        type: "object",
+      } satisfies JSONSchema7,
+    })
+
+    expect(models.OrderLineItems_Shipping?.transformFields).toStrictEqual([
+      ["Street_Name_x", "Street--Name(x)"],
+    ])
+  })
+
+  it("merges equally named nested objects at different levels into one model", () => {
+    const models = generateModel({
+      isRoot: true,
+      models: {},
+      name: "OrderLineItems",
+      source: {
+        properties: {
+          address: {
+            properties: { street: { type: "string" } },
+            type: "object",
+          },
+          shipping: {
+            properties: {
+              address: {
+                properties: { zip: { type: "string" } },
+                type: "object",
+              },
+            },
+            type: "object",
+          },
+        },
+        type: "object",
+      } satisfies JSONSchema7,
+    })
+
+    expect(Object.keys(models).toSorted()).toStrictEqual([
+      "OrderLineItems",
+      "OrderLineItems_Address",
+      "OrderLineItems_Shipping",
+    ])
+    expect(
+      Object.keys(models.OrderLineItems_Address?.fields ?? {})
+    ).toStrictEqual(["zip"])
   })
 })

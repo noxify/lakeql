@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "active": {
+      "type": "boolean"
+    },
+    "amount": {
+      "type": "number"
+    },
+    "created_at": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "created_at_month": {
+      "type": "integer"
+    },
+    "created_at_year": {
+      "type": "integer"
+    },
+    "internal_note": {
+      "type": "string"
+    },
+    "items": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "discount": {
+            "type": "number"
+          },
+          "quantity": {
+            "type": "integer"
+          },
+          "sku_code": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "order_date": {
+      "format": "date",
+      "type": "string"
+    },
+    "order_id": {
+      "type": "integer"
+    },
+    "scores": {
+      "items": {
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "shipping": {
+      "additionalProperties": false,
+      "properties": {
+        "city": {
+          "type": "string"
+        },
+        "geo": {
+          "additionalProperties": false,
+          "properties": {
+            "lat": {
+              "type": "number"
+            },
+            "lon": {
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "street": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "status": {
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "type": "object"
+}

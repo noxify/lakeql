@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "2023": {
+      "type": "number"
+    },
+    "2024": {
+      "type": "number"
+    },
+    "order_id": {
+      "type": "integer"
+    },
+    "status": {
+      "type": "string"
+    }
+  },
+  "type": "object"
+}

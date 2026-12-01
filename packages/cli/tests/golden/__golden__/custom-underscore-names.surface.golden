@@ -1,0 +1,135 @@
+{
+  "names": {
+    "queryName": "analyticsSalesOrderLineItems",
+    "mutationName": [
+      "createanalyticsSalesOrderLineItems"
+    ]
+  },
+  "types": {
+    "AnalyticsSales_OrderLineItems": {
+      "kind": "object",
+      "fields": [
+        [
+          "id",
+          "String"
+        ],
+        [
+          "value",
+          "Int"
+        ],
+        [
+          "order_line",
+          "String"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsConnection": {
+      "kind": "object",
+      "fields": [
+        [
+          "totalCount",
+          "Int"
+        ],
+        [
+          "pageInfo",
+          "PageInfo"
+        ],
+        [
+          "nodes",
+          "[AnalyticsSales_OrderLineItems]"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsFilterInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "id",
+          "StringFieldComparison"
+        ],
+        [
+          "value",
+          "IntFieldComparison"
+        ],
+        [
+          "order_line",
+          "StringFieldComparison"
+        ],
+        [
+          "and",
+          "[AnalyticsSales_OrderLineItemsFilterInput]"
+        ],
+        [
+          "or",
+          "[AnalyticsSales_OrderLineItemsFilterInput]"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "id",
+          "string!"
+        ],
+        [
+          "value",
+          "int!"
+        ],
+        [
+          "order_line",
+          "string!"
+        ]
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsSortFields": {
+      "kind": "enum",
+      "fields": [],
+      "values": [
+        "id",
+        "value",
+        "order_line"
+      ]
+    },
+    "AnalyticsSales_OrderLineItemsSortOrder": {
+      "kind": "input",
+      "fields": [
+        [
+          "field",
+          "AnalyticsSales_OrderLineItemsSortFields!"
+        ],
+        [
+          "direction",
+          "SortDirection!"
+        ]
+      ]
+    }
+  },
+  "duplicateTypes": [],
+  "interfaces": {
+    "AnalyticsSales_OrderLineItemsInterface": [
+      "id",
+      "value",
+      "order_line"
+    ],
+    "TableDefinition": [
+      "id",
+      "value",
+      "order_line"
+    ]
+  },
+  "transformedColumns": [
+    [
+      "id",
+      "_id"
+    ],
+    [
+      "order_line",
+      "order__line"
+    ],
+    [
+      "value",
+      "value_"
+    ]
+  ]
+}
