@@ -165,7 +165,8 @@ function codeForIssue(issue: ValidationIssue): string {
     case "version": {
       return "ENDPOINT_UNSUPPORTED_VERSION"
     }
-    case "duplicate_field": {
+    case "duplicate_field":
+    case "duplicate_column": {
       return "ENDPOINT_DUPLICATE_FIELDS"
     }
     case "reserved_name": {
@@ -182,6 +183,10 @@ function formatIssueLine(issue: ValidationIssue): string {
   if (issue.kind === "duplicate_field") {
     const location = issue.level.length > 0 ? issue.level.join(".") : "root"
     return `  - Duplicate field "${issue.name}" at level: ${location}`
+  }
+  if (issue.kind === "duplicate_column") {
+    const location = issue.level.length > 0 ? issue.level.join(".") : "root"
+    return `  - Duplicate column "${issue.column}" at level: ${location}`
   }
   if (issue.kind === "reserved_name") {
     return `  - Field "${issue.name}" collides with a reserved auto-fill companion column "${issue.reservedName}". Rename the field.`

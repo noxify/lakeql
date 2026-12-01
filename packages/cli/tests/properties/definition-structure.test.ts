@@ -72,7 +72,7 @@ const primitiveTypes = [
   "DateTime",
 ] as const
 
-/** Generate a valid field name matching /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/ */
+/** Generate a valid field name matching /^(?!__)[a-zA-Z_][a-zA-Z0-9_]{0,127}$/ */
 const fieldNameArb = fc
   .tuple(
     fc.string({
@@ -91,6 +91,7 @@ const fieldNameArb = fc
     })
   )
   .map(([first, rest]: [string, string]) => first + rest)
+  .filter((name) => !name.startsWith("__"))
 
 /** Generate a valid metadata field matching /^[a-zA-Z_][a-zA-Z0-9_]{0,127}$/ */
 const metadataFieldArb = fc

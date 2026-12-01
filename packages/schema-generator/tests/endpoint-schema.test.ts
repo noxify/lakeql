@@ -71,8 +71,8 @@ describe("mutationConfigSchema - partitioning field", () => {
       expect(result.success).toBeFalsy()
     })
 
-    it("rejects a field name that is too long (>64 chars)", () => {
-      const longName = "a".repeat(65)
+    it("rejects a field name that is too long (>128 chars)", () => {
+      const longName = "a".repeat(129)
       const result = mutationConfigSchema.safeParse(
         validConfig({ partitioning: longName })
       )
@@ -582,20 +582,20 @@ describe("endpointDefinitionSchema - autoFill mutation requirement", () => {
 })
 
 describe("endpointDefinitionSchema - autoFill name-length cap", () => {
-  it("accepts a 58-character autoFill field name", () => {
+  it("accepts a 122-character autoFill field name", () => {
     const result = endpointDefinitionSchema.safeParse(
       validDefinition({
-        fields: [autoFillField("a".repeat(58))],
+        fields: [autoFillField("a".repeat(122))],
         mutation: appendMutation(false),
       })
     )
     expect(result.success).toBeTruthy()
   })
 
-  it("rejects a 59-character autoFill field name", () => {
+  it("rejects a 123-character autoFill field name", () => {
     const result = endpointDefinitionSchema.safeParse(
       validDefinition({
-        fields: [autoFillField("a".repeat(59))],
+        fields: [autoFillField("a".repeat(123))],
         mutation: appendMutation(false),
       })
     )

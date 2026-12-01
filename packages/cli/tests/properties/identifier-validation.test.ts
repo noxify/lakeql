@@ -7,8 +7,9 @@ import { fieldNamePattern, metadataFieldPattern } from "@/pipeline/schema"
 
 describe("Identifier validation accepts and rejects correctly", () => {
   // Reference patterns for oracle comparison
-  const fieldNameOracle = /^[a-zA-Z_][a-zA-Z0-9_]*$/u
-  const MAX_FIELD_NAME_LENGTH = 64
+  const fieldNameOracle = /^(?!__)[a-zA-Z_][a-zA-Z0-9_]*$/u
+  const metadataOracle = /^[a-zA-Z_][a-zA-Z0-9_]*$/u
+  const MAX_FIELD_NAME_LENGTH = 128
   const MAX_METADATA_FIELD_LENGTH = 128
 
   // Generator for valid identifier characters
@@ -19,13 +20,14 @@ describe("Identifier validation accepts and rejects correctly", () => {
     ..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
   )
 
-  // Generator for valid field names (1-64 chars)
+  // Generator for valid field names (1-128 chars, no leading double underscore)
   const validFieldName = fc
     .tuple(
       validFirstChar,
-      fc.array(validSubsequentChar, { minLength: 0, maxLength: 63 })
+      fc.array(validSubsequentChar, { minLength: 0, maxLength: 127 })
     )
     .map(([first, rest]) => first + rest.join(""))
+    .filter((name) => !name.startsWith("__"))
 
   // Generator for valid metadata field names (1-128 chars)
   const validMetadataField = fc
@@ -35,8 +37,8 @@ describe("Identifier validation accepts and rejects correctly", () => {
     )
     .map(([first, rest]) => first + rest.join(""))
 
-  describe("fieldNamePattern (max 64 chars)", () => {
-    it("accepts any string matching ^[a-zA-Z_][a-zA-Z0-9_]*$ with length 1-64", () => {
+  describe("fieldNamePattern (max 128 chars)", () => {
+    it("accepts any string matching ^[a-zA-Z_][a-zA-Z0-9_]*$ with length 1-128 and no leading double underscore", () => {
       fc.assert(
         fc.property(validFieldName, (name) => {
           expect(fieldNamePattern.test(name)).toBeTruthy()
@@ -74,8 +76,9 @@ describe("Identifier validation accepts and rejects correctly", () => {
 
     it("accepts underscore as the first character", () => {
       const underscoreFirst = fc
-        .array(validSubsequentChar, { minLength: 0, maxLength: 63 })
+        .array(validSubsequentChar, { minLength: 0, maxLength: 127 })
         .map((rest) => `_${rest.join("")}`)
+        .filter((name) => !name.startsWith("__"))
 
       fc.assert(
         fc.property(underscoreFirst, (s) => {
@@ -85,11 +88,11 @@ describe("Identifier validation accepts and rejects correctly", () => {
       )
     })
 
-    it("rejects field names longer than 64 characters", () => {
+    it("rejects field names longer than 128 characters", () => {
       const tooLongFieldName = fc
         .tuple(
           validFirstChar,
-          fc.array(validSubsequentChar, { minLength: 64, maxLength: 200 })
+          fc.array(validSubsequentChar, { minLength: 128, maxLength: 200 })
         )
         .map(([first, rest]) => first + rest.join(""))
 
@@ -101,7 +104,7 @@ describe("Identifier validation accepts and rejects correctly", () => {
       )
     })
 
-    it("accepts field names exactly 64 characters long", () => {
+    it("accepts field names exactly 128 characters long", () => {
       const exactly64 = fc
         .tuple(
           validFirstChar,
@@ -133,7 +136,7 @@ describe("Identifier validation accepts and rejects correctly", () => {
       fc.assert(
         fc.property(fc.string(), (s) => {
           const shouldAccept =
-            fieldNameOracle.test(s) && s.length <= MAX_METADATA_FIELD_LENGTH
+            metadataOracle.test(s) && s.length <= MAX_METADATA_FIELD_LENGTH
           expect(metadataFieldPattern.test(s)).toBe(shouldAccept)
         }),
         { numRuns: 100 }

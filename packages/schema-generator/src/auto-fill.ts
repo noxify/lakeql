@@ -35,7 +35,8 @@ function isAutoFillField(field: FieldDefinition): boolean {
  * Derives the companion `FieldDefinition`s for a write-timestamp auto-fill
  * field. The companions are Integer fields (`<name>_year`, `<name>_month`) that
  * codegen expands into the codegen-local field list and the runtime populates
- * from the same write clock.
+ * from the same write clock. When the field has a `column`, the companions carry
+ * `<column>_year` / `<column>_month` as their `column`.
  *
  * @param field - The field to derive companions for.
  * @returns The derived companion field definitions, or `[]` when `field` is not
@@ -49,15 +50,17 @@ export function deriveAutoFillColumns(
   }
 
   return [
-    {
-      name: `${field.name}${AUTO_FILL_WRITE_TIMESTAMP.yearSuffix}`,
-      type: "Integer",
-    },
-    {
-      name: `${field.name}${AUTO_FILL_WRITE_TIMESTAMP.monthSuffix}`,
-      type: "Integer",
-    },
-  ]
+    AUTO_FILL_WRITE_TIMESTAMP.yearSuffix,
+    AUTO_FILL_WRITE_TIMESTAMP.monthSuffix,
+  ].map((suffix) => ({
+    name: `${field.name}${suffix}`,
+    // The companion column derives from the effective column; it is set only
+    // when the primary field has an explicit column.
+    ...(field.column === undefined
+      ? {}
+      : { column: `${field.column}${suffix}` }),
+    type: "Integer" as const,
+  }))
 }
 
 /**

@@ -28,6 +28,7 @@ export {
   EMPTY_PARTITION_SEGMENTS_MESSAGE,
   checkPartitionSegment,
   collapseEmptyPartitioning,
+  collectDuplicateColumnIssues,
   collectDuplicateFieldIssues,
   collectPartitionIssues,
   collectPatternIssues,
@@ -38,6 +39,7 @@ export {
 } from "./endpoint-validator"
 export type {
   BasicValidationIssue,
+  DuplicateColumnIssue,
   DuplicateFieldIssue,
   EndpointCandidate,
   PartitionSegmentProblem,
@@ -50,22 +52,87 @@ export type {
 /* oxlint-enable import/no-cycle */
 
 /**
- * Regex pattern for field names: alphanumeric + underscore, no leading digit, max 64 chars.
+ * Regex pattern for field names (API names): a GraphQL-compatible name of up to
+ * 128 characters that does not start with `__` (reserved for introspection).
+ * The leading-`__` rule also excludes `__proto__`.
  */
-export const fieldNamePattern = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/u
+export const fieldNamePattern = /^(?!__)[a-zA-Z_][a-zA-Z0-9_]{0,127}$/u
 
 /**
- * Zod schema for a field name: the {@link fieldNamePattern} shape, minus
- * `__proto__`. In an object literal that key sets the prototype instead of
- * defining a property, so a field with that name would silently vanish from
- * generated code that writes `{ [name]: ... }` as a literal.
+ * Zod schema for a field name: the {@link fieldNamePattern} shape.
  */
-export const fieldNameSchema = z
+export const fieldNameSchema = z.string().regex(fieldNamePattern)
+
+/**
+ * Maximum length of a `column` (the real column name in the data source).
+ */
+export const COLUMN_NAME_MAX_LENGTH = 128
+
+/**
+ * Generated aliases that share the SQL name space with column aliases. A
+ * `column` must not equal one of them (compared case-insensitively).
+ */
+export const RESERVED_COLUMN_ALIASES = [
+  "__lakeql_record_present",
+  "total_records",
+] as const
+
+/**
+ * Whether a string contains a control character: C0 (U+0000 to U+001F, which
+ * includes NUL) or DEL (U+007F).
+ *
+ * @param value - The string to inspect.
+ * @returns `true` when at least one control character is present.
+ */
+export function hasControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.codePointAt(index) ?? 0
+    if (code <= 0x1f || code === 0x7f) {
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * Whether a column equals a generated alias, compared case-insensitively.
+ *
+ * @param column - The column name to check.
+ * @returns `true` when `column` is one of {@link RESERVED_COLUMN_ALIASES}.
+ */
+export function isReservedColumnAlias(column: string): boolean {
+  const lower = column.toLowerCase()
+  return RESERVED_COLUMN_ALIASES.some((alias) => alias === lower)
+}
+
+/**
+ * Zod schema for a `column`: non-empty, at most {@link COLUMN_NAME_MAX_LENGTH}
+ * characters, no control characters, and not a reserved generated alias.
+ */
+export const fieldColumnSchema = z
   .string()
-  .regex(fieldNamePattern)
-  .refine((name) => name !== "__proto__", {
-    message: 'The field name "__proto__" is reserved and cannot be used.',
+  .min(1)
+  .max(COLUMN_NAME_MAX_LENGTH)
+  .refine((column) => !hasControlCharacter(column), {
+    message: "A column name must not contain control characters.",
   })
+  .refine((column) => !isReservedColumnAlias(column), {
+    message: `A column name must not be one of the generated aliases: ${RESERVED_COLUMN_ALIASES.join(", ")} (compared case-insensitively).`,
+  })
+
+/**
+ * Returns the name a field has in the data source: its `column` when set,
+ * otherwise its `name`. This is the only accessor for data-source names.
+ *
+ * @param field - A field definition (or any object with `name` and `column`).
+ * @returns `field.column ?? field.name`.
+ */
+export function effectiveColumn(field: {
+  name: string
+  column?: string
+}): string {
+  return field.column ?? field.name
+}
 
 /**
  * Regex pattern for metadata fields (tableName, catalog, schema): alphanumeric + underscore,
@@ -143,7 +210,7 @@ export type DatePartitioningComponent =
 export function validatePartitioningString(value: string): string | null {
   if (!value.includes("/") && !value.includes(":")) {
     if (!fieldNamePattern.test(value)) {
-      return `Invalid partition field name "${value}". Must match pattern: letters/underscores, no leading digit, max 64 chars.`
+      return `Invalid partition field name "${value}". Must match pattern: letters, digits and underscores, no leading digit, no leading double underscore, max 128 chars.`
     }
     return null
   }
@@ -398,7 +465,13 @@ export interface ArrayItemDefinition {
 }
 
 export interface FieldDefinition {
+  /** API name of the field. */
   name: string
+  /**
+   * Real column name in the data source when it differs from `name`. The
+   * effective column is `column ?? name` (see {@link effectiveColumn}).
+   */
+  column?: string
   type: PrimitiveType | "Object" | "Array"
   fields?: FieldDefinition[]
   items?: ArrayItemDefinition
@@ -406,13 +479,18 @@ export interface FieldDefinition {
 }
 
 /**
- * Maximum length of an auto-fill field's primary name. Derived companions
- * append the longest suffix `_month` (6 chars) and the field-name pattern
- * allows up to 64 chars, so an auto-fill primary is capped at 58 (= 64 − 6) so
- * a companion name can never exceed the pattern limit (C14). This is a
- * deliberate tightening of the field-name pattern for auto-fill fields only.
+ * Maximum length of an auto-fill field's `name` and of its effective column.
+ * Derived companions append the longest suffix `_month` (6 chars) and names
+ * and columns allow up to 128 chars, so an auto-fill field is capped at 122
+ * (= 128 - 6) and a companion can never exceed the limit (C14).
  */
-export const AUTO_FILL_NAME_MAX_LENGTH = 58
+export const AUTO_FILL_NAME_MAX_LENGTH = 122
+
+/** The identity keys every field variant shares: API name and optional column. */
+const fieldIdentity = {
+  name: fieldNameSchema,
+  column: fieldColumnSchema.optional(),
+}
 
 /**
  * Zod schema for field definitions using a discriminated union on "type".
@@ -421,50 +499,51 @@ export const AUTO_FILL_NAME_MAX_LENGTH = 58
  * A `superRefine` enforces the per-field auto-fill contract (C6/C12/C14):
  * `options.autoFill` is rejected on every non-`DateTime` member (proving the
  * key is not silently stripped), and a `DateTime` member carrying `autoFill`
- * must have a name no longer than {@link AUTO_FILL_NAME_MAX_LENGTH} chars. The
- * top-level-only rule (C13/C17) is enforced separately at the endpoint level.
+ * must have a name and an effective column no longer than
+ * {@link AUTO_FILL_NAME_MAX_LENGTH} chars. The top-level-only rule (C13/C17) is
+ * enforced separately at the endpoint level.
  */
 export const fieldDefinitionSchema: z.ZodType<FieldDefinition> = z
   .lazy(() =>
     z.discriminatedUnion("type", [
       z.object({
-        name: fieldNameSchema,
+        ...fieldIdentity,
         type: z.literal("String"),
         options: fieldOptionsSchema.optional(),
       }),
       z.object({
-        name: fieldNameSchema,
+        ...fieldIdentity,
         type: z.literal("Integer"),
         options: fieldOptionsSchema.optional(),
       }),
       z.object({
-        name: fieldNameSchema,
+        ...fieldIdentity,
         type: z.literal("Float"),
         options: fieldOptionsSchema.optional(),
       }),
       z.object({
-        name: fieldNameSchema,
+        ...fieldIdentity,
         type: z.literal("Boolean"),
         options: fieldOptionsSchema.optional(),
       }),
       z.object({
-        name: fieldNameSchema,
+        ...fieldIdentity,
         type: z.literal("Date"),
         options: fieldOptionsSchema.optional(),
       }),
       z.object({
-        name: fieldNameSchema,
+        ...fieldIdentity,
         type: z.literal("DateTime"),
         options: fieldOptionsSchema.optional(),
       }),
       z.object({
-        name: fieldNameSchema,
+        ...fieldIdentity,
         type: z.literal("Object"),
         fields: z.array(fieldDefinitionSchema).min(1),
         options: fieldOptionsSchema.optional(),
       }),
       z.object({
-        name: fieldNameSchema,
+        ...fieldIdentity,
         type: z.literal("Array"),
         items: z.union([
           z.object({ type: z.enum(primitiveTypes) }),
@@ -492,12 +571,23 @@ export const fieldDefinitionSchema: z.ZodType<FieldDefinition> = z
       return
     }
 
-    // Cap the primary name so derived companions stay within the pattern (C14).
+    // Cap the primary name and column so derived companions stay within the
+    // limits (C14).
     if (field.name.length > AUTO_FILL_NAME_MAX_LENGTH) {
       ctx.addIssue({
         code: "custom",
         path: ["name"],
-        message: `autoFill field "${field.name}" exceeds the ${AUTO_FILL_NAME_MAX_LENGTH}-character limit. autoFill fields are capped at ${AUTO_FILL_NAME_MAX_LENGTH} chars (64-char field-name pattern minus the longest "_month" companion suffix).`,
+        message: `autoFill field "${field.name}" exceeds the ${AUTO_FILL_NAME_MAX_LENGTH}-character limit. autoFill fields are capped at ${AUTO_FILL_NAME_MAX_LENGTH} chars (128-char limit minus the longest "_month" companion suffix).`,
+      })
+    }
+    if (
+      field.column !== undefined &&
+      field.column.length > AUTO_FILL_NAME_MAX_LENGTH
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["column"],
+        message: `autoFill field "${field.name}" has a column that exceeds the ${AUTO_FILL_NAME_MAX_LENGTH}-character limit. autoFill columns are capped at ${AUTO_FILL_NAME_MAX_LENGTH} chars (128-char limit minus the longest "_month" companion suffix).`,
       })
     }
   })

@@ -20,9 +20,11 @@ export interface FieldOptionsInput extends Omit<FieldOptions, "validations"> {
 
 /**
  * One field as written in code. The field name is the key of the surrounding
- * {@link FieldsInput} record, so `name` is not allowed here.
+ * {@link FieldsInput} record, so `name` is not allowed here. The optional
+ * `column` is the real column name in the data source when it differs from the
+ * field name.
  */
-export type FieldInput = { name?: never } & (
+export type FieldInput = { name?: never; column?: string } & (
   | { type: PrimitiveType; options?: FieldOptionsInput }
   | { type: "Object"; fields: FieldsInput; options?: FieldOptionsInput }
   | {

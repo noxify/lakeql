@@ -37,7 +37,7 @@ export const METADATA_FIELD_RULE =
  * The inline message shown when a field `name` violates `fieldNamePattern`.
  */
 export const FIELD_NAME_RULE =
-  "Letters, digits and underscores only, no leading digit, max 64 characters."
+  "Letters, digits and underscores only, no leading digit, no leading double underscore, max 128 characters."
 
 /**
  * Validates a controlled metadata input against the canonical

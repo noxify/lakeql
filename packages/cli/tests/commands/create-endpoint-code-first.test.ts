@@ -312,6 +312,22 @@ describe("create-endpoint with code-first definition files", () => {
       )
     })
 
+    it("reports a duplicate column as ENDPOINT_DUPLICATE_FIELDS with its own line", async () => {
+      const filePath = await writeJson("endpoint.json", {
+        ...jsonDefinition,
+        fields: [
+          { name: "order_line", column: "Order-Line", type: "String" },
+          { name: "line", column: "order-line", type: "String" },
+        ],
+        mutation: false,
+      })
+      const error = await runCreate(filePath)
+      expect(error).toMatchObject({ code: "ENDPOINT_DUPLICATE_FIELDS" })
+      expect(detailsOf(error)).toBe(
+        '  - Duplicate column "order-line" at level: root'
+      )
+    })
+
     it("reports ENDPOINT_RESERVED_NAME_COLLISION with the existing line format", async () => {
       const filePath = await writeJson("endpoint.json", {
         version: "2.0",

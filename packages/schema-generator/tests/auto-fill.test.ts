@@ -31,6 +31,26 @@ describe(deriveAutoFillColumns, () => {
     ])
   })
 
+  it("derives companion columns from the column of the field", () => {
+    expect(
+      deriveAutoFillColumns({
+        ...autoFillField("load_timestamp"),
+        column: "Load-Timestamp",
+      })
+    ).toStrictEqual([
+      {
+        name: "load_timestamp_year",
+        column: "Load-Timestamp_year",
+        type: "Integer",
+      },
+      {
+        name: "load_timestamp_month",
+        column: "Load-Timestamp_month",
+        type: "Integer",
+      },
+    ])
+  })
+
   it("returns [] for a DateTime field without autoFill", () => {
     expect(
       deriveAutoFillColumns({ name: "created_at", type: "DateTime" })

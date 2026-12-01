@@ -1,5 +1,6 @@
 import {
   autoFillCompanionNames,
+  deriveAutoFillColumns,
   findIndexedReservedNameCollisions,
 } from "./auto-fill"
 // The schema module re-exports this one, so the two form a cycle. It is safe:
@@ -8,6 +9,7 @@ import {
 /* oxlint-disable import/no-cycle */
 import {
   ENDPOINT_SCHEMA_VERSION,
+  effectiveColumn,
   endpointDefinitionSchema,
   flattenEndpointIssues,
   isSupportedVersion,
@@ -40,6 +42,7 @@ export type ValidationIssueKind =
   | "version"
   | "schema"
   | "duplicate_field"
+  | "duplicate_column"
   | "reserved_name"
   | "partition"
   | "pattern"
@@ -68,6 +71,25 @@ export interface DuplicateFieldIssue extends FlatEndpointIssue {
 }
 
 /**
+ * An effective column that occurs more than once at the same nesting level,
+ * including the derived auto-fill companion columns at the top level. Columns
+ * are compared case-insensitively.
+ */
+export interface DuplicateColumnIssue extends FlatEndpointIssue {
+  /** Discriminator. */
+  kind: "duplicate_column"
+  /** The name of the field the issue is attributed to. */
+  name: string
+  /** The effective column of that field, as written. */
+  column: string
+  /**
+   * The name-based nesting path of the level holding the duplicate, as for
+   * {@link DuplicateFieldIssue}. Empty at the top level.
+   */
+  level: string[]
+}
+
+/**
  * A top-level field whose name collides with an auto-fill companion column.
  */
 export interface ReservedNameIssue extends FlatEndpointIssue {
@@ -87,6 +109,7 @@ export interface ReservedNameIssue extends FlatEndpointIssue {
 export type ValidationIssue =
   | BasicValidationIssue
   | DuplicateFieldIssue
+  | DuplicateColumnIssue
   | ReservedNameIssue
 
 /**
@@ -191,6 +214,139 @@ export function collectDuplicateFieldIssues(
   const issues: DuplicateFieldIssue[] = []
   if (Array.isArray(candidate.fields)) {
     collectDuplicates(candidate.fields, ["fields"], [], issues)
+  }
+  return issues
+}
+
+/** One column claim at a level: the owning field, its name and column. */
+interface ColumnClaim {
+  /** Index of the field in the level's list; the owner for a companion. */
+  index: number
+  name: string
+  column: string
+  /** Whether the claim is a derived auto-fill companion column. */
+  companion: boolean
+}
+
+function duplicateColumnMessage(
+  claim: ColumnClaim,
+  first: ColumnClaim,
+  level: string[]
+): string {
+  const location = level.length > 0 ? level.join(".") : "root"
+  const owner = first.companion
+    ? `the auto-fill companion column of field "${first.name}"`
+    : `field "${first.name}"`
+  return `Field "${claim.name}" uses column "${claim.column}", which collides with column "${first.column}" of ${owner} at level: ${location}`
+}
+
+function collectColumnDuplicates(
+  fields: unknown[],
+  prefix: IssuePath,
+  level: string[],
+  issues: DuplicateColumnIssue[],
+  isRoot: boolean
+): void {
+  const declared: ColumnClaim[] = []
+  for (const [index, field] of fields.entries()) {
+    if (!isRecord(field) || typeof field["name"] !== "string") {
+      continue
+    }
+    const { name, column } = field
+    declared.push({
+      index,
+      name,
+      column: typeof column === "string" ? column : name,
+      companion: false,
+    })
+  }
+  // Companions come after every declared field, like the codegen field list.
+  const companions = isRoot
+    ? declared.flatMap((claim) =>
+        deriveAutoFillColumns(fields[claim.index] as FieldDefinition).map(
+          (derived) => ({
+            index: claim.index,
+            name: derived.name,
+            column: effectiveColumn(derived),
+            companion: true,
+          })
+        )
+      )
+    : []
+  const claims = [...declared, ...companions]
+  const seen = new Map<string, ColumnClaim>()
+  for (const claim of claims) {
+    const key = claim.column.toLowerCase()
+    const first = seen.get(key)
+    if (first === undefined) {
+      seen.set(key, claim)
+      continue
+    }
+    // Equal names are already reported (`duplicate_field`, or `reserved_name`
+    // for a companion), so the same mistake is not reported twice.
+    if (first.name === claim.name) {
+      continue
+    }
+    // A companion has no path of its own: attribute the issue to the field that
+    // owns it, or to the declared field when the companion came second.
+    const subject = claim.companion ? first : claim
+    const other = claim.companion ? claim : first
+    const targetField = fields[subject.index] as Record<string, unknown>
+    issues.push({
+      kind: "duplicate_column",
+      path: [
+        ...prefix,
+        subject.index,
+        typeof targetField["column"] === "string" ? "column" : "name",
+      ],
+      message: duplicateColumnMessage(subject, other, level),
+      name: subject.name,
+      column: subject.column,
+      level,
+    })
+  }
+
+  for (const [index, field] of fields.entries()) {
+    if (!isRecord(field) || typeof field["name"] !== "string") {
+      continue
+    }
+    const children = childFields(field)
+    if (children !== undefined) {
+      collectColumnDuplicates(
+        children.fields,
+        [...prefix, index, ...children.segments],
+        children.segments[0] === "items"
+          ? [...level, field["name"], "items"]
+          : [...level, field["name"]],
+        issues,
+        false
+      )
+    }
+  }
+}
+
+/**
+ * Finds effective columns (`column ?? name`) that occur more than once at the
+ * same nesting level, at every depth. At the top level the derived auto-fill
+ * companion columns (`<column>_year`, `<column>_month`) take part. Columns are
+ * compared case-insensitively, because the data sources treat identifiers
+ * case-insensitively. A collision between two fields with the same `name` is
+ * not reported here; `duplicate_field` covers it.
+ *
+ * @param candidate - The definition parts to check. Entries that are not field
+ *   objects with a string name are skipped.
+ * @returns One issue per second and later occurrence, in document order. The
+ *   path is `fields.<i>.column` when the field sets a column, else
+ *   `fields.<i>.name` (nested like {@link collectDuplicateFieldIssues}). A
+ *   collision caused by an auto-fill companion is attributed to the declared
+ *   field involved.
+ */
+export function collectDuplicateColumnIssues(
+  candidate: EndpointCandidate
+): DuplicateColumnIssue[] {
+  const issues: DuplicateColumnIssue[] = []
+  if (Array.isArray(candidate.fields)) {
+    collectColumnDuplicates(candidate.fields, ["fields"], [], issues, true)
   }
   return issues
 }
@@ -437,17 +593,18 @@ export function collectPatternIssues(
 
 /**
  * Runs every semantic check on a candidate, in the fixed order duplicate field
- * names, reserved names, partition segments, regex patterns. Every issue is
- * collected.
+ * names, duplicate columns, reserved names, partition segments, regex patterns.
+ * Every issue is collected.
  *
  * @param candidate - The definition parts to check.
- * @returns The issues of all four checks, in that order.
+ * @returns The issues of all five checks, in that order.
  */
 export function collectSemanticIssues(
   candidate: EndpointCandidate
 ): ValidationIssue[] {
   return [
     ...collectDuplicateFieldIssues(candidate),
+    ...collectDuplicateColumnIssues(candidate),
     ...collectReservedNameIssues(candidate),
     ...collectPartitionIssues(candidate),
     ...collectPatternIssues(candidate),

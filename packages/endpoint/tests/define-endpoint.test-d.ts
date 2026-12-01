@@ -10,6 +10,46 @@ const base = {
   tableName: "order_line_items",
 } as const
 
+describe("defineEndpoint type-level tests: column", () => {
+  it("accepts a string column on every field kind", () => {
+    defineEndpoint({
+      ...base,
+      fields: {
+        order_line: { type: "String", column: "Order-Line" },
+        address: {
+          type: "Object",
+          column: "Address",
+          fields: { street_name: { type: "String", column: "Street Name" } },
+        },
+        lines: {
+          type: "Array",
+          column: "Lines",
+          items: {
+            type: "Object",
+            fields: { sku: { type: "String", column: "SKU" } },
+          },
+        },
+      },
+    })
+  })
+
+  it("rejects a non-string column and keeps name forbidden", () => {
+    defineEndpoint({
+      ...base,
+      fields: {
+        // @ts-expect-error column must be a string
+        order_line: { type: "String", column: 1 },
+      },
+    })
+    defineEndpoint({
+      ...base,
+      fields: {
+        // @ts-expect-error name is the record key
+        order_line: { type: "String", name: "order_line" },
+      },
+    })
+  })
+})
 describe("defineEndpoint type-level tests: partition segments", () => {
   it("accepts valid segments for each field type", () => {
     defineEndpoint({

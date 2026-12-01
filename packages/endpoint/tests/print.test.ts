@@ -75,6 +75,30 @@ describe(printEndpointSource, () => {
     )
   })
 
+  it("prints column only when present and round-trips it", () => {
+    const definition = defineEndpoint({
+      ...base,
+      fields: {
+        order_id: { type: "String" },
+        order_line: { type: "String", column: "Order-Line" },
+        address: {
+          type: "Object",
+          fields: { street_name: { type: "String", column: "Street Name" } },
+        },
+      },
+    })
+    const source = printEndpointSource(definition)
+    expect(source).toContain('order_id: { type: "String" }')
+    expect(source).toContain(
+      'order_line: { column: "Order-Line", type: "String" }'
+    )
+    expect(source).toContain(
+      'street_name: { column: "Street Name", type: "String" }'
+    )
+    expect(source.match(/column:/gu)).toHaveLength(2)
+    roundTrip(definition)
+  })
+
   it("round-trips with writeMethod absent and with partitioning false or absent", () => {
     for (const mutation of [
       { loadStrategy: "append", basePath: "order_line_items" },

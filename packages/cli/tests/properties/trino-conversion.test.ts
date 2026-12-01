@@ -26,7 +26,7 @@ const TRINO_TO_FIELD_TYPE: Record<string, string> = {
 
 // --- Arbitraries ---
 
-/** Generate a valid column/field name matching /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/ */
+/** Generate a valid column/field name matching /^(?!__)[a-zA-Z_][a-zA-Z0-9_]{0,127}$/ */
 const columnNameArb = fc
   .tuple(
     fc.string({
@@ -41,6 +41,7 @@ const columnNameArb = fc
     })
   )
   .map(([first, rest]: [string, string]) => first + rest)
+  .filter((name) => !name.startsWith("__"))
 
 /** Known Trino primitive type strings (including parameterized ones) */
 const trinoPrimitiveTypes = [

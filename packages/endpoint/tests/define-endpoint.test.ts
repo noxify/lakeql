@@ -158,6 +158,80 @@ describe(defineEndpoint, () => {
   })
 })
 
+describe("defineEndpoint column", () => {
+  it("carries column at the root, in nested Object fields and in Array items", () => {
+    const definition = defineEndpoint({
+      ...base,
+      fields: {
+        order_line: { type: "String", column: "Order-Line" },
+        status: { type: "String" },
+        address: {
+          type: "Object",
+          column: "Address Info",
+          fields: { street_name: { type: "String", column: "Street Name" } },
+        },
+        lines: {
+          type: "Array",
+          items: {
+            type: "Object",
+            fields: { sku: { type: "String", column: "SKU-1" } },
+          },
+        },
+      },
+    })
+    expect(definition.fields).toStrictEqual([
+      { name: "order_line", column: "Order-Line", type: "String" },
+      { name: "status", type: "String" },
+      {
+        name: "address",
+        column: "Address Info",
+        type: "Object",
+        fields: [
+          { name: "street_name", column: "Street Name", type: "String" },
+        ],
+      },
+      {
+        name: "lines",
+        type: "Array",
+        items: {
+          type: "Object",
+          fields: [{ name: "sku", column: "SKU-1", type: "String" }],
+        },
+      },
+    ])
+  })
+
+  it("reports an invalid column at the field key", () => {
+    const error = thrown(() =>
+      define({
+        ...base,
+        fields: { order_line: { type: "String", column: "total_records" } },
+      })
+    )
+    expect(error.issues.map((issue) => issue.path)).toContainEqual([
+      "fields",
+      "order_line",
+      "column",
+    ])
+  })
+
+  it("maps a duplicate_column issue to the field key", () => {
+    const error = thrown(() =>
+      define({
+        ...base,
+        fields: {
+          order_line: { type: "String", column: "Order-Line" },
+          line: { type: "String", column: "order-line" },
+        },
+      })
+    )
+    expect(error.issues).toHaveLength(1)
+    expect(error.issues[0]).toMatchObject({
+      kind: "duplicate_column",
+      path: ["fields", "line", "column"],
+    })
+  })
+})
 describe("defineEndpoint errors", () => {
   it("has the error shape of the consumers' brand check", () => {
     const error = thrown(() =>

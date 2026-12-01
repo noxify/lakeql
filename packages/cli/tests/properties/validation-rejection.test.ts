@@ -112,10 +112,10 @@ describe("Schema validation rejects invalid definitions", () => {
     )
   })
 
-  it("rejects definitions with field names exceeding 64 characters", () => {
+  it("rejects definitions with field names exceeding 128 characters", () => {
     fc.assert(
       fc.property(
-        fc.stringMatching(/^[a-zA-Z_][a-zA-Z0-9_]{64,80}$/u),
+        fc.stringMatching(/^[a-zA-Z_][a-zA-Z0-9_]{128,140}$/u),
         (tooLongName) => {
           const def = {
             ...buildValidBase(),
