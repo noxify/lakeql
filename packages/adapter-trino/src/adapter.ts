@@ -304,7 +304,8 @@ class TrinoDataSource implements DataSource {
    * client. Forwards `sql`, `signal`, and `options.impersonateAs` to
    * `TrinoClient.query()` with the adapter-owned row zipper. Non-empty
    * `parameters` are bound to the statement's `?` placeholders through
-   * `EXECUTE IMMEDIATE ... USING` (see {@link bindParameters}).
+   * `EXECUTE IMMEDIATE ... USING` (see {@link bindParameters}); a value
+   * without a safe literal rejects with that `TypeError` unclassified.
    */
   async query<TRow>(props: QueryProps): Promise<TRow[]> {
     this.assertNotClosed()
@@ -319,10 +320,13 @@ class TrinoDataSource implements DataSource {
     }
 
     const impersonateAs = extractImpersonateAs(props.options)
+    // Bound outside the error classifier: a value without a safe literal is a
+    // caller error (TypeError), not a Trino or network failure.
+    const sql = bindParameters(props.sql, props.parameters)
 
     return this.executeWithErrorHandling(async () =>
       this.client.query<TRow>({
-        sql: bindParameters(props.sql, props.parameters),
+        sql,
         signal: props.signal,
         impersonateAs,
         transform: ROW_TRANSFORM as (row: unknown[], columns: Column[]) => TRow,
@@ -351,11 +355,13 @@ class TrinoDataSource implements DataSource {
     }
 
     const impersonateAs = extractImpersonateAs(props.options)
+    // Bound outside the error classifier, as in query().
+    const sql = bindParameters(props.sql, props.parameters)
 
     // The initial stream() call may throw — classify immediately.
     const clientGenerator = await this.executeWithErrorHandling(async () =>
       this.client.stream<TRow>({
-        sql: bindParameters(props.sql, props.parameters),
+        sql,
         signal: props.signal,
         impersonateAs,
         transform: ROW_TRANSFORM as (row: unknown[], columns: Column[]) => TRow,

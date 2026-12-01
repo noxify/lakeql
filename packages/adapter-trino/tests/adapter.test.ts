@@ -462,15 +462,29 @@ describe("TrinoDataSource.query()", () => {
     )
   })
 
-  it("classifies an unrenderable parameter as a query error", async () => {
+  it("rejects an unrenderable parameter as a TypeError, not a network error", async () => {
     const queryFn = vi.fn<QueryFn>(async () => [])
     const client = createFakeClient({ queryImpl: queryFn })
     const ds = new TrinoDataSource(client, DS)
 
-    await expect(
-      ds.query({ sql: "SELECT ?", parameters: [Number.NaN] })
-    ).rejects.toThrow()
+    const error: unknown = await ds
+      .query({ sql: "SELECT ?", parameters: [Number.NaN] })
+      .catch((error_: unknown) => error_)
+    expect(error).toBeInstanceOf(TypeError)
+    expect(error).not.toBeInstanceOf(NetworkError)
+    expect((error as Error).message).toMatch(/parameter 1/u)
     expect(queryFn).not.toHaveBeenCalled()
+  })
+
+  it("rejects an unrenderable stream parameter before calling the client", async () => {
+    const streamFn = vi.fn<StreamFn>()
+    const client = createFakeClient({ streamImpl: streamFn })
+    const ds = new TrinoDataSource(client, DS)
+
+    await expect(
+      ds.stream({ sql: "SELECT ?", parameters: [{ nested: true }] })
+    ).rejects.toThrow(TypeError)
+    expect(streamFn).not.toHaveBeenCalled()
   })
 })
 
