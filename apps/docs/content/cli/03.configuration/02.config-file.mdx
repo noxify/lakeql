@@ -31,7 +31,7 @@ export default defineConfig({
 
 An optional per-source `namePrefix` disambiguates generated GraphQL names when two data sources expose a table with the same `schema.tableName`. It is a `defineConfig` field — see [Name Prefix](/docs/lakeql/configuration/config-file#name-prefix) in the config file reference for its definition, per-target casing rules, and a worked example.
 
-The `pull` and `bulk-pull` commands read the resolved data-source config and apply its `namePrefix`; the [`create-endpoint`](/docs/cli/commands/create-endpoint) command is deliberately prefix-unaware (see [Prefix scope](#prefix-scope) below). The prefix takes effect only at generation time: changing it and re-pulling writes renamed files, and stale files from the previous prefix are not removed automatically — delete them yourself.
+The `pull` and `bulk-pull` commands read the resolved data-source config and apply its `namePrefix`; the [`create-endpoint`](/docs/cli/commands/create-endpoint) command is deliberately prefix-unaware (see [Prefix scope](#prefix-scope) below). The prefix takes effect only at generation time. It changes the generated GraphQL names, not the paths or file names. A re-pull replaces the table's generated folder, so no stale files remain. Re-run `pull` for every table of the source after you change the prefix.
 
 ### Prefix scope
 

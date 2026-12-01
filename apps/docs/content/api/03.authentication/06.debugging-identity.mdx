@@ -89,7 +89,7 @@ If the line prints, the request reached the resolver and — because it returns 
 To see how the _request_ authenticated to your API (human versus service principal), wrap the built-in [`entraIdIdentityResolver`](/docs/api/api-reference#entra-id-identity-resolver) with an `identityResolver` hook that logs and then delegates. Pass it where you call `createLakeQLApp` (or `defineApiConfig`):
 
 ```ts title="src/index.ts"
-import { entraIdIdentityResolver } from "@lakeql/api"
+import { entraIdIdentityResolver } from "@lakeql/api/identity"
 import { createLakeQLApp } from "@lakeql/api/create-app"
 
 const app = await createLakeQLApp({

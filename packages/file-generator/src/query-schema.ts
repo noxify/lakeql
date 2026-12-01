@@ -14,6 +14,7 @@ import {
   builderInputRef,
   builderObjectRef,
   constStatement,
+  exportedConstStatement,
   expressionStatement,
   fieldsFunction,
   id,
@@ -249,7 +250,7 @@ function generateObjectRefs({
 }): ts.Node[] {
   return [
     ...Object.values(models).map((model) =>
-      constStatement(
+      exportedConstStatement(
         model.modelName,
         builderObjectRef(model.modelName, [typeRef(model.interfaceName)])
       )

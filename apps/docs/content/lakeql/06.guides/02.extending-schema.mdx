@@ -20,7 +20,7 @@ This guide walks through one worked task: add a computed `displayName` to a gene
 
 <Step>Find the generated reference</Step>
 
-Locate the generated object reference for the type you want to extend, such as `OrderRef`. It lives in the generated files for that table under `schemas/generated`. You import it to tell the builder which type the new field belongs to.
+Each generated `query-schema.ts` exports the object reference of its root type. The export is named after the generated type, `<Schema>_<Table>` for a pulled table (for example `Sales_Orders`). With a `namePrefix` the name is `<Prefix>_<Schema>_<Table>`. You import it to tell the builder which type the new field belongs to.
 
 <Step>Create your own module</Step>
 
@@ -29,6 +29,7 @@ Put the extension in a file you own, such as `src/extensions.ts`. Do not edit th
 ```ts
 // src/extensions.ts
 import { builder } from "@lakeql/api/builder"
+import { Sales_Orders } from "./schemas/generated/warehouse/hive/sales/orders/query-schema"
 ```
 
 <Step>Add the field</Step>
@@ -39,7 +40,7 @@ Extend the generated type with `builder.objectField`. The resolver receives the 
 // src/extensions.ts
 import { builder } from "@lakeql/api/builder"
 
-builder.objectField(OrderRef, "displayName", (t) =>
+builder.objectField(Sales_Orders, "displayName", (t) =>
   t.string({
     resolve: (order) => `#${order.id} — ${order.status}`,
   })
@@ -68,10 +69,15 @@ Start the dev server and query the new field.
 
 ```graphql
 query {
-  orders {
-    id
-    status
-    displayName
+  salesOrders(
+    sorting: [{ field: id, direction: ASC }]
+    paging: { page: 1, perPage: 10 }
+  ) {
+    nodes {
+      id
+      status
+      displayName
+    }
   }
 }
 ```
@@ -83,9 +89,10 @@ query {
 A field on a generated type can also read from a different source. Resolve it through the context accessor, the same one custom resolvers use.
 
 ```ts
-builder.objectField(OrderRef, "customer", (t) =>
+import { Crm_Customers } from "./schemas/generated/crm/hive/crm/customers/query-schema"
+builder.objectField(Sales_Orders, "customer", (t) =>
   t.field({
-    type: CustomerRef,
+    type: Crm_Customers,
     resolve: async (order, _args, context) => {
       const strategy = context.getReadStrategy("crm")
       // read the related record with the strategy

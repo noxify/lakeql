@@ -102,7 +102,7 @@ For `schema = analytics_sales` and `table = order_line_items`, setting `namePref
 
 Mixed-case values (`"warehouse"`, `"Warehouse"`, `"WAREHOUSE"`) normalize identically, and an empty or whitespace-only value is treated as unset. When `namePrefix` is omitted, generated names are identical to before.
 
-The prefix takes effect only at generation time — the `pull` and `bulk-pull` commands apply it, `create-endpoint` does not. See [Prefix scope](/docs/cli/configuration/config-file#prefix-scope) for which commands apply it and the re-pull/stale-file caveat.
+The prefix takes effect only at generation time — the `pull` and `bulk-pull` commands apply it, `create-endpoint` does not. See [Prefix scope](/docs/cli/configuration/config-file#prefix-scope) for which commands apply it and what a changed prefix affects.
 
 ## Paging
 
