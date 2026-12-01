@@ -155,6 +155,12 @@ export const loadStrategies = [
  */
 export type { LoadStrategy } from "@lakeql/datasource"
 
+/**
+ * Field-map node type, owned by `@lakeql/datasource` and re-exported here so
+ * `@lakeql/endpoint` reaches it without a new package dependency.
+ */
+export type { EndpointFieldNode } from "@lakeql/datasource"
+
 // Compile-time assertion that the Zod const and the canonical datasource union
 // stay in lockstep. Either side drifting produces a type error here.
 type AssertSame<A, B> = [A] extends [B]

@@ -2,6 +2,7 @@ import { isObject } from "@lakeql/helpers/object-helper"
 import type { JSONType } from "json-column-parser/lib/common/types/type.common"
 import type { JSONSchema7, JSONSchema7Definition } from "json-schema"
 
+import { effectiveColumn } from "./endpoint-schema"
 import type {
   ArrayItemDefinition,
   FieldDefinition,
@@ -222,14 +223,37 @@ function fieldDefinitionToJsonSchema(
 }
 
 /**
- * Converts an array of FieldDefinitions to a JSON Schema `properties` object.
+ * Defines an own enumerable property. A plain assignment of the key
+ * `__proto__` would set the prototype and the property would silently vanish;
+ * a column may legally have that name.
+ */
+function setOwnProperty(
+  target: Record<string, unknown>,
+  key: string,
+  value: unknown
+): void {
+  Object.defineProperty(target, key, {
+    configurable: true,
+    enumerable: true,
+    value,
+    writable: true,
+  })
+}
+
+/**
+ * Converts an array of FieldDefinitions to a JSON Schema `properties` object,
+ * keyed by the effective column of each field (`column ?? name`).
  */
 function fieldDefinitionsToProperties(
   fields: FieldDefinition[]
 ): Record<string, JSONSchema7Definition> {
   const properties: Record<string, JSONSchema7Definition> = {}
   for (const field of fields) {
-    properties[field.name] = fieldDefinitionToJsonSchema(field)
+    setOwnProperty(
+      properties,
+      effectiveColumn(field),
+      fieldDefinitionToJsonSchema(field)
+    )
   }
   return properties
 }
@@ -238,6 +262,7 @@ function fieldDefinitionsToProperties(
  * Converts an array of FieldDefinitions to a complete JSON Schema Draft-07 document.
  *
  * The root schema has `$schema`, `type: "object"`, `properties`, and `additionalProperties: false`.
+ * `properties` is keyed by the effective column of each field, at every level.
  * Each field is recursively mapped according to the type mapping rules:
  * - String → {type: "string"}
  * - Integer → {type: "integer"}
@@ -258,4 +283,30 @@ export function generateJsonSchemaFromFields(
     properties: fieldDefinitionsToProperties(fields),
     additionalProperties: false,
   }
+}
+
+/**
+ * Recursively sorts all object keys of a value at every nesting level. Arrays
+ * keep their element order, but objects inside arrays are sorted too. Integer-like
+ * keys stay first in ascending order, because JavaScript orders them before
+ * string keys regardless of insertion order.
+ *
+ * @param value - Any JSON-compatible value.
+ * @returns A copy with sorted object keys; primitives are returned unchanged.
+ */
+export function deepSortKeys(value: unknown): unknown {
+  if (value === null || typeof value !== "object") {
+    return value
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((item) => deepSortKeys(item))
+  }
+
+  const source = value as Record<string, unknown>
+  const sorted: Record<string, unknown> = {}
+  for (const key of Object.keys(source).toSorted()) {
+    setOwnProperty(sorted, key, deepSortKeys(source[key]))
+  }
+  return sorted
 }

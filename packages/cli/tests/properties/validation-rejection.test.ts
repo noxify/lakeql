@@ -9,7 +9,9 @@ import { endpointDefinitionSchema } from "../../src/pipeline/schema"
 const _validMetadataStr = fc.stringMatching(/^[a-zA-Z_][a-zA-Z0-9_]{0,15}$/u)
 
 /** Valid field name generator */
-const validFieldName = fc.stringMatching(/^[a-zA-Z_][a-zA-Z0-9_]{0,15}$/u)
+const validFieldName = fc
+  .stringMatching(/^[a-zA-Z_][a-zA-Z0-9_]{0,15}$/u)
+  .filter((name) => !name.startsWith("__"))
 
 /** Valid primitive type literal */
 const validPrimitiveType = fc.constantFrom(

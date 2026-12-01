@@ -196,7 +196,7 @@ describe("generated endpoint code", () => {
       expect(input).not.toHaveProperty("dateFields")
     })
 
-    it.fails("passes the JSON Schema keyed by the real columns", async () => {
+    it("passes the JSON Schema keyed by the real columns", async () => {
       const input = await runRead()
 
       expect(input.schema).toEqual(expectedJsonSchema)
@@ -240,7 +240,7 @@ describe("generated endpoint code", () => {
       ])
     })
 
-    it.fails("hands the strategy a JSON Schema keyed by the real columns", async () => {
+    it("hands the strategy a JSON Schema keyed by the real columns", async () => {
       const input = await captureWriteInput(endpoint, [apiRecord])
 
       expect(input.schema).toEqual(expectedJsonSchema)

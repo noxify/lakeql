@@ -6,10 +6,13 @@ import path from "node:path"
 
 import type { JSONType } from "@lakeql/column-parser"
 import type { PrimitiveType, TypeMapper } from "@lakeql/datasource"
+import { endpointFieldMap, endpointJsonSchema } from "@lakeql/endpoint"
+import type { EndpointFieldNode } from "@lakeql/endpoint"
 import { afterAll, describe, expect, it, vi } from "vitest"
 
 import { columnsToDefinition } from "@/pipeline/columns-to-definition"
 import type { EndpointDefinitionFormat } from "@/pipeline/schema"
+import { serializeDeterministic } from "@/pipeline/serialize"
 
 import { captureReadInput, generateAndLoad } from "../support/generated-surface"
 import type { GeneratedEndpoint } from "../support/generated-surface"
@@ -296,6 +299,62 @@ describe("golden baseline of generated output", () => {
 
       await expect(`${JSON.stringify(surface, null, 2)}\n`).toMatchFileSnapshot(
         path.join(goldenDir, `${name}.surface.golden`)
+      )
+    }
+  )
+})
+
+/** The columns of a JSON Schema level as a tree: `column -> children`. */
+function schemaColumnTree(schema: Record<string, unknown>): unknown {
+  const properties = schema["properties"] as
+    | Record<string, Record<string, unknown>>
+    | undefined
+  if (properties === undefined) {
+    return undefined
+  }
+  return Object.fromEntries(
+    Object.entries(properties)
+      .map(([column, property]) => [
+        column,
+        schemaColumnTree(
+          property["type"] === "array"
+            ? (property["items"] as Record<string, unknown>)
+            : property
+        ),
+      ])
+      .toSorted(([a], [b]) => String(a).localeCompare(String(b)))
+  )
+}
+
+/** The columns of a field-map level as the same tree. */
+function mapColumnTree(nodes: readonly EndpointFieldNode[]): unknown {
+  return Object.fromEntries(
+    nodes
+      .map((node) => [
+        node.column,
+        node.children === undefined ? undefined : mapColumnTree(node.children),
+      ])
+      .toSorted(([a], [b]) => String(a).localeCompare(String(b)))
+  )
+}
+
+describe("phase 2: endpointJsonSchema equals the baseline", () => {
+  it.each(Object.keys(fixtures) as FixtureName[])(
+    "%s: serialized schema equals the recorded json-schema.json",
+    async (name) => {
+      await expect(
+        serializeDeterministic(endpointJsonSchema(fixtures[name]))
+      ).toMatchFileSnapshot(path.join(goldenDir, `${name}.json-schema.golden`))
+    }
+  )
+
+  it.each(Object.keys(fixtures) as FixtureName[])(
+    "%s: field map and JSON Schema hold the same columns at every level",
+    (name) => {
+      expect(mapColumnTree(endpointFieldMap(fixtures[name]))).toStrictEqual(
+        schemaColumnTree(
+          endpointJsonSchema(fixtures[name]) as Record<string, unknown>
+        )
       )
     }
   )

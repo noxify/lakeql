@@ -10,6 +10,7 @@ export type { AdapterName, SourceConfig } from "./types/adapter"
 export type { DataSourceAuth, ResolveAuth } from "./types/auth"
 export type { DataSourceCapabilities } from "./types/capabilities"
 export type { DataSource } from "./types/datasource"
+export type { EndpointFieldNode } from "./types/field-map"
 export type { ColumnInfo, QueryProps, TableDefinition } from "./types/metadata"
 export type { PrimitiveType, TypeMapper } from "./types/type-mapper"
 export type {

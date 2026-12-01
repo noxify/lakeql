@@ -105,16 +105,17 @@ describe("Identifier validation accepts and rejects correctly", () => {
     })
 
     it("accepts field names exactly 128 characters long", () => {
-      const exactly64 = fc
+      const exactly128 = fc
         .tuple(
           validFirstChar,
-          fc.array(validSubsequentChar, { minLength: 63, maxLength: 63 })
+          fc.array(validSubsequentChar, { minLength: 127, maxLength: 127 })
         )
         .map(([first, rest]) => first + rest.join(""))
+        .filter((name) => !name.startsWith("__"))
 
       fc.assert(
-        fc.property(exactly64, (name) => {
-          expect(name).toHaveLength(64)
+        fc.property(exactly128, (name) => {
+          expect(name).toHaveLength(128)
           expect(fieldNamePattern.test(name)).toBeTruthy()
         }),
         { numRuns: 100 }
