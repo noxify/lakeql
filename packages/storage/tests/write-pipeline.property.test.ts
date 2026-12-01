@@ -216,10 +216,12 @@ describe("S3 deletion ordering", () => {
           // Expected to throw
         }
 
-        // Old files must never be deleted when DDL fails; only the new file
-        // may be rolled back.
+        // Old files must never be deleted when DDL fails; only the files this
+        // write uploaded may be rolled back.
         const deleted = mockDeleteKeys.mock.calls.flatMap(([keys]) => keys)
-        expect(deleted).toHaveLength(1)
+        const uploaded = new Set(mockUpload.mock.calls.map(([, key]) => key))
+        expect(deleted.length).toBeGreaterThan(0)
+        expect(deleted.every((key) => uploaded.has(key))).toBeTruthy()
         expect(deleted).not.toContain(
           "warehouse/analytics/users/latest.parquet/old-file.parquet"
         )

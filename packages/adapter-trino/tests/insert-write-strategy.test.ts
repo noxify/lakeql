@@ -244,6 +244,29 @@ describe(createTrinoInsertWriteStrategy, () => {
       expect(fake.drops).toStrictEqual([expect.stringContaining("__previous_")])
     })
 
+    it("succeeds and warns with the backup name when the backup cannot be dropped", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      const failing = createFakeDataSource({
+        dropImpl: async () => {
+          throw new Error("drop denied")
+        },
+      })
+      const strategy = createTrinoInsertWriteStrategy({
+        dataSource: failing.dataSource,
+        dataSourceName: "src",
+        config: {},
+      })
+      try {
+        await expect(strategy.write(fullLoadInput())).resolves.toBeUndefined()
+        expect(warn).toHaveBeenCalledOnce()
+        expect(String(warn.mock.calls[0]?.[0])).toMatch(
+          /previous table .*__previous_.* could not be dropped\. Drop it by hand: drop denied/u
+        )
+      } finally {
+        warn.mockRestore()
+      }
+    })
+
     it("restores the original and retains the pending table when the final rename fails", async () => {
       const failing = createFakeDataSource({
         queryImpl: async (sql) => {

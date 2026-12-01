@@ -510,8 +510,10 @@ export async function executeWritePipeline(
             tableManagerOptions
           )
         } catch (error) {
-          // Keep the new file out of the directory the old table still reads.
-          await removeQuietly(storage, latestFile)
+          // Keep the new latest file out of the directory the old table still
+          // reads, and keep the failed write out of the history, so a retry
+          // does not append it twice.
+          await removeQuietly(storage, [latestFile, allPath])
           throw error
         }
 
@@ -551,6 +553,9 @@ export async function executeWritePipeline(
         output.extension
       )
 
+      // Files written to all.<ext>/ by this call, removed again when a
+      // full_load_append fails at the DDL step.
+      const allPaths: string[] = []
       for (const [partPath, groupRecords] of groups) {
         const groupOutput = await serializer.serialize(
           groupRecords,
@@ -560,6 +565,7 @@ export async function executeWritePipeline(
         await storage.upload(groupOutput.buffer, allPath, {
           contentType: groupOutput.contentType,
         })
+        allPaths.push(allPath)
       }
 
       if (loadStrategy === "full_load_append") {
@@ -602,8 +608,10 @@ export async function executeWritePipeline(
             tableManagerOptions
           )
         } catch (error) {
-          // Keep the new file out of the directory the old table still reads.
-          await removeQuietly(storage, latestFile)
+          // Keep the new latest file out of the directory the old table still
+          // reads, and keep the failed write out of the history, so a retry
+          // does not append it twice.
+          await removeQuietly(storage, [latestFile, ...allPaths])
           throw error
         }
 
@@ -635,16 +643,16 @@ export async function executeWritePipeline(
 }
 
 /**
- * Best-effort removal of a file uploaded by a failed write, so it does not
- * stay next to the old files. A failed removal never replaces the DDL error
- * the caller is about to rethrow.
+ * Best-effort removal of the files uploaded by a failed write, so they do not
+ * stay next to the old files or in the history. A failed removal never
+ * replaces the DDL error the caller is about to rethrow.
  */
 async function removeQuietly(
   storage: StorageOperations,
-  key: string
+  keys: string[]
 ): Promise<void> {
   try {
-    await storage.deleteKeys([key])
+    await storage.deleteKeys(keys)
   } catch {
     // The caller reports the primary failure.
   }
@@ -706,7 +714,7 @@ async function executeFullLoad(ctx: StrategyContext): Promise<void> {
   } catch (error) {
     // Remove the new file so it does not sit next to the old ones and show up
     // as duplicates; the old files stay in place.
-    await removeQuietly(storage, latestFile)
+    await removeQuietly(storage, [latestFile])
     throw error
   }
 

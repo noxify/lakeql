@@ -531,7 +531,21 @@ async function fullLoadSwap(
     )
   }
   if (hadOriginal) {
-    await dropQuietly(dataSource, backup)
+    // The write already succeeded, so a failed drop must not fail it. Warn,
+    // because the backup keeps the old data and its storage until removed.
+    try {
+      await dataSource.dropTable(
+        backup.catalog,
+        backup.schema,
+        backup.tableName
+      )
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.warn(
+        `Trino full_load for "${dataSourceName}": the new data is in place, but the previous table ` +
+          `${qualified(backup)} could not be dropped. Drop it by hand: ${messageOf(error)}`
+      )
+    }
   }
 }
 /**

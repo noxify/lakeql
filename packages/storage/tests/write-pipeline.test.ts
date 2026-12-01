@@ -538,9 +538,11 @@ describe(executeWritePipeline, () => {
         executeWritePipeline(createInput({ loadStrategy: "full_load_append" }))
       ).rejects.toThrow("DDL failed")
 
-      // Old latest files are never deleted when DDL fails; the new one is rolled back
+      // Old latest files are never deleted when DDL fails; the new latest and
+      // history files are rolled back, so a retry does not duplicate history.
       expect(mockDeleteKeys).toHaveBeenCalledExactlyOnceWith([
         "warehouse/analytics/users/latest.parquet/test-uuid-1234.parquet",
+        expect.stringMatching(/^warehouse\/analytics\/users\/all\.parquet\//u),
       ])
       expect(mockDeletePrefix).not.toHaveBeenCalled()
       // Both uploads did happen (latest + all)

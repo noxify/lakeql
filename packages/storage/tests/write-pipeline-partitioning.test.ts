@@ -566,7 +566,7 @@ describe("executeWritePipeline — partitioning modes", () => {
       ])
     })
 
-    it("removes the new latest file when the table pair DDL fails", async () => {
+    it("removes the new latest and history files when the table pair DDL fails", async () => {
       mockRecreateTablePair.mockRejectedValueOnce(new Error("pair failed"))
       await expect(
         executeWritePipeline(
@@ -575,7 +575,48 @@ describe("executeWritePipeline — partitioning modes", () => {
       ).rejects.toThrow("pair failed")
       expect(mockDeleteKeys).toHaveBeenCalledExactlyOnceWith([
         "warehouse/analytics/users/latest.parquet/test-uuid-1234.parquet",
+        "warehouse/analytics/users/all.parquet/test-uuid-1234.parquet",
       ])
+    })
+
+    it("removes every partitioned history file when the table pair DDL fails", async () => {
+      mockRecreateTablePair.mockRejectedValueOnce(new Error("pair failed"))
+      await expect(
+        executeWritePipeline({
+          records: [
+            { name: "Alice", age: 30, customer_id: 42 },
+            { name: "Bob", age: 25, customer_id: 99 },
+          ],
+          jsonSchema: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              age: { type: "integer" },
+              customer_id: { type: "integer" },
+            },
+            required: ["name", "customer_id"],
+          },
+          config: {
+            ...baseConfig,
+            loadStrategy: "full_load_append",
+            partitioning: partitionSegments("customer_id"),
+          },
+        })
+      ).rejects.toThrow("pair failed")
+      expect(mockDeleteKeys).toHaveBeenCalledOnce()
+      const removed = mockDeleteKeys.mock.calls[0]?.[0] ?? []
+      expect(removed).toHaveLength(3)
+      expect(removed[0]).toBe(
+        "warehouse/analytics/users/latest.parquet/test-uuid-1234.parquet"
+      )
+      // Every history file of this write, one per partition.
+      expect(
+        removed
+          .slice(1)
+          .every((key) =>
+            key.startsWith("warehouse/analytics/users/all.parquet/")
+          )
+      ).toBeTruthy()
     })
   })
   describe("custom mode × append", () => {
