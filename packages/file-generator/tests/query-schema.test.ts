@@ -199,7 +199,6 @@ describe("query-schema file generator", () => {
       expect(code).toContain("SortingInput")
     })
 
-
     it("exports the object ref of each model for schema extensions", async () => {
       const { text: code } = await buildSimpleQueryCode()
       expect(code).toContain(
