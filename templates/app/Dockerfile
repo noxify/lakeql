@@ -55,6 +55,12 @@ LABEL org.opencontainers.image.revision=${COMMIT_SHA} \
 # Copy built output and the pruned, production-only dependencies
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/package.json ./
+# The app loads lakeql.config.ts at startup (createLakeQLApp calls loadConfig,
+# which transpiles it at runtime). The config imports ./src/permissions and
+# ./src/env, and tsconfig.json supplies the "~/*" path alias, so all three are
+# runtime inputs. tsdown only bundles src/** into dist/, not the config itself.
+COPY --from=builder /app/lakeql.config.ts /app/tsconfig.json ./
+COPY --from=builder /app/src ./src
 COPY --from=builder /app/node_modules ./node_modules
 
 # Remove the bundled npm/npx (not needed at runtime; drops npm's bundled
