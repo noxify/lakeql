@@ -1,3 +1,5 @@
+import path from "node:path"
+
 import { createLakeQLApp } from "@lakeql/api/create-app"
 
 import { tokenResolver } from "./auth"
@@ -12,6 +14,9 @@ import { tokenResolver } from "./auth"
 // https://lakeql.dev/docs/api/server-setup/create-lakeql-app#eject
 const app = await createLakeQLApp({
   tokenResolver,
+  // The config sits one level above this file: lakeql.config.ts next to src/
+  // in development, dist/lakeql.config.mjs next to dist/src/ in a build.
+  configDir: path.dirname(import.meta.dirname),
   baseDir: import.meta.dirname,
   schemaPath: "./schemas",
   graphqlPath: "/graphql",

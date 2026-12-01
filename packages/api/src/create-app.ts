@@ -49,6 +49,18 @@ export interface CreateLakeQLAppOptions extends Omit<
    */
   project?: LoadedLakeQLProject
   /**
+   * Directory that holds the `lakeql.config.*` file, passed to `loadConfig()`
+   * as `cwd`. Ignored when `project` is supplied.
+   *
+   * The scaffolded app sets it relative to its entry file, so the same code
+   * finds `lakeql.config.ts` in development and the bundled
+   * `dist/lakeql.config.mjs` in a build, independent of the process's working
+   * directory.
+   *
+   * @default process.cwd()
+   */
+  configDir?: string
+  /**
    * Permission rules for technical users.
    *
    * @default project.config.auth?.permissions ?? []
@@ -122,19 +134,22 @@ export async function createLakeQLApp(
 ): Promise<LakeQLApp> {
   const {
     project: providedProject,
+    configDir,
     handleSignals = true,
     permissions: permissionsOption,
     ...rest
   } = options
 
   // The `rest` spread carries only `ApiRuntimeConfig` fields now — `project`,
-  // `handleSignals`, and `permissions` are destructured out above. This guard
+  // `configDir`, `handleSignals`, and `permissions` are destructured out above. This guard
   // fails to compile if either wrapper-only key ever leaks into `rest`.
   const _restGuard: Omit<ApiRuntimeConfig, "runtime" | "permissions"> = rest
   void _restGuard
 
   // Load the project config (adapters + data sources) unless one was passed in.
-  const project = providedProject ?? (await loadConfig())
+  const project =
+    providedProject ??
+    (await loadConfig(configDir === undefined ? {} : { cwd: configDir }))
 
   // Derive per-source auth metadata (adapter + optional impersonation resolver)
   // from the loaded data sources. Empty until a data source is configured.

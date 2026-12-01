@@ -173,7 +173,23 @@ describe(createLakeQLApp, () => {
 
       await createLakeQLApp({ handleSignals: false })
 
-      expect(mockLoadConfig).toHaveBeenCalledOnce()
+      expect(mockLoadConfig).toHaveBeenCalledExactlyOnceWith({})
+    })
+
+    it("loads the config from configDir and keeps it out of the server options", async () => {
+      mockLoadConfig.mockResolvedValueOnce(makeProject())
+
+      await createLakeQLApp({
+        handleSignals: false,
+        configDir: "/srv/app/dist",
+      })
+
+      expect(mockLoadConfig).toHaveBeenCalledExactlyOnceWith({
+        cwd: "/srv/app/dist",
+      })
+      expect(mockDefineApiConfig).not.toHaveBeenCalledWith(
+        expect.objectContaining({ configDir: expect.anything() })
+      )
     })
 
     it("forwards every defineApiConfig option through, exactly", async () => {
