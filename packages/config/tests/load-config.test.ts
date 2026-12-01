@@ -603,3 +603,21 @@ export default {
     })
   })
 })
+
+describe("missing config", () => {
+  let dir: string
+
+  beforeEach(() => {
+    dir = createTempDir()
+  })
+
+  afterEach(() => {
+    removeTempDir(dir)
+  })
+
+  it("reports a missing file instead of an unsupported extension", async () => {
+    await expect(loadConfig({ cwd: dir })).rejects.toThrow(
+      /^No config file found in ".*"\. Expected one of: lakeql\.config\.ts/u
+    )
+  })
+})
