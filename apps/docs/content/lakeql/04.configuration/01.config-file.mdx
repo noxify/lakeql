@@ -39,8 +39,9 @@ export default defineConfig({
 ## Fields
 
 - **`adapters`** — the adapter definitions the project may use. The registered list provides the available adapter types.
-- **`dataSources`** — named sources, each selecting a registered `adapter` and supplying its `connection` (and optional `writeConfig`, `overrides`, `impersonationResolver`, and `namePrefix`). `overrides` applies only to adapters that declare registration-level options. The Trino and Fabric adapters declare none, so the field is typed `never` for them and you leave it out.
+- **`dataSources`** — named sources, each selecting a registered `adapter` and supplying its `connection` (and optional `writeConfig`, `overrides`, `impersonationResolver`, `namePrefix`, `defaultPerPage`, and `maxRecordsPerPage`). `overrides` applies only to adapters that declare registration-level options. The Trino and Fabric adapters declare none, so the field is typed `never` for them and you leave it out.
 - **`namePrefix`** — optional per-source string prepended to every generated GraphQL name, so two sources exposing the same `schema.tableName` no longer collide. It is a sibling of `adapter` and `connection`, written in any casing. See [Name Prefix](#name-prefix) for how it is cased per target and a worked example.
+- **`paging`** — optional global paging defaults for every data source, with `defaultPerPage` and `maxRecordsPerPage`. See [Paging](#paging).
 - **`sourcePath`** — base path for generated code. Defaults to `"."`.
 - **`auth`** — optional auth block grouping all config-level auth concerns, passed through untouched. It carries `auth.impersonationResolver` (the global impersonation fallback) and `auth.permissions` (technical-user permission rules). Author the rules in `src/permissions.ts`, import them here, and set `auth.permissions`; the app entry (`src/index.ts`) calls [`createLakeQLApp`](/docs/api/server-setup/create-lakeql-app), which reads `project.config.auth?.permissions` and forwards them to the API. See [Permissions](/docs/api/authentication/permissions).
 
@@ -102,6 +103,35 @@ For `schema = analytics_sales` and `table = order_line_items`, setting `namePref
 Mixed-case values (`"warehouse"`, `"Warehouse"`, `"WAREHOUSE"`) normalize identically, and an empty or whitespace-only value is treated as unset. When `namePrefix` is omitted, generated names are identical to before.
 
 The prefix takes effect only at generation time — the `pull` and `bulk-pull` commands apply it, `create-endpoint` does not. See [Prefix scope](/docs/cli/configuration/config-file#prefix-scope) for which commands apply it and the re-pull/stale-file caveat.
+
+## Paging
+
+The page size of a read comes from two limits. `defaultPerPage` is the page size when a request omits `perPage`. `maxRecordsPerPage` is the upper bound for `perPage`. A larger value fails the request with a validation error. The system defaults are `100` and `2000`.
+
+Set the limits globally with the `paging` key. A data source can override either one with `defaultPerPage` and `maxRecordsPerPage` on its own entry:
+
+```ts
+export default defineConfig({
+  adapters: [trinoAdapterDefinition],
+  paging: { defaultPerPage: 50, maxRecordsPerPage: 1000 },
+  dataSources: {
+    warehouse: {
+      adapter: "trino",
+      connection: {/* ... */},
+    },
+    reporting: {
+      adapter: "trino",
+      connection: {/* ... */},
+      defaultPerPage: 200,
+      maxRecordsPerPage: 5000,
+    },
+  },
+})
+```
+
+Each limit resolves on its own. A value on the data source wins over the global `paging` value, which wins over the system default. Every value you set must be a positive integer. After resolution, `defaultPerPage` must not exceed `maxRecordsPerPage`. Otherwise `defineConfig` throws a `DataSourceConfigError` that names the data source. Here `warehouse` resolves to 50 and 1000, and `reporting` resolves to 200 and 5000.
+
+See [Pagination](/docs/api/schema-builder/pagination) for how the `Paging` input uses the limits.
 
 ## Config Merge Precedence
 

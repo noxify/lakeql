@@ -26,6 +26,10 @@ The SQL dialect receives columns, not API names: `QueryDialect.toUnixTimestamp(c
 
 The write path receives records that are already keyed by columns at every level. Adapters never need the API names to write.
 
+## Bind Parameters
+
+`QueryProps.parameters` carries the bind values of a compiled query, in placeholder order. The placeholder syntax is the one the adapter's query dialect emits. An adapter binds the values and never splices them into the statement text. The Trino adapter runs `EXECUTE IMMEDIATE … USING`, and the Fabric client binds TDS request parameters.
+
 ## Nested Values
 
 An adapter delivers nested values as objects. A value of a nested `Object` field is an object keyed by the field names of the stored struct, and an `Array` of objects is an array of such objects, even when the engine's wire format is positional. The Trino adapter, for example, zips each positional `ROW` value with the field names from the column's type signature. Lookups from a stored name to its field node are case-insensitive, because Hive stores struct field names in lower case.

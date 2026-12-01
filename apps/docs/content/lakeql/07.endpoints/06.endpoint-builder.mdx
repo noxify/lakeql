@@ -1,0 +1,103 @@
+---
+title: Endpoint Builder
+navTitle: Endpoint Builder
+description: Author and validate an endpoint definition in the browser, then export it as JSON or as a defineEndpoint file.
+---
+
+The Endpoint Builder is a browser editor for endpoint definitions. It runs at `editor.lakeql.dev` and is also available as the `EndpointBuilder` React component of `@lakeql/studio`. It validates the definition on every change with the same validator as the CLI, so an export is never a file that `create-endpoint` rejects.
+
+The Builder runs only in the browser and never executes code. It reads and writes the [JSON format](/docs/lakeql/endpoints/definition-format) and shows the same definition as a [code-first](/docs/lakeql/endpoints/code-first) file.
+
+## Views
+
+The icon rail switches between four views. The active view lives in the URL hash, so a reload or a shared link opens the same view.
+
+| View | Hash | Use |
+| --- | --- | --- |
+| General Settings | `#settings` | Adapter, data source, catalog, schema, table name, and the mutation block. |
+| Fields | `#fields` | The fields canvas and the properties of the selected field. |
+| Validations | `#validations` | Every current issue, with a jump to the field or input that caused it. |
+| Output | `#output` | The definition as JSON or as TypeScript. |
+
+The header has an Import and an Export button. A command palette (`⌘K` or `Ctrl-K`) opens any view, runs Import and Export, jumps to open validations, adds a field of any type and resets the editor behind a confirmation. A theme toggle switches between light, dark, and system.
+
+## General Settings
+
+The metadata form starts with an Adapter select. Trino is selectable. Microsoft Fabric, ClickHouse and DuckDB are listed but disabled. The adapter only shapes the editor and is not part of the exported definition. The fields follow in the order Data source, Catalog, Schema, and Table name.
+
+### Write Method and Mutation
+
+Enabling the mutation starts with partitioning off and the write method set to storage. The Write method control switches between Storage and Insert, the two values of [`writeMethod`](/docs/lakeql/endpoints/mutations#write-method).
+
+Insert hides the base path, the partitioning controls and the write-timestamp helper. The export then omits `basePath` and `partitioning`. Switching from storage to insert asks for confirmation when it would remove a base path, partitioning or auto-fill options. The dialog lists what is lost, and the switch is one undo step.
+
+An import reads an absent write method as storage. An export always writes it.
+
+### Partitioning and Auto-Fill
+
+Partitioning is either Off or By fields. With By fields, "Add partition field" opens a searchable popover. Each field shows its type. A non-date field adds a bare segment that partitions by its raw value. A `Date` or `DateTime` field opens a sub-page with a combined year, month, and day option and the single components. A `Date` field offers year, month, and day. A `DateTime` field adds hour, minute, and second.
+
+The chosen segments are badges that you can remove and reorder. Their order is the order of the exported partition path. A segment refers to its field by a stable id, so renaming a field keeps the segment attached. Removing a partitioned field, or changing its type so that a segment becomes invalid, asks for confirmation, and names the affected segments.
+
+"Add write-timestamp field" adds a top-level `DateTime` field with `options.autoFill: "write_timestamp"`, named `load_timestamp` by default. A toast offers "Show field". When partitioning is set to By fields and has no segments yet, the action also sets the partition path to the year, month, and day of that field. One undo reverts both. For the rules behind this, see [Auto-fill fields](/docs/lakeql/endpoints/mutations#auto-fill-fields) and [Partitioning](/docs/data-sources/writing/partitioning).
+
+## Fields
+
+Fields live on a drag-and-drop canvas with a field-type palette, nested field cards, and a properties panel. Drag a type from the palette to add a field. Drag a card to reorder it within its level, or into and out of an `Object` or an `Array` of `Object`. A drop that cannot work is rejected with a reason and changes nothing. That covers a drop into a non-container, an array of arrays and a field's own descendant.
+
+Reordering is pointer-only. Adding a field from the palette, undo, redo and the command palette work by keyboard. Focus moves to the name input of the new field after a keyboard add.
+
+The properties panel sets `required`, `readOnly` and the validation refinements of the selected field. See [Field Types](/docs/lakeql/endpoints/field-types).
+
+### Column Names and Decisions
+
+Every field has a "Column name" input for the real column in the data source. Leave it empty when the column equals the name. A field that has a column shows it on its card.
+
+When you import a definition, the Builder remembers each field's column and the level where it found the field. A rename or a move then raises a column decision on the field. Export, including Copy, stays blocked until you choose.
+
+| Edit | Choices |
+| --- | --- |
+| Rename an imported field that has no `column` | `Keep column "<old name>"` keeps the old data source column. `Use "<new name>" as column` makes the new name the column. |
+| Move an imported field to another level | `Keep column "<old name>" anyway` keeps the column. `Treat as new column` drops the link to the imported column. |
+
+The decision appears after the edit is committed, not while you type. Entering a column by hand settles both decisions. Two fields of one level with the same column, compared case-insensitively, are reported as a duplicate column.
+
+## Validations
+
+The Validations view lists every issue in readable form. Each field is named by its nesting context. Activating an entry selects and focuses the field. For table name, catalog, schema, data source, base path and partitioning issues, it opens General Settings and focuses the matching input.
+
+Field cards show an issue badge that clears when you fix the issue. The Validations icon on the rail shows the number of issues, and `99+` above 99. The Table name, Catalog and Schema inputs show "is required" while they are empty.
+
+## Import, Export, and Autosave
+
+Import reads a JSON definition, for example one that [`export`](/docs/cli/commands/export) wrote. It replaces the whole editor state, so the Builder asks for confirmation first. A rejected import changes nothing and raises an error toast that lists the reasons. A definition with `"version": "1.0"` fails with a "version no longer supported" message. See [Upgrade From 1.x](/docs/lakeql/guides/upgrade-from-1x).
+
+Generated folders hold only `endpoint.ts`, so use `lakeql-cli export` to get a definition you can import.
+
+The Builder saves your work to local storage after each change. A degraded autosave raises a warning toast, and a reload restores the last state.
+
+### Output
+
+The Output view shows the definition in one of two formats, selected in its side navigation:
+
+- JSON, with a Copy button and a Download button.
+- TypeScript, as a `defineEndpoint` file, with a Copy button.
+
+The header Export button opens this view. Export is gated on a valid definition. When the state is not valid, the view shows a notice instead of a preview, and copy and download are disabled. Fix the issues in the Validations view first.
+
+Generate the endpoint from the exported file with [`create-endpoint`](/docs/cli/commands/create-endpoint). Keep the file outside the generated folders.
+
+## Embedding the Builder
+
+`@lakeql/studio` exports the `EndpointBuilder` component and a precompiled style sheet. The style sheet needs no Tailwind configuration.
+
+<Command variant="install">@lakeql/studio</Command>
+
+```ts
+import { EndpointBuilder } from "@lakeql/studio"
+import "@lakeql/studio/styles.css"
+```
+
+Render `<EndpointBuilder />` in your React tree.
+
+The editor supports desktop widths only. Below 768 pixels, a "Desktop only" notice replaces it. The editor stays mounted underneath, so the draft and the undo history survive a temporary resize. Pass `desktopOnly={false}` to render the responsive layout. There the rail and the secondary navigation open from header triggers.

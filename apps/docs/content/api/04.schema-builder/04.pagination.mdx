@@ -11,12 +11,12 @@ Generated queries are paginated with a `Paging` input argument and return a `Pag
 ```graphql
 input Paging {
   page: Int = 1
-  perPage: Int = 100
+  perPage: Int
 }
 ```
 
 - `page` — the 1-based page number, defaulting to `1`.
-- `perPage` — rows per page, defaulting to `100`. It is validated to be at least `1` and at most the configured maximum (see [`maxRecordsPerPage`](/docs/api/server-setup/define-config), default `2000`).
+- `perPage` — rows per page. It has no GraphQL default. When a request omits it, the data source's `defaultPerPage` applies, which is `100` unless you configure another value. The server rejects a value below `1` or above the data source's `maxRecordsPerPage`, which is `2000` by default. Both limits come from the paging settings in [Config File](/docs/lakeql/configuration/config-file#paging).
 
 ## Page Info
 

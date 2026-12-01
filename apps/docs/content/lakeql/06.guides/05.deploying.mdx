@@ -8,7 +8,7 @@ A LakeQL project is an ordinary Node application, so it deploys like any Node se
 
 ## Build and Generated Files
 
-The generated endpoint files under your source path are part of your source. Commit them, and regenerate with [`pull`](/docs/cli/commands/pull) when a table changes. Build the project with its build script before deploying.
+The generated endpoint files under your source path are part of your source. Commit them, and regenerate with [`pull`](/docs/cli/commands/pull) when a table changes. Build the project with its build script before deploying. Keep `@lakeql/endpoint` in `dependencies`, because the generated endpoints import it at runtime. A deployment that prunes dev dependencies still needs it.
 
 ## Environment
 

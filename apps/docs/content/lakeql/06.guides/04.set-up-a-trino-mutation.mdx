@@ -113,7 +113,7 @@ If you already ran `pull` for this table, you have a read-only endpoint under `s
 
 <Step>Add the data source back to the pulled definition</Step>
 
-`pull` does not serialize the `dataSource` it used into `endpoint.ts`. Copy the definition out of the pulled folder and add the `dataSource` back by hand before you generate the custom endpoint. See the `<Warning>` on [Definition Format](/docs/lakeql/endpoints/definition-format).
+`pull` does not serialize the `dataSource` it used into `endpoint.ts`. Copy the definition out of the pulled folder and add the `dataSource` back by hand before you generate the custom endpoint. For a Fabric data source, pass `--adapter fabric` as well, because the definition records no adapter. See the `<Warning>` on [Definition Format](/docs/lakeql/endpoints/definition-format).
 
 <Step>Remove the pulled directory</Step>
 

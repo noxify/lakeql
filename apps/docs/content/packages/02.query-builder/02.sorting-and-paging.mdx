@@ -21,6 +21,8 @@ const sorting: SortInput<OrdersTable>[] = [
 
 The `field` type is constrained to the columns of the table definition you pass as the type parameter. An invalid column name is a compile-time error. At runtime, a sort field is an API name that `generateQuery` resolves to its real column through the `fields` map, and the column is always quoted, so names with dots or spaces sort correctly. A name missing from the map throws `Unknown field`.
 
+A sort field does not have to be selected. `generateQuery` adds it to the page select, and the outer select repeats the `ORDER BY`, because the order inside a common table expression does not survive the join with the count.
+
 <Note>
   In the generated GraphQL API, `sorting` is a **required** argument. A
   deterministic `ORDER BY` is the only way a SQL engine guarantees a stable row

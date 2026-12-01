@@ -19,7 +19,7 @@ flowchart TB
 ```
 
 1. **Query arrives** — the API server checks auth and permissions, then resolves the field.
-2. **SQL intent** — the [query builder](/docs/packages/query-builder) turns the selected fields, filter, sorting, and paging into a compiled, adapter-neutral query. API names are resolved to real columns through the endpoint's field map, and every column reference is quoted.
+2. **SQL intent** — the [query builder](/docs/packages/query-builder) turns the selected fields, filter, sorting, and paging into a compiled, adapter-neutral query. API names are resolved to real columns through the endpoint's field map, every column reference is quoted, and filter values travel as bind parameters, never as part of the statement text.
 3. **Dialect** — the adapter renders that into its engine's SQL and runs it.
 4. **Decode** — the adapter decodes the raw protocol response into keyed records.
 5. **Transform** — the response transformer maps the columns back to API names with the field map, at every nesting level, and builds typed objects.

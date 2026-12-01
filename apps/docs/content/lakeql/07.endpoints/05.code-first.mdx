@@ -127,12 +127,17 @@ To get the JSON back, for example to import the definition into the Endpoint Bui
 
 ## Endpoint Builder
 
-The Endpoint Builder keeps importing and exporting JSON. To bring a code-first definition into it, run [`export`](/docs/cli/commands/export). Its Output view shows the same definition as JSON or as a `defineEndpoint` file.
+The [Endpoint Builder](/docs/lakeql/endpoints/endpoint-builder) imports and exports JSON. To bring a code-first definition into it, run [`export`](/docs/cli/commands/export). Its Output view shows the same definition as JSON or as a `defineEndpoint` file.
 
-A field has a "Column name" input in its properties. Leave it empty when the column is the same as the name. A field that has a column shows it on its card.
+## Helpers
 
-When you import a definition, the Builder remembers each field's column and the level it was found at. If you rename an imported field that has no `column`, the Builder does not change the column silently. It shows a column decision on the field and blocks export, including Copy, until you choose "Keep column" (the data source column stays the old name) or "Use the new name as column". The decision appears after the edit is committed, not while you type. Moving an imported field to another level raises its own decision, because the data source path no longer matches: choose "Keep column anyway" or "Treat as new column". Entering a column by hand settles both.
+`@lakeql/endpoint` also exports the helpers that generated endpoint code uses at runtime. They take a validated definition in the JSON format, which is what `defineEndpoint` returns.
 
-Two fields of one level with the same column (compared case-insensitively) are reported as a duplicate column.
+<ApiReference
+  file="endpoint/src/index"
+  include={["endpointFieldMap", "endpointJsonSchema", "toColumns"]}
+/>
 
-When the definition is not valid for export, the Output view shows a notice instead of the JSON preview, and JSON copy and download are disabled.
+The subpath `@lakeql/endpoint/print` prints a definition back as a `defineEndpoint` source file. It has no runtime imports, so a browser bundle can use it. The Endpoint Builder uses it for the TypeScript format of its Output view.
+
+<ApiReference file="endpoint/src/print" include={["printEndpointSource"]} />
