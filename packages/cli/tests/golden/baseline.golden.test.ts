@@ -9,14 +9,10 @@ import type { JSONType } from "@lakeql/column-parser"
 import type { PrimitiveType, TypeMapper } from "@lakeql/datasource"
 import { endpointFieldMap, endpointJsonSchema } from "@lakeql/endpoint"
 import type { EndpointFieldNode } from "@lakeql/endpoint"
-import { sanitizeFieldName } from "@lakeql/schema-generator/field-name"
 import { afterAll, describe, expect, it, vi } from "vitest"
 
 import { columnsToDefinition } from "@/pipeline/columns-to-definition"
-import type {
-  EndpointDefinitionFormat,
-  FieldDefinition,
-} from "@/pipeline/schema"
+import type { EndpointDefinitionFormat } from "@/pipeline/schema"
 import { serializeDeterministic } from "@/pipeline/serialize"
 
 import { captureReadInput, generateAndLoad } from "../support/generated-surface"
@@ -98,45 +94,17 @@ const typeMapper: TypeMapper = {
   toEngineType: (primitiveType: PrimitiveType): string => primitiveType,
 }
 
-/**
- * Applies the 2.0 `pull` naming rule to a definition: `name` is the sanitized
- * column and `column` is set only when it differs. `columnsToDefinition` still
- * copies the raw column into `name`; the naming moves into `pull` with its own
- * phase, and this helper stands in for it so the golden compares API names.
- */
-function withPullNaming(fields: FieldDefinition[]): FieldDefinition[] {
-  return fields.map((field) => {
-    const name = sanitizeFieldName(field.name)
-    const renamed: FieldDefinition = {
-      ...field,
-      name,
-      ...(name === field.name ? {} : { column: field.name }),
-    }
-    if (field.fields) {
-      renamed.fields = withPullNaming(field.fields)
-    }
-    if (field.items?.fields) {
-      renamed.items = {
-        ...field.items,
-        fields: withPullNaming(field.items.fields),
-      }
-    }
-    return renamed
-  })
-}
-
 /** A table as `pull` produces it: sanitized names, raw columns. */
 function pulled(
   parsedColumns: Record<string, JSONType>
 ): EndpointDefinitionFormat {
-  const definition = columnsToDefinition({
+  return columnsToDefinition({
     tableName: "order_line_items",
     catalog: "hive",
     schema: "analytics_sales",
     parsedColumns,
     typeMapper,
   })
-  return { ...definition, fields: withPullNaming(definition.fields) }
 }
 
 const insertMutation: EndpointDefinitionFormat["mutation"] = {

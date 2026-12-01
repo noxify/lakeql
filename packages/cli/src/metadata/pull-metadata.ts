@@ -24,6 +24,11 @@ const bulkConfigOption = new Option(
   "Path to the bulk import config file (default: import.config.{mjs,ts,js,json})"
 )
 
+const allowSkippedOption = new Option(
+  "--allow-skipped",
+  "Do not fail when tables are skipped because their definition is invalid (naming collisions, validation errors). Connection and write errors still fail."
+).default(false)
+
 /**
  * Builds the pull command structure (options/arguments) without action handlers.
  * Used for documentation and metadata extraction.
@@ -51,4 +56,5 @@ export function buildPullCommandStructure() {
     .addOption(createConcurrencyOption())
     .addOption(bulkOption)
     .addOption(bulkConfigOption)
+    .addOption(allowSkippedOption)
 }

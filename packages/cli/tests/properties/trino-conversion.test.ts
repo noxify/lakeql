@@ -26,23 +26,20 @@ const TRINO_TO_FIELD_TYPE: Record<string, string> = {
 
 // --- Arbitraries ---
 
-/** Generate a valid column/field name matching /^(?!__)[a-zA-Z_][a-zA-Z0-9_]{0,127}$/ */
+/**
+ * Generate a column name that `pull` keeps as the API name: lowercase
+ * segments joined by single underscores, starting with a letter, so
+ * `sanitizeFieldName` returns it unchanged and no two columns collide.
+ */
 const columnNameArb = fc
   .tuple(
-    fc.string({
-      unit: fc.constantFrom(..."abcdefghijklmnopqrstuvwxyz_"),
-      minLength: 1,
-      maxLength: 1,
-    }),
-    fc.string({
-      unit: fc.constantFrom(..."abcdefghijklmnopqrstuvwxyz0123456789_"),
+    fc.stringMatching(/^[a-z][a-z0-9]{0,3}$/u),
+    fc.array(fc.stringMatching(/^[a-z0-9]{1,4}$/u), {
       minLength: 0,
-      maxLength: 10,
+      maxLength: 2,
     })
   )
-  .map(([first, rest]: [string, string]) => first + rest)
-  .filter((name) => !name.startsWith("__"))
-
+  .map(([first, rest]) => [first, ...rest].join("_"))
 /** Known Trino primitive type strings (including parameterized ones) */
 const trinoPrimitiveTypes = [
   "varchar",

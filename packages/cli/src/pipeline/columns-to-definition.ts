@@ -1,5 +1,6 @@
 import type { JSONType } from "@lakeql/column-parser"
 import type { TypeMapper } from "@lakeql/datasource"
+import { sanitizeFieldName } from "@lakeql/schema-generator/field-name"
 
 import { ENDPOINT_SCHEMA_VERSION } from "./schema"
 import type {
@@ -9,21 +10,49 @@ import type {
 } from "./schema"
 
 /**
+ * Thrown by {@link columnsToDefinition} when two columns of one level get the
+ * same API name after sanitizing. The table cannot be pulled automatically.
+ */
+export class PullNamingError extends Error {
+  /** Always `"PullNamingError"`. */
+  override readonly name = "PullNamingError"
+}
+/**
+ * Names a column for the API: `name` is the sanitized column and `column` is
+ * set only when it differs.
+ *
+ * @throws {PullNamingError} When the name is already used at this level.
+ */
+function nameColumn(
+  column: string,
+  usedNames: Map<string, string>
+): { name: string; column?: string } {
+  const name = sanitizeFieldName(column)
+  const previous = usedNames.get(name)
+  if (previous !== undefined) {
+    throw new PullNamingError(
+      `Column "${column}" collides with "${previous}" after sanitizing: both become "${name}"; use create-endpoint with an explicit column.`
+    )
+  }
+  usedNames.set(name, column)
+  return name === column ? { name } : { name, column }
+}
+/**
  * Converts a single {@link JSONType} value to a {@link FieldDefinition}.
  *
- * @param name - The column/field name.
+ * @param naming - The API name and, when different, the column.
  * @param columnType - The parsed column type (primitive string, array, or struct).
  * @param typeMapper - Adapter-specific mapper for primitive engine types.
  */
 function jsonTypeToFieldDefinition(
-  name: string,
+  naming: { name: string; column?: string },
   columnType: JSONType,
   typeMapper: TypeMapper
 ): FieldDefinition {
   // Primitive: JSONType is a string like "varchar", "timestamp(3)", etc.
   if (typeof columnType === "string") {
     return {
-      name,
+      ...naming,
       type: typeMapper.toPrimitiveType(columnType),
     }
   }
@@ -31,7 +60,7 @@ function jsonTypeToFieldDefinition(
   // Array: JSONType is an array (e.g. ["varchar"] or [{ ... }]).
   if (Array.isArray(columnType)) {
     return {
-      name,
+      ...naming,
       type: "Array",
       items: jsonArrayToItemDefinition(columnType, typeMapper),
     }
@@ -40,7 +69,7 @@ function jsonTypeToFieldDefinition(
   // Object: JSONType is a Record<string, JSONType> representing a struct/row.
   if (typeof columnType === "object" && columnType !== null) {
     return {
-      name,
+      ...naming,
       type: "Object",
       fields: objectToFieldDefinitions(
         columnType as Record<string, JSONType>,
@@ -51,7 +80,7 @@ function jsonTypeToFieldDefinition(
 
   // Fallback for number/boolean JSONType values (unlikely from parseColumns).
   return {
-    name,
+    ...naming,
     type: "String",
   }
 }
@@ -107,8 +136,13 @@ function objectToFieldDefinitions(
   columns: Record<string, JSONType>,
   typeMapper: TypeMapper
 ): FieldDefinition[] {
+  const usedNames = new Map<string, string>()
   return Object.entries(columns).map(([columnName, columnType]) =>
-    jsonTypeToFieldDefinition(columnName, columnType, typeMapper)
+    jsonTypeToFieldDefinition(
+      nameColumn(columnName, usedNames),
+      columnType,
+      typeMapper
+    )
   )
 }
 
@@ -123,7 +157,11 @@ function objectToFieldDefinitions(
  * @param options.schema - The schema name.
  * @param options.parsedColumns - Output of `parseColumns()`.
  * @param options.typeMapper - Adapter-specific type mapper (`dataSource.typeMapper`).
- * @returns A valid endpoint definition.
+ * @returns An endpoint definition. Each field's `name` is the column
+ *   sanitized for the API; `column` is set only when it differs. The result is
+ *   not validated.
+ * @throws {PullNamingError} When two columns of one level collide after
+ *   sanitizing.
  */
 export function columnsToDefinition(options: {
   tableName: string

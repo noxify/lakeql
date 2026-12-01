@@ -179,7 +179,7 @@ function codeForIssue(issue: ValidationIssue): string {
 }
 
 /** One detail line of an issue, in the format the command has always printed. */
-function formatIssueLine(issue: ValidationIssue): string {
+export function formatIssueLine(issue: ValidationIssue): string {
   if (issue.kind === "duplicate_field") {
     const location = issue.level.length > 0 ? issue.level.join(".") : "root"
     return `  - Duplicate field "${issue.name}" at level: ${location}`

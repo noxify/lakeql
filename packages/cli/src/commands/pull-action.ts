@@ -3,9 +3,16 @@ import path from "node:path"
 
 import { parseColumns } from "@lakeql/column-parser"
 import type { DataSource } from "@lakeql/datasource"
+import { validateEndpointDefinition } from "@lakeql/schema-generator/endpoint-schema"
 
-import { columnsToDefinition } from "@/pipeline/columns-to-definition"
+import type { SkippedPullTable } from "@/commands/skipped-tables"
+import {
+  PullNamingError,
+  columnsToDefinition,
+} from "@/pipeline/columns-to-definition"
 import { generateEndpoint } from "@/pipeline/generate"
+import { formatIssueLine } from "@/pipeline/load-endpoint-definition"
+import type { EndpointDefinitionFormat } from "@/pipeline/schema"
 
 export interface PullActionParams {
   dataSource: DataSource
@@ -18,6 +25,11 @@ export interface PullActionParams {
   sourcePathOverride?: string
   /** Optional per-data-source prefix forwarded to the generation pipeline. */
   namePrefix?: string
+  /**
+   * Collects the tables whose definition is invalid. Such a table is skipped
+   * and the next one is pulled; connection and write errors still throw.
+   */
+  skipped: SkippedPullTable[]
   onItemStart?: (itemName: string) => void
   onItemFinish?: (itemName: string, success: boolean) => void
 }
@@ -25,6 +37,10 @@ export interface PullActionParams {
 /**
  * Core pull logic — fetches columns from the data source and generates endpoints.
  * Shared by both interactive `pull` and `bulk-pull` flows.
+ *
+ * Each table is named (`name` is the sanitized column, `column` is set when it
+ * differs) and validated before anything is written. A table that collides or
+ * fails validation is added to `skipped` and not generated.
  */
 export async function executePull(params: PullActionParams): Promise<void> {
   const {
@@ -37,11 +53,11 @@ export async function executePull(params: PullActionParams): Promise<void> {
     skipRegistry,
     sourcePathOverride,
     namePrefix,
+    skipped,
     onItemStart,
     onItemFinish,
   } = params
 
-  // oxlint-disable-next-line no-unreachable-loop
   for (const table of tables) {
     let succeeded = false
     onItemStart?.(table)
@@ -61,13 +77,38 @@ export async function executePull(params: PullActionParams): Promise<void> {
 
       const parsedColumns = parseColumns(columnRecords)
 
-      const definition = columnsToDefinition({
-        tableName: table,
-        catalog,
-        schema,
-        parsedColumns,
-        typeMapper: dataSource.typeMapper,
-      })
+      const qualifiedName = `${catalog}.${schema}.${table}`
+      let definition: EndpointDefinitionFormat
+      try {
+        definition = columnsToDefinition({
+          tableName: table,
+          catalog,
+          schema,
+          parsedColumns,
+          typeMapper: dataSource.typeMapper,
+        })
+      } catch (error) {
+        if (error instanceof PullNamingError) {
+          skipped.push({
+            table: qualifiedName,
+            reasons: [`  - ${error.message}`],
+          })
+          continue
+        }
+        throw error
+      }
+
+      const validation = validateEndpointDefinition(definition)
+      if (!validation.ok) {
+        skipped.push({
+          table: qualifiedName,
+          reasons: [
+            ...validation.issues.map(formatIssueLine),
+            '  - Use create-endpoint with an explicit "column" and a valid "name" for this table.',
+          ],
+        })
+        continue
+      }
 
       const targetPath = path.join(
         resolvedTargetPath,
@@ -79,7 +120,7 @@ export async function executePull(params: PullActionParams): Promise<void> {
       )
 
       await generateEndpoint({
-        definition,
+        definition: validation.definition,
         outputDir: targetPath,
         skipRegistry,
         sourcePathOverride,
