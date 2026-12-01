@@ -32,6 +32,9 @@ The read path returns every `DateTime` field as an ISO 8601 UTC value with milli
 | `required` | `boolean` | `false` | Marks the field required in mutation input. |
 | `readOnly` | `boolean` | `false` | Field appears in the query schema and Hive DDL but is excluded from the mutation input type. |
 | `validations` | array of validation refinements | `[]` | Zod refinements applied at runtime, see below. |
+| `autoFill` | `"write_timestamp"` | absent | The server fills the field on every write and leaves it out of the mutation input. |
+
+`autoFill` is valid only on a top-level `DateTime` field of an endpoint with an enabled `append` or `full_load_append` mutation that uses the `storage` write method. An auto-fill field name is limited to 122 characters. See [Auto-fill fields](/docs/lakeql/endpoints/mutations#auto-fill-fields) for the derived columns and the partitioning rules.
 
 ```json
 {
@@ -48,6 +51,10 @@ The read path returns every `DateTime` field as an ISO 8601 UTC value with milli
   "options": { "readOnly": true }
 }
 ```
+
+### Required and read-only in nested fields
+
+Inside an `Object` field or the `Object` items of an `Array`, `required` and `readOnly` apply at the level of the field that sets them. A nested field is optional unless it sets `required: true`, so a client may leave it out of a partial nested object. A `readOnly` nested field is left out of the input type at its own level. A top-level field with the same name does not affect it.
 
 ### Validation refinements
 
@@ -115,3 +122,9 @@ Each entry in `validations` is one of six kinds:
   }
 }
 ```
+
+### Validations in Generated Code
+
+`create-endpoint` turns the refinements into Zod expressions and writes them to `validations.ts`. The file exists only when the endpoint has a mutation and at least one field has validations, at any depth. Refinements on fields inside an `Object` or `Array` item are emitted too.
+
+An optional field with validations uses `.nullish()`. The client may send `null` or leave the field out, and a value that is present is still validated. A field with `required: true` has no `.nullish()`, so the value must be present.

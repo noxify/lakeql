@@ -37,9 +37,3 @@ This is passed per write (and, for generated endpoints, baked into the endpoint'
 ## How they fit together
 
 A single write is one cell in the grid of (write strategy × load strategy). Take two examples. A Trino **storage** write with **append** serializes the records to Parquet, uploads them under the configured `basePath`, and registers them without touching existing files. A Trino **INSERT** write with **full_load** stages rows in a pending table and swaps it into place. Same load semantics, different mechanics underneath.
-
-The rest of this section goes one layer deeper:
-
-- [Write strategies](/docs/data-sources/writing/write-strategies) — what each write strategy does step by step and the capability matrix of which adapter supports which.
-- [Load strategies](/docs/data-sources/writing/load-strategies) — the precise behavior of each, including the edge cases (empty input, errors).
-- [Partitioning](/docs/data-sources/writing/partitioning) — how the storage strategy lays files out on disk.

@@ -20,7 +20,7 @@ LakeQL inverts the workflow. You introspect the data source and generate the typ
 
 - **TypeScript interfaces** derived from column metadata
 - **GraphQL query schemas** with filtering, sorting, and pagination built in
-- **JSON schemas** that drive runtime response transformation
+- **An endpoint definition** (`endpoint.ts`) from which the generated code derives its JSON Schema and field map when it loads
 - **Config files** that register each generated endpoint
 
 You commit the generated code to your repository, and the API server loads it at startup. When a table changes, re-run the introspection command to regenerate the typed layer.

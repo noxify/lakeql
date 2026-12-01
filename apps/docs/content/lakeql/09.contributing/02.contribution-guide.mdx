@@ -35,7 +35,8 @@ git checkout -b feat/my-feature main
 ```bash
 lakeql/
 ├── apps/
-│   └── docs/              # Documentation site (Next.js)
+│   ├── docs/              # Documentation site (Next.js)
+│   └── editor/            # Endpoint Builder shell (Vite + React)
 ├── packages/
 │   ├── adapter-fabric/    # Fabric adapter
 │   ├── adapter-trino/     # Trino adapter
@@ -44,9 +45,11 @@ lakeql/
 │   ├── config/            # Shared configuration utilities
 │   ├── create-app/        # Project scaffolding tool
 │   ├── datasource/        # Data source abstraction
+│   ├── endpoint/          # defineEndpoint and endpoint helpers
 │   ├── fabric-client/     # Microsoft Fabric client
 │   ├── query-builder/     # SQL query builder
 │   ├── storage/           # Storage write operations
+│   ├── studio/            # Endpoint Builder UI and logic
 │   ├── trino-client/      # Trino REST API client
 │   └── ...                # Internal packages (helpers, logger, etc.)
 ├── tooling/
@@ -149,21 +152,23 @@ Either way, the file declares affected packages in YAML frontmatter and carries 
 ```yaml
 ---
 packages:
-  "npm:@lakeql/trino-client":
-    type: patch
+  "@lakeql/trino-client": patch
 ---
 ### Fix empty result handling
 
 Return an empty array instead of throwing when Trino returns zero rows.
 ```
 
+Key each package by its name and give it a bump level. The body needs at least one heading. Run `pnpm format:fix` after you create or change a changelog file, because the format check covers `.tegami/` too.
+
 **When a changelog is needed:**
 
-- Any change to a published `@lakeql/*` package — including bug fixes, features, and refactors
+- A change to a published `@lakeql/*` package that alters its public API, runtime behavior, CLI behavior, or user-facing functionality, including bug fixes and features
 
 **When a changelog is not needed:**
 
 - Changes to `tooling/`, docs, or dev infrastructure
+- Internal-only tests and refactors with no published behavior change
 - Changes to `private: true` packages
 
 <Warning title="Do not edit directly">

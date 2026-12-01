@@ -23,7 +23,7 @@ const filter: Where = {
 }
 ```
 
-A field condition maps a column name to a `FieldOptions` object. Set exactly one operator per field:
+A field condition maps an API field name to a `FieldOptions` object. `generateQuery` resolves the name to its real column through the `fields` map. Set exactly one operator per field:
 
 ```ts
 {
@@ -50,6 +50,15 @@ A field condition maps a column name to a `FieldOptions` object. Set exactly one
 On `FieldOptions`, `in` and `notIn` take a single `string`, not a list.
 
 The query builder also handles `startsWith`, `notStartsWith`, `endsWith`, and `notEndsWith` as anchored `LIKE` patterns. These are **not** on `FieldOptions` or the GraphQL comparison input types. You reach them only by calling the query builder directly, never through a GraphQL query.
+
+## Bind Parameters
+
+Filter values never become part of the statement text. `generateQuery` compiles each value into a placeholder and returns the values in `parameters`, in placeholder order. The adapter binds them when it runs the query. A value such as `"x' OR '1'='1"` stays a value and cannot change the structure of the statement.
+
+- The Trino dialect compiles `?` placeholders. The Trino adapter runs the statement as `EXECUTE IMMEDIATE … USING`, with each value rendered as a typed literal.
+- The Fabric client binds the values as TDS request parameters for the placeholders `@1`, `@2` and so on.
+
+The values travel in `QueryProps.parameters` through the [data source contract](/docs/data-sources/overview/datasource-contract). See [Executing Queries](/docs/packages/fabric-client/executing-queries#bind-parameters) for a call with parameters.
 
 ## Combining Conditions
 

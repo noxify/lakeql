@@ -96,3 +96,24 @@ Names and columns must each be unique within their own level. Two fields at diff
 The Hive metastore stores struct field names in lower case and rejects `-` in them, even when quoted. A storage write with a `-` in a nested column fails before upload and names the field. Pick another `column` for it.
 
 `Object` and `Array` fields nest recursively. An `Object` field inside an `Array`'s `items` can itself contain further `Object` or `Array` fields, to whatever depth your table structure needs.
+
+## Optional Nested Fields in Mutation Input
+
+A nested field follows `options.required` at its own level, like a top-level field. A nested field without `required: true` may be left out, so a client can send a partial nested object. See [Required and read-only in nested fields](/docs/lakeql/endpoints/field-types#required-and-read-only-in-nested-fields).
+
+## Nested Type Names
+
+Each `Object` field, and each `Array` of `Object` items, becomes its own GraphQL type. The type is named after its full path: the name of its parent type, an underscore, and the field name with the first letter in upper case and the rest in lower case.
+
+For the table `orders` in the schema `sales`, the root type is `Sales_Orders`. A nested field `shipping` has the type `Sales_Orders_Shipping`. Its field `address` has the type `Sales_Orders_Shipping_Address`. A data source with a `namePrefix` adds the prefix as the first segment.
+
+Because the name carries the full path, two fields with the same name at different levels get different types. Write fragments on deep types with the full path:
+
+```graphql
+fragment ShippingAddress on Sales_Orders_Shipping_Address {
+  city
+  postalCode
+}
+```
+
+Two fields on one level can map onto the same type name, because the name lowercases the rest of the field name. `address` and `Address` both give `Sales_Orders_Address`. Generation fails with the error `Two fields generate the GraphQL type "…"`. Rename one of the fields.

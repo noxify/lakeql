@@ -57,10 +57,11 @@ LakeQL discovers table structures by querying the data source through its adapte
     "src/schemas/generated/warehouse/hive/sales/orders/query-schema.ts",
     "src/schemas/generated/warehouse/hive/sales/orders/mutation-schema.ts",
     "src/schemas/generated/warehouse/hive/sales/orders/endpoint.ts",
+    "src/schemas/generated/warehouse/hive/sales/orders/validations.ts",
   ]}
 />
 
-`endpoint.ts` holds the endpoint definition. The generated query and mutation code import it and derive the JSON Schema and the field map from it when they load, so a folder has no JSON files. `mutation-schema.ts` is generated only when the endpoint defines a mutation. Its presence is what makes the API register a `Mutation` root type.
+`endpoint.ts` holds the endpoint definition. The generated query and mutation code import it and derive the JSON Schema and the field map from it when they load, so a folder has no JSON files. `mutation-schema.ts` is generated only when the endpoint defines a mutation. Its presence is what makes the API register a `Mutation` root type. `validations.ts` accompanies it when a mutation field has validations.
 
 Generated files are organized by data source, catalog, and schema (here `warehouse` is the configured data-source name), so tables from different data sources never collide. Commit them to your repository and regenerate them when a table changes. See the [CLI commands](/docs/cli/commands).
 

@@ -31,7 +31,8 @@ The generated write config carries `writeMethod`. The Trino write strategies com
   source with `writeConfig.strategy: "insert"` must set `mutation.writeMethod:
   "insert"` and remove `basePath`. Without it, the endpoint defaults to
   `storage` and every write fails with the mismatch error. Regenerate the
-  endpoint with `create-endpoint` afterwards.
+  endpoint with `create-endpoint` afterwards. See [Upgrade From
+  1.x](/docs/lakeql/guides/upgrade-from-1x) for the other migration steps.
 </Note>
 
 ### Where the data goes

@@ -82,6 +82,22 @@ async function checkLinks() {
 
   const files = await readFiles("content/**/*.{md,mdx}")
 
+  // `validateFiles` only checks links that carry a page path. A bare
+  // `](#anchor)` link points into the page that contains it, so it is checked
+  // separately against the anchors that page exposes.
+  const brokenSamePage = await findBrokenSamePageAnchors(pages)
+  for (const message of brokenSamePage) {
+    // oxlint-disable-next-line no-console
+    console.error(message)
+  }
+  if (brokenSamePage.length > 0) {
+    // oxlint-disable-next-line no-console
+    console.error(
+      `${brokenSamePage.length} same-page anchor link(s) match no heading or API reference anchor.`
+    )
+    process.exitCode = 1
+  }
+
   printErrors(
     await validateFiles(files, {
       scanned,
@@ -160,6 +176,77 @@ async function collectAllowedHashes(slug: string[]): Promise<string[]> {
   }
 
   return [...hashes]
+}
+
+/**
+ * Matches the target of a same-page markdown link, `](#anchor)`, optionally
+ * followed by a link title.
+ */
+const SAME_PAGE_ANCHOR = /\]\(#(?<anchor>[^)\s"]*)/gu
+
+/**
+ * Blanks every line of a fenced code block, so example links inside code are
+ * not validated.
+ *
+ * @param source - MDX source without frontmatter.
+ * @returns The source with the lines of fenced blocks emptied.
+ */
+function stripFencedCode(source: string): string {
+  let fence: string | null = null
+  return source
+    .split("\n")
+    .map((line) => {
+      const marker = /^\s*(?<fence>`{3,}|~{3,})/u.exec(line)?.groups?.["fence"]
+      if (fence === null) {
+        if (marker) {
+          fence = marker
+          return ""
+        }
+        return line
+      }
+      if (marker?.startsWith(fence[0] ?? "") && marker.length >= fence.length) {
+        fence = null
+      }
+      return ""
+    })
+    .join("\n")
+}
+
+/**
+ * Finds same-page `](#anchor)` links that match no anchor of their page.
+ *
+ * @param pages - Every docs page with the anchors it exposes.
+ * @returns One message per broken link, without duplicates.
+ */
+async function findBrokenSamePageAnchors(
+  pages: { value: string[]; hashes: string[] }[]
+): Promise<string[]> {
+  const messages = new Set<string>()
+  for (const page of pages) {
+    // oxlint-disable-next-line no-await-in-loop
+    const entry = await getDocumentationEntryBySlug(page.value).catch(
+      () => null
+    )
+    // oxlint-disable-next-line no-await-in-loop
+    const file = entry ? await getFileContent(entry).catch(() => null) : null
+    // oxlint-disable-next-line no-await-in-loop
+    const text = file ? await file.getText().catch(() => null) : null
+    if (!text) {
+      continue
+    }
+    const allowed = new Set(page.hashes)
+    const body = stripFencedCode(stripFrontmatter(text))
+    for (const match of body.matchAll(SAME_PAGE_ANCHOR)) {
+      const anchor = match.groups?.["anchor"] ?? ""
+      // A bare `#` links to the top of the page.
+      if (anchor !== "" && !allowed.has(anchor)) {
+        messages.add(
+          `/docs/${page.value.join("/")}: the link "#${anchor}" matches no heading or API reference anchor on this page.`
+        )
+      }
+    }
+  }
+  return [...messages]
 }
 
 type MdxSection = ReturnType<typeof getMDXSections>[number]

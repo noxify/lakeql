@@ -1,0 +1,81 @@
+---
+title: Upgrade From 1.x
+navTitle: Upgrade From 1.x
+description: Migrate endpoint definitions, generated folders, GraphQL clients and package imports from LakeQL 1.x to 2.0.
+---
+
+Endpoint definitions have no automatic migration. Work through the steps below for each project. They cover your definitions, the generated folders, your GraphQL clients and code that imports package exports directly.
+
+## Migrate the Project
+
+<Steps>
+
+<Step>Install the endpoint package</Step>
+
+Generated code imports `@lakeql/endpoint` at runtime. Projects scaffolded with create-app 2.0 include it. In an existing project, install it as a dependency:
+
+<Command variant="install">@lakeql/endpoint</Command>
+
+<Step>Set the definition version</Step>
+
+For every custom `endpoint.json`, set `"version": "2.0"`. The CLI rejects `"1.0"` with the error `ENDPOINT_UNSUPPORTED_VERSION`, and so does the Endpoint Builder on import.
+
+<Step>Replace partitioning shortcuts</Step>
+
+Two 1.x partitioning forms are gone:
+
+- Replace `partitioning: true` with a `DateTime` field that has `options.autoFill: "write_timestamp"`, for example `load_timestamp`. Use a partition string such as `load_timestamp:year/load_timestamp:month/load_timestamp:day`. Or set `partitioning` to `false`.
+- Remove `mutation.partitioningFormat`. Write the date granularity as components in `partitioning`, for example `event:year/event:month`. A `Date` or `DateTime` segment always needs a component.
+
+See [Auto-fill fields](/docs/lakeql/endpoints/mutations#auto-fill-fields) and [Partitioning](/docs/data-sources/writing/partitioning) for the rules.
+
+<Step>Set the write method for INSERT endpoints</Step>
+
+For an endpoint whose data source uses `writeConfig.strategy: "insert"`, set `mutation.writeMethod: "insert"` and remove `basePath`. An endpoint without it defaults to `storage`, and every write fails with a mismatch error. See [Write method](/docs/lakeql/endpoints/mutations#write-method).
+
+<Step>Regenerate every endpoint folder</Step>
+
+Run [`pull`](/docs/cli/commands/pull) again for pulled tables. `pull` skips a table whose columns collide after sanitizing or whose definition is invalid. It then ends with the error `BULK_PULL_PARTIAL_FAILURE`, which lists the skipped tables.
+
+For a custom endpoint, the old folder holds an `endpoint.json` with `"version": "1.0"`. `create-endpoint` replaces the folder, and that deletes an input file inside it. Handle the file in this order:
+
+1. Copy the old `endpoint.json` out of the generated folder, to a path outside `schemas/`.
+2. Migrate the copy with the preceding steps.
+3. Run `create-endpoint --from-file` on the copy.
+4. Keep the copy outside the generated folder, because the folder is output.
+
+<Command variant="exec">
+  lakeql-cli create-endpoint --from-file ./definitions/orders.json
+</Command>
+
+Generated folders contain only `endpoint.ts` afterwards. For a Fabric data source, pass `--adapter fabric`. See [create-endpoint](/docs/cli/commands/create-endpoint).
+
+<Step>Update GraphQL clients</Step>
+
+Two names change. Queries and fragments that use the old names fail.
+
+- A custom field keeps the name you wrote. `_id`, `value_` and `order__line` were exposed as `id`, `value` and `order_line` in 1.x. They are exposed as written in 2.0. Only `pull` sanitizes names, and the names of pulled tables do not change.
+- Nested types below the first level are named by path. A type that was `<Root>_Geo` is `<Root>_Shipping_Geo` when `geo` sits inside `shipping`. See [Nested Type Names](/docs/lakeql/endpoints/nested-fields#nested-type-names).
+
+<Step>Recreate tables with nested columns</Step>
+
+Recreate tables that the Trino insert method created with `autoCreateTable` in 1.x when the endpoint has `Object` or `Array` fields. Those columns are `VARCHAR` in the old tables. See [Nested fields with INSERT](/docs/data-sources/trino/write-config#nested-fields-with-insert).
+
+</Steps>
+
+## Changes for Adapter Authors and Package Users
+
+These changes affect code that imports package exports directly. A generated project does not need them.
+
+- `DataSourceReadInput.fields` and `ResponseNormalizationInput.fields` (`EndpointFieldNode[]`) replace `transformFields` and `dateFields`. Select, filter and sort names are API names that resolve to columns through the field map.
+- `QueryDialect.toUnixTimestamp(column)` takes a column and quotes it in every dialect.
+- `QueryProps.parameters` carries the bind values of a compiled query in placeholder order. See [Bind Parameters](/docs/packages/query-builder/filtering#bind-parameters).
+- Adapters deliver nested values as objects keyed by field name. Lookups from a stored name to its field node are case-insensitive.
+- `ColumnTypeNode` replaces string column types in DDL. `ManagedTableDefinition.columns[].type` in `@lakeql/storage` is a `ColumnTypeNode`.
+- `jsonSchemaToColumns`, `ColumnSchema` and `ColumnDefinition` moved from `@lakeql/storage` to `@lakeql/datasource`.
+- The partitioning of the storage write config is a list of `{ column, component? }` segments instead of a string. The Trino storage strategy rejects the old string form.
+- `generateModel` in `@lakeql/schema-generator` takes the definition fields plus the JSON Schema fragment of each level. `sanitizeFieldName` and `ensureUniqueFieldName` moved to `@lakeql/schema-generator/field-name`.
+- `generateJsonSchemaFromFields` keys its properties by the effective column.
+- `@lakeql/schema-generator/hive-table` is removed.
+- `@lakeql/endpoint` exports `endpointFieldMap`, `endpointJsonSchema` and `toColumns`. See [Helpers](/docs/lakeql/endpoints/code-first#helpers).
+- In `@lakeql/trino-client`, `ClientTypeSignatureParameter` has the wire shape. `kind` is `TYPE`, `NAMED_TYPE` or `LONG`, and the payload is in `value`. `ClientNamedTypeSignature` describes a named row field.

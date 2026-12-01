@@ -12,6 +12,19 @@ const rows = await client.query<{ id: number; status: string }>({
 })
 ```
 
+## Bind Parameters
+
+Pass `parameters` to bind values to the `@1`, `@2` placeholders of the statement. The values are in placeholder order. The client binds them as TDS request parameters and never splices them into the SQL text.
+
+```ts
+const rows = await client.query<{ id: number }>({
+  sql: "SELECT id FROM dbo.orders WHERE status = @1 AND region = @2",
+  parameters: ["shipped", "eu"],
+})
+```
+
+Use `parameters` for every value that comes from a request.
+
 ## On-Behalf-Of
 
 Pass a `bearerToken` per query to run it as another identity (OBO flow). The client then uses a short-lived connection for that query instead of the shared pool:
