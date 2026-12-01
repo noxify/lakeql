@@ -51,6 +51,8 @@ Two options control the wrapper itself:
 - `start()` — starts the HTTP server with the same startup error handling the scaffold has (print the message, exit non-zero on failure).
 - `close()` — closes the runtime, releasing all data-source connections. Call it when `handleSignals` is `false` and you own shutdown. It releases data-source connections, not the HTTP listener — the server socket is released on process exit.
 
+Before the server accepts requests, it checks the `config.ts` of every generated endpoint. Each endpoint's data source must be configured and use the adapter the endpoint was generated for. Otherwise startup fails with an `EndpointSourceError` that lists every mismatching endpoint.
+
 ```ts
 const app = await createLakeQLApp({ tokenResolver, handleSignals: false })
 

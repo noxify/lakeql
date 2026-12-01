@@ -30,7 +30,7 @@ function row(
   sentinel: unknown = 1
 ): Record<string, unknown> {
   return {
-    total_records: totalRecords,
+    __lakeql_total_records: totalRecords,
     __lakeql_record_present: sentinel,
     ...data,
   }
@@ -38,7 +38,7 @@ function row(
 
 function syntheticRow(totalRecords: number): Record<string, unknown> {
   return {
-    total_records: totalRecords,
+    __lakeql_total_records: totalRecords,
     __lakeql_record_present: null,
   }
 }
@@ -73,7 +73,7 @@ describe("Fabric response normalizer", () => {
         input({ response: [row({ id: 1 })] })
       )
       const record = result.data[0] as Record<string, unknown>
-      expect(record).not.toHaveProperty("total_records")
+      expect(record).not.toHaveProperty("__lakeql_total_records")
       expect(record).not.toHaveProperty("__lakeql_record_present")
       expect(record).toStrictEqual({ id: 1 })
     })
@@ -152,7 +152,7 @@ describe("Fabric response normalizer", () => {
       expect(() =>
         fabricResponseNormalizer.normalize(
           input({
-            response: [{ total_records: 1, id: 1 }],
+            response: [{ __lakeql_total_records: 1, id: 1 }],
           })
         )
       ).toThrow(/__lakeql_record_present/u)

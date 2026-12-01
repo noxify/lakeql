@@ -27,7 +27,7 @@ export {
   UnknownDataSourceError,
   WriteStrategyNotConfiguredError,
 } from "./errors"
-export { loadConfig } from "./load-config"
+export { loadConfig, SUPPORTED_CONFIG_EXTENSIONS } from "./load-config"
 export type { LoadConfigOptions } from "./load-config"
 export type {
   AdapterDefinition,

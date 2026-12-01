@@ -74,7 +74,7 @@ export const COLUMN_NAME_MAX_LENGTH = 128
  */
 export const RESERVED_COLUMN_ALIASES = [
   "__lakeql_record_present",
-  "total_records",
+  "__lakeql_total_records",
 ] as const
 
 /**

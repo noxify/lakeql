@@ -113,9 +113,9 @@ describe("Column name input and canvas hint", () => {
       name: "Field properties",
     })
     const column = within(panel).getByLabelText("Column name")
-    await user.type(column, "total_records")
+    await user.type(column, "__lakeql_total_records")
     expect(column.getAttribute("aria-invalid")).toBe("true")
-    expect(within(panel).getByText(/Not total_records/u)).toBeDefined()
+    expect(within(panel).getByText(/Not __lakeql_total_records/u)).toBeDefined()
     expect(headerText()).toMatch(/issue/u)
   })
 })

@@ -22,8 +22,17 @@ vi.mock(import("graphql-yoga"), () => ({
   createYoga: mockCreateYoga,
 }))
 
+const { mockLoadEndpointSources } = vi.hoisted(() => ({
+  mockLoadEndpointSources: vi.fn(
+    async (): Promise<
+      { configPath: string; dataSource: string; adapter: string }[]
+    > => []
+  ),
+}))
+
 vi.mock(import("../src/schema"), () => ({
   loadSchema: vi.fn(async () => ({})),
+  loadEndpointSources: mockLoadEndpointSources,
 }))
 
 vi.mock(import("../src/auth"), () => ({
@@ -95,5 +104,33 @@ describe(createYogaServer, () => {
     const context = await buildContext()
 
     expect(context.getWriteStrategy).toBeUndefined()
+  })
+
+  it("fails at startup when an endpoint does not match its data source", async () => {
+    mockLoadEndpointSources.mockResolvedValueOnce([
+      {
+        configPath: "/app/a/config.ts",
+        dataSource: "warehouse",
+        adapter: "trino",
+      },
+    ])
+    const runtime = {
+      getDataSource: vi.fn(() => ({ adapter: "fabric" })),
+      getReadStrategy: vi.fn(),
+      getWriteStrategy: vi.fn(),
+    }
+
+    await expect(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      createYogaServer(logger, { runtime } as any)
+    ).rejects.toThrow(/adapter "trino".*uses adapter "fabric"/u)
+  })
+
+  it("skips the startup check without a runtime", async () => {
+    mockLoadEndpointSources.mockClear()
+
+    await buildContext()
+
+    expect(mockLoadEndpointSources).not.toHaveBeenCalled()
   })
 })

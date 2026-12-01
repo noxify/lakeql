@@ -1,10 +1,14 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
-import { loadSchema, SchemaFilesNotFoundError } from "../src/schema"
+import {
+  loadEndpointSources,
+  loadSchema,
+  SchemaFilesNotFoundError,
+} from "../src/schema"
 
 describe(loadSchema, () => {
   let emptyDir: string
@@ -39,5 +43,46 @@ describe(loadSchema, () => {
       name: "SchemaFilesNotFoundError",
       schemaDir: emptyDir,
     })
+  })
+})
+
+describe(loadEndpointSources, () => {
+  let dir: string
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "lakeql-sources-"))
+  })
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  async function writeModule(relative: string, source: string) {
+    const file = path.join(dir, relative)
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, source)
+  }
+
+  it("reads sourceConfig next to each schema file and skips folders without one", async () => {
+    await writeModule("schemas/a/query-schema.mjs", "export {}\n")
+    await writeModule(
+      "schemas/a/config.mjs",
+      'export const sourceConfig = { dataSource: "warehouse", adapter: "trino" }\n'
+    )
+    // Hand-written schema without a config module.
+    await writeModule("schemas/b/query-schema.mjs", "export {}\n")
+    // A config module without a sourceConfig export.
+    await writeModule("schemas/c/query-schema.mjs", "export {}\n")
+    await writeModule("schemas/c/config.mjs", "export const other = 1\n")
+
+    const sources = await loadEndpointSources({ schemaPath: dir })
+
+    expect(sources).toStrictEqual([
+      {
+        configPath: path.join(dir, "schemas/a/config.mjs"),
+        dataSource: "warehouse",
+        adapter: "trino",
+      },
+    ])
   })
 })

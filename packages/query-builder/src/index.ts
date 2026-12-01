@@ -504,10 +504,17 @@ export function normalizeUserQuery(userQuery: Where): Where {
 const RECORD_PRESENT_KEY = "__lakeql_record_present"
 
 /**
+ * Alias of the count column selected by the `total_count` CTE. The FULL JOIN
+ * propagates it to every row; the response normalizer reads it for `pageInfo`.
+ * The `__lakeql_` prefix keeps it clear of real column names.
+ */
+const TOTAL_RECORDS_KEY = "__lakeql_total_records"
+
+/**
  * Generates a compiled SQL query with pagination metadata using the injected dialect.
  *
  * The query uses two CTEs internally:
- * - `total_count` — provides `total_records` (total matching rows before paging)
+ * - `total_count` — provides `__lakeql_total_records` (total matching rows before paging)
  * - `records` — the actual rows based on `selectFields`, filtering, sorting, and paging
  *
  * The compiled query is executed by the DataSource adapter which returns the row data.
@@ -555,11 +562,11 @@ export function generateQuery<TableDefinition>({
 
   const withStatement = db
     // here we calculate the total count based on the user query ( if there is any )
-    // the `total_records` will be used later in the graphql `pageInfo`
+    // the count will be used later in the graphql `pageInfo`
     .with("total_count", (withDb) =>
       withDb
         .selectFrom(sql.raw(tableName) as unknown as "tablename")
-        .select(({ fn }) => fn.countAll<number>().as("total_records"))
+        .select(({ fn }) => fn.countAll<number>().as(TOTAL_RECORDS_KEY))
         .$if(Object.keys(userQuery).length > 0, (qb) =>
           qb.where((eb) => {
             const normalizedQuery = normalizeFilter(

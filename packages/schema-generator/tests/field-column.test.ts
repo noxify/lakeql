@@ -91,6 +91,8 @@ describe("column rules", () => {
     'quote"d',
     "a".repeat(COLUMN_NAME_MAX_LENGTH),
     "ünïcode",
+    // A plain `total_records` is a real column name, not a generated alias.
+    "total_records",
   ])("accepts %s", (column) => {
     expect(fieldColumnSchema.safeParse(column).success).toBeTruthy()
   })
@@ -102,8 +104,8 @@ describe("column rules", () => {
     ["C0 control", "a\u001Fb"],
     ["tab", "a\tb"],
     ["DEL", "a\u007Fb"],
-    ["reserved alias", "total_records"],
-    ["reserved alias in other case", "Total_Records"],
+    ["total-records alias", "__lakeql_total_records"],
+    ["total-records alias in other case", "__LakeQL_Total_Records"],
     ["record-present alias", "__lakeql_record_present"],
     ["record-present alias in other case", "__LakeQL_Record_Present"],
   ])("rejects %s", (_label, column) => {
@@ -111,8 +113,8 @@ describe("column rules", () => {
   })
 
   it("detects the reserved aliases case-insensitively", () => {
-    expect(isReservedColumnAlias("TOTAL_RECORDS")).toBeTruthy()
-    expect(isReservedColumnAlias("total_record")).toBeFalsy()
+    expect(isReservedColumnAlias("__LAKEQL_TOTAL_RECORDS")).toBeTruthy()
+    expect(isReservedColumnAlias("total_records")).toBeFalsy()
   })
 
   it("keeps column on every field variant", () => {

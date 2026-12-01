@@ -15,7 +15,7 @@ An **endpoint** is the generated, typed surface for a single table. It is a quer
 
 Every folder either command generates holds an `endpoint.ts` with the definition, and no JSON files. The generated code imports it and derives the JSON Schema and the field map when it loads. The folder is output: `--from-file` only reads its input, then regenerates the folder. Keep hand-maintained definitions outside the generated folders.
 
-`pull` does not write the `dataSource` it used into `endpoint.ts`, and the definition records no adapter. Recreating a pulled endpoint later with `create-endpoint --from-file` needs the `dataSource` field added back by hand, and `--adapter fabric` for a Fabric source. Without them, generation falls back to the `default` data source and the Trino adapter.
+`pull` writes the `dataSource` it used into `endpoint.ts`. The definition records no adapter, so recreating a pulled Fabric endpoint with `create-endpoint --from-file` needs `--adapter fabric`. The API checks every generated endpoint at startup and refuses to start when its data source is not configured or uses a different adapter.
 
 <Note>
   This section covers the definition format itself. For the CLI flags, prompts,
