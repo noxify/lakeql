@@ -16,14 +16,31 @@ You set the load strategy per endpoint, through the `loadStrategy` value in the 
 
 **`append`** adds the new records to the target. It does not touch the existing data. The target keeps everything it already held, plus the new rows.
 
-**`full_load`** replaces the target completely. Records go to a pending table first. The original target is then dropped, and the pending table is renamed into place. The swap means a reader sees either the old dataset or the new one, never a half-written mix.
+**`full_load`** replaces the target completely. No Trino write path swaps the data in one atomic step. What a reader can see during the replace, and what a failure leaves behind, depends on the write strategy.
 
-**`full_load_append`** maintains two targets. A `_latest` table is fully replaced on every write, using the same pending-table swap as `full_load`. An `_all` table is appended to on every write. History accumulates in `_all` alongside the current snapshot in `_latest`.
+**`full_load_append`** maintains two targets. A `_latest` table is fully replaced on every write, with the same mechanics and limits as `full_load` for the chosen write strategy. An `_all` table is appended to on every write. History accumulates in `_all` alongside the current snapshot in `_latest`.
+
+## What `full_load` guarantees per write strategy
+
+|  | Storage | INSERT INTO |
+| --- | --- | --- |
+| Steps | Upload the new file into `latest.<ext>/`, recreate the external table, delete the old files. | Write into a pending table, rename the original aside, rename the pending table into place, drop the original. |
+| During the replace | Until the old files are deleted, the old and the new file are in the same directory, so a query can return both. While the table is recreated, it briefly does not exist. | Between the two renames the table name briefly does not exist. Readers never see old and new rows mixed. |
+| Failure before the table is recreated or renamed | The old files are kept. The new file is removed again on a best-effort basis. | The pending table is dropped, or kept and named in the error, and the original is unchanged. |
+| Failure of the final step | If recreating the table fails, the old table state is left to the table manager, which keeps a shadow table for recovery. If deleting the old files fails, they stay next to the new file until the next write lists and removes them. | If the final rename fails, the original is renamed back and the error names the pending table. If the original cannot be restored, the error names the backup table that still holds it. |
+
+<Warning title="Not atomic">
+  Hive tables cannot change their data in one step, and Trino cannot replace a
+  table by renaming over it. A `full_load` can therefore show a short window
+  without the table, and the storage strategy can also show old and new rows
+  together. If readers must never see either, write to a new table name and
+  switch the readers over yourself.
+</Warning>
 
 Each strategy defines explicit behavior for the tricky cases rather than letting it be inferred from a storage method name:
 
 - **Empty input.** A `full_load` with empty input has defined semantics for what happens to the existing dataset, instead of leaving it to the storage method.
-- **Errors.** A `full_load` swap drops the original only after the pending table is written, so a failure before the swap leaves the existing dataset in place.
+- **Errors.** Old data is removed only after the new data is written and the table points at it. A failure before that point leaves the existing dataset in place.
 - **Retries.** Each strategy has defined behavior on a repeated write, so a retried request does not silently corrupt the target.
 
 <Note>

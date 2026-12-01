@@ -221,27 +221,76 @@ describe(createTrinoInsertWriteStrategy, () => {
   })
 
   describe("full_load", () => {
-    it("creates a pending table, inserts, drops original, renames into place", async () => {
+    it("creates a pending table, inserts, moves the original aside, renames into place, then drops the original", async () => {
       const strategy = createTrinoInsertWriteStrategy({
         dataSource: fake.dataSource,
         dataSourceName: "src",
         config: {},
       })
-
       await strategy.write(fullLoadInput())
-
-      const create = fake.sqls.find((s) => s.startsWith("CREATE TABLE"))
-      const insert = fake.sqls.find((s) => s.startsWith("INSERT INTO"))
-      const rename = fake.sqls.find((s) => s.startsWith("ALTER TABLE"))
-
-      expect(create).toContain("__pending_")
-      expect(insert).toContain("__pending_")
-      expect(fake.drops).toContain("hive.analytics.events")
-      expect(rename).toContain("RENAME TO")
-      expect(rename).toContain('"hive"."analytics"."events"')
+      const kinds = fake.sqls.map((s) => s.split(" ").slice(0, 2).join(" "))
+      expect(kinds).toStrictEqual([
+        "CREATE TABLE",
+        "INSERT INTO",
+        "ALTER TABLE",
+        "ALTER TABLE",
+      ])
+      const [create, insert, aside, rename] = fake.sqls
+      expect(
+        [create, insert, rename].every((q) => q?.includes("__pending_"))
+      ).toBeTruthy()
+      expect(aside).toContain('"hive"."analytics"."events" RENAME TO')
+      expect(rename).toContain('RENAME TO "hive"."analytics"."events"')
+      expect(fake.drops).toStrictEqual([expect.stringContaining("__previous_")])
     })
 
-    it("retains the pending table and reports it when rename fails", async () => {
+    it("restores the original and retains the pending table when the final rename fails", async () => {
+      const failing = createFakeDataSource({
+        queryImpl: async (sql) => {
+          if (sql.startsWith("ALTER TABLE") && sql.includes("__pending_")) {
+            throw new Error("rename unsupported")
+          }
+          return []
+        },
+      })
+      const strategy = createTrinoInsertWriteStrategy({
+        dataSource: failing.dataSource,
+        dataSourceName: "src",
+        config: {},
+      })
+      await expect(strategy.write(fullLoadInput())).rejects.toThrow(
+        /original restored\. Recover from pending table .*__pending_/u
+      )
+      const last = failing.sqls.at(-1)
+      expect(last).toContain("__previous_")
+      expect(last).toContain('RENAME TO "hive"."analytics"."events"')
+      expect(failing.drops).toStrictEqual([])
+    })
+
+    it("keeps the backup name in the error when the original cannot be restored", async () => {
+      let renames = 0
+      const failing = createFakeDataSource({
+        queryImpl: async (sql) => {
+          if (sql.startsWith("ALTER TABLE")) {
+            renames += 1
+            if (renames > 1) {
+              throw new Error("rename failed")
+            }
+          }
+          return []
+        },
+      })
+      const strategy = createTrinoInsertWriteStrategy({
+        dataSource: failing.dataSource,
+        dataSourceName: "src",
+        config: {},
+      })
+      await expect(strategy.write(fullLoadInput())).rejects.toThrow(
+        /could not be restored\. Original is kept as .*__previous_/u
+      )
+    })
+
+    it("reports the pending table and an unchanged original on a first load that cannot rename", async () => {
       const failing = createFakeDataSource({
         queryImpl: async (sql) => {
           if (sql.startsWith("ALTER TABLE")) {
@@ -255,9 +304,8 @@ describe(createTrinoInsertWriteStrategy, () => {
         dataSourceName: "src",
         config: {},
       })
-
       await expect(strategy.write(fullLoadInput())).rejects.toThrow(
-        /Recover from pending table .*__pending_/u
+        /original unchanged\. Recover from pending table .*__pending_/u
       )
     })
 

@@ -448,9 +448,10 @@ async function explainTypeMismatch(
 
 /**
  * `full_load` via a pending-table swap: insert into a unique pending table,
- * drop the original, then rename the pending table into place. On failure
- * after data is written, the pending table is retained and its fully-qualified
- * name is reported.
+ * rename the original aside, rename the pending table into place, then drop the
+ * original. Not atomic: the table name is absent between the two renames. If
+ * the second rename fails, the original is restored and the pending table is
+ * retained, with its fully-qualified name reported.
  */
 async function fullLoadSwap(
   dataSource: DataSource,
@@ -487,22 +488,52 @@ async function fullLoadSwap(
     )
   }
 
-  // Swap: drop the original if present, then rename pending into place.
-  await dropQuietly(dataSource, target)
-
+  // Swap: move the original aside, rename pending into place, then drop the
+  // moved-aside original. Trino has no atomic table replacement, so the table
+  // name is briefly absent between the two renames. Keeping the original as a
+  // backup means a failed second rename restores it instead of losing it.
+  const backup: Target = {
+    ...target,
+    tableName: `${target.tableName}__previous_${Date.now()}`,
+  }
+  let hadOriginal = true
+  try {
+    await dataSource.query({
+      sql: `ALTER TABLE ${qualified(target)} RENAME TO ${qualified(backup)}`,
+    })
+  } catch {
+    // No original table (first load), or it cannot be moved. Either way the
+    // pending rename below decides: it fails if the name is still taken.
+    hadOriginal = false
+  }
   try {
     await dataSource.query({
       sql: `ALTER TABLE ${pendingFqn} RENAME TO ${qualified(target)}`,
     })
   } catch (error) {
+    if (hadOriginal) {
+      try {
+        await dataSource.query({
+          sql: `ALTER TABLE ${qualified(backup)} RENAME TO ${qualified(target)}`,
+        })
+      } catch (restoreError) {
+        throw new Error(
+          `Trino full_load for "${dataSourceName}": rename of pending table failed and the original could not be restored. ` +
+            `Original is kept as ${qualified(backup)}; new data is in ${pendingFqn}: ${messageOf(error)}; restore: ${messageOf(restoreError)}`,
+          { cause: restoreError }
+        )
+      }
+    }
     throw new Error(
-      `Trino full_load for "${dataSourceName}": original table dropped but rename of pending table failed. ` +
+      `Trino full_load for "${dataSourceName}": rename of pending table failed; ${hadOriginal ? "original restored" : "original unchanged"}. ` +
         `Recover from pending table ${pendingFqn}: ${messageOf(error)}`,
       { cause: error }
     )
   }
+  if (hadOriginal) {
+    await dropQuietly(dataSource, backup)
+  }
 }
-
 /**
  * Renders a typed `CREATE TABLE` (without `IF NOT EXISTS`) for the pending
  * table used in the full-load swap.

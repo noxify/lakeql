@@ -441,7 +441,9 @@ describe(executeWritePipeline, () => {
         executeWritePipeline(createInput({ loadStrategy: "full_load" }))
       ).rejects.toThrow("DDL failed")
 
-      expect(mockDeleteKeys).not.toHaveBeenCalled()
+      expect(mockDeleteKeys).toHaveBeenCalledExactlyOnceWith([
+        "warehouse/analytics/users/latest.parquet/test-uuid-1234.parquet",
+      ])
     })
 
     it("historical upload failure stops before DDL in full_load_append", async () => {
@@ -489,7 +491,7 @@ describe(executeWritePipeline, () => {
   })
 
   describe("pipeline failure safety", () => {
-    it("full_load with DDL failure → deleteKeys never called, old files preserved", async () => {
+    it("full_load with DDL failure → only the new file is removed, old files preserved", async () => {
       mockListPrefix.mockResolvedValue([
         "warehouse/analytics/users/latest.parquet/old-file.parquet",
       ])
@@ -500,8 +502,10 @@ describe(executeWritePipeline, () => {
         executeWritePipeline(createInput({ loadStrategy: "full_load" }))
       ).rejects.toThrow("DDL failed")
 
-      // Old files are never deleted when DDL fails
-      expect(mockDeleteKeys).not.toHaveBeenCalled()
+      // Old files are never deleted when DDL fails; the new file is rolled back
+      expect(mockDeleteKeys).toHaveBeenCalledExactlyOnceWith([
+        "warehouse/analytics/users/latest.parquet/test-uuid-1234.parquet",
+      ])
       expect(mockDeletePrefix).not.toHaveBeenCalled()
       // Upload did happen (before DDL)
       expect(mockUpload).toHaveBeenCalledOnce()
@@ -534,8 +538,10 @@ describe(executeWritePipeline, () => {
         executeWritePipeline(createInput({ loadStrategy: "full_load_append" }))
       ).rejects.toThrow("DDL failed")
 
-      // Old latest files are never deleted when DDL fails
-      expect(mockDeleteKeys).not.toHaveBeenCalled()
+      // Old latest files are never deleted when DDL fails; the new one is rolled back
+      expect(mockDeleteKeys).toHaveBeenCalledExactlyOnceWith([
+        "warehouse/analytics/users/latest.parquet/test-uuid-1234.parquet",
+      ])
       expect(mockDeletePrefix).not.toHaveBeenCalled()
       // Both uploads did happen (latest + all)
       expect(mockUpload).toHaveBeenCalledTimes(2)

@@ -536,6 +536,48 @@ describe("executeWritePipeline — partitioning modes", () => {
     })
   })
 
+  describe("full_load DDL failure", () => {
+    it("removes the new file, keeps the old ones and rethrows", async () => {
+      const callOrder: string[] = []
+      mockListPrefix.mockImplementation(async () => {
+        callOrder.push("listPrefix")
+        return ["warehouse/analytics/users/latest.parquet/old-file.parquet"]
+      })
+      mockUpload.mockImplementation(async () => {
+        callOrder.push("upload")
+      })
+      mockRecreateTable.mockImplementation(async () => {
+        callOrder.push("recreateTable")
+        throw new Error("ddl failed")
+      })
+      mockDeleteKeys.mockImplementation(async (keys: string[]) => {
+        callOrder.push(`deleteKeys:${keys.join(",")}`)
+      })
+      await expect(
+        executeWritePipeline(
+          createInput({ loadStrategy: "full_load", partitioning: false })
+        )
+      ).rejects.toThrow("ddl failed")
+      expect(callOrder).toStrictEqual([
+        "listPrefix",
+        "upload",
+        "recreateTable",
+        "deleteKeys:warehouse/analytics/users/latest.parquet/test-uuid-1234.parquet",
+      ])
+    })
+
+    it("removes the new latest file when the table pair DDL fails", async () => {
+      mockRecreateTablePair.mockRejectedValueOnce(new Error("pair failed"))
+      await expect(
+        executeWritePipeline(
+          createInput({ loadStrategy: "full_load_append", partitioning: false })
+        )
+      ).rejects.toThrow("pair failed")
+      expect(mockDeleteKeys).toHaveBeenCalledExactlyOnceWith([
+        "warehouse/analytics/users/latest.parquet/test-uuid-1234.parquet",
+      ])
+    })
+  })
   describe("custom mode × append", () => {
     const recordsWithCustomFields = [
       { name: "Alice", age: 30, customer_id: 42, event_date: "2024-06-15" },

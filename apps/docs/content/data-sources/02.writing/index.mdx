@@ -18,7 +18,7 @@ You configure this once, on the data source's `writeConfig`.
 | Strategy | Use it when | What it does |
 | --- | --- | --- |
 | **External storage** (default) | You back your tables with object storage (a data lake — S3/MinIO/GCS/Azure) and register them through an external table catalog. | Serializes records to a file format, uploads the files, and registers them via table DDL. Needs a `files-sdk` instance, a serializer, and a `basePath` (from the endpoint's `mutation.basePath`). |
-| **INSERT INTO** | You want rows written directly into an existing engine table, with no object storage. | Writes rows through batched `INSERT INTO` SQL. Supports batching, optional table creation, and a staging-and-swap for full loads. |
+| **INSERT INTO** | You want rows written directly into an existing engine table, with no object storage. | Writes rows through batched `INSERT INTO` SQL. Supports batching, optional table creation, and a staging-and-rename for full loads. |
 
 For the Trino adapter, the storage strategy is the default. Opt into the SQL path with `writeConfig: { strategy: "insert" }`. See [Trino write config](/docs/data-sources/trino/write-config) for both `writeConfig` shapes side by side.
 
@@ -36,4 +36,4 @@ This is passed per write (and, for generated endpoints, baked into the endpoint'
 
 ## How they fit together
 
-A single write is one cell in the grid of (write strategy × load strategy). Take two examples. A Trino **storage** write with **append** serializes the records to Parquet, uploads them under the configured `basePath`, and registers them without touching existing files. A Trino **INSERT** write with **full_load** stages rows in a pending table and swaps it into place. Same load semantics, different mechanics underneath.
+A single write is one cell in the grid of (write strategy × load strategy). Take two examples. A Trino **storage** write with **append** serializes the records to Parquet, uploads them under the configured `basePath`, and registers them without touching existing files. A Trino **INSERT** write with **full_load** stages rows in a pending table and renames it into place. The table is briefly absent between the renames. Same load semantics, different mechanics underneath.

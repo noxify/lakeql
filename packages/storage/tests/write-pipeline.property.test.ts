@@ -188,7 +188,7 @@ describe("S3 deletion ordering", () => {
     )
   })
 
-  it("deleteKeys is never called when DDL fails (for any records and strategy)", async () => {
+  it("deleteKeys never touches old files when DDL fails (for any records and strategy)", async () => {
     await fc.assert(
       fc.asyncProperty(recordsArb, strategyArb, async (records, strategy) => {
         vi.clearAllMocks()
@@ -216,8 +216,13 @@ describe("S3 deletion ordering", () => {
           // Expected to throw
         }
 
-        // deleteKeys must NEVER be called when DDL fails
-        expect(mockDeleteKeys).not.toHaveBeenCalled()
+        // Old files must never be deleted when DDL fails; only the new file
+        // may be rolled back.
+        const deleted = mockDeleteKeys.mock.calls.flatMap(([keys]) => keys)
+        expect(deleted).toHaveLength(1)
+        expect(deleted).not.toContain(
+          "warehouse/analytics/users/latest.parquet/old-file.parquet"
+        )
       }),
       { numRuns: 50 }
     )
