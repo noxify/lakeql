@@ -19,8 +19,8 @@ export function buildCreateEndpointCommandStructure() {
     .addOption(
       new Option(
         "--adapter <name>",
-        "Adapter written to the generated config. It must match the adapter of the data source, otherwise every query fails at runtime"
-      ).default("trino")
+        'Adapter written to the generated config. Taken from the data source in lakeql.config.ts by default, and must match it when given. With --source-path the config is not read, and the default is "trino"'
+      )
     )
     .addOption(createSourcePathOption())
     .addOption(createSkipRegistryOption())

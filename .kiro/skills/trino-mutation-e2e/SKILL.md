@@ -115,7 +115,7 @@ API_LOGGER="warn"
 
 ## 4. Define and generate the mutation endpoints
 
-Each generated endpoint bakes its load strategy into `config.ts` at generation time (it is **not** a GraphQL argument), so test all three strategies by generating three endpoints. Put the definition JSONs under `examples/trino-mutation-smoke/.smoke-endpoints/`. Each uses a small, explicit field set and sets `dataSource: "trino"` so the generated config targets the right data source (without it the generator defaults to `"default"` and the runtime cannot resolve the write strategy).
+Each generated endpoint bakes its load strategy into `config.ts` at generation time (it is **not** a GraphQL argument), so test all three strategies by generating three endpoints. Put the definition JSONs under `examples/trino-mutation-smoke/.smoke-endpoints/`. Each uses a small, explicit field set and sets `dataSource: "trino"` so the generated config targets the right data source (without it the definition targets `"default"`, and `create-endpoint` fails with `ENDPOINT_UNKNOWN_DATA_SOURCE` because the app has no source of that name).
 
 `.smoke-endpoints/append.json`:
 

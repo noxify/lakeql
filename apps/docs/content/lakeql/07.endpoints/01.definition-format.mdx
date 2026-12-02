@@ -73,11 +73,10 @@ A read-only endpoint with three flat fields and no mutation:
 
 Run it through [`create-endpoint`](/docs/cli/commands/create-endpoint) to generate the same `config.ts`, `interface.ts`, `query-schema.ts` and `endpoint.ts` that [`pull`](/docs/cli/commands/pull) would have produced for an equivalent live table. There's no `mutation` block, so no `mutation-schema.ts` is written.
 
-<Warning>
-  The definition records the data source, but not its adapter. `create-endpoint`
-  writes the adapter given by `--adapter` (default `trino`) into `config.ts`.
-  For a Fabric data source, pass `--adapter fabric`. A definition without
-  `dataSource` targets the `"default"` data source. The API checks every
-  generated endpoint at startup and refuses to start when its data source is not
-  configured or uses a different adapter.
-</Warning>
+<Note>
+  The definition records the data source, but not its adapter. A definition
+  without `dataSource` targets the `"default"` data source. `create-endpoint`
+  reads the adapter from that data source in `lakeql.config.ts` and fails when
+  the source is not configured. See [Data Source and
+  Adapter](/docs/cli/commands/create-endpoint#data-source-and-adapter).
+</Note>

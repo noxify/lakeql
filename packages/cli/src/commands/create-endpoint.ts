@@ -5,8 +5,8 @@ import path from "node:path"
 import { info, success, warning } from "@lakeql/logger/console"
 import { confirm } from "@topcli/prompts"
 
-import { resolveSourcePath } from "@/config"
-import { createAbortError } from "@/errors"
+import { loadConfig, resolveSourcePath } from "@/config"
+import { CliError, createAbortError } from "@/errors"
 import { generateEndpoint } from "@/pipeline/generate"
 import { readEndpointDefinition } from "@/pipeline/load-endpoint-definition"
 import { effectiveWriteMethod } from "@/pipeline/schema"
@@ -97,6 +97,100 @@ export async function inputPathInside(
   return isInside ? relative : undefined
 }
 
+/** Adapter used when no config is read and `--adapter` is not given. */
+const FALLBACK_ADAPTER = "trino"
+
+/**
+ * The adapter `create-endpoint` writes into `config.ts`, and where it came
+ * from.
+ */
+export interface ResolvedEndpointAdapter {
+  /** The adapter to generate for. */
+  adapter: string
+  /** Where the adapter came from, for the definition summary. */
+  origin: string
+  /** Whether the adapter was checked against `lakeql.config.ts`. */
+  checked: boolean
+}
+
+/**
+ * Resolves the adapter for a generated endpoint.
+ *
+ * With the data sources of `lakeql.config.ts`, the data source must exist and
+ * its adapter is used. A `--adapter` value must match it. Without them (the
+ * command was given `--source-path` and does not read the config), the flag or
+ * `"trino"` is used unchecked.
+ *
+ * @param options.dataSourceName - The data source the definition targets.
+ * @param options.adapterFlag - The `--adapter` value, when given.
+ * @param options.dataSources - The configured data sources, when the config
+ *   was read.
+ * @returns The adapter, its origin and whether it was checked.
+ * @throws {CliError} `ENDPOINT_UNKNOWN_DATA_SOURCE` when the data source is not
+ *   configured, `ENDPOINT_ADAPTER_MISMATCH` when `--adapter` differs from it.
+ */
+export function resolveEndpointAdapter(options: {
+  dataSourceName: string
+  adapterFlag: string | undefined
+  dataSources: Readonly<Record<string, { adapter: string }>> | undefined
+}): ResolvedEndpointAdapter {
+  const { dataSourceName, adapterFlag, dataSources } = options
+
+  if (dataSources === undefined) {
+    return adapterFlag === undefined
+      ? {
+          adapter: FALLBACK_ADAPTER,
+          origin: `default; not checked, --source-path skips lakeql.config.ts`,
+          checked: false,
+        }
+      : {
+          adapter: adapterFlag,
+          origin:
+            "--adapter; not checked, --source-path skips lakeql.config.ts",
+          checked: false,
+        }
+  }
+
+  const source = dataSources[dataSourceName]
+  if (source === undefined) {
+    const configured = Object.keys(dataSources)
+    throw new CliError(
+      `Data source "${dataSourceName}" is not configured in lakeql.config.ts.`,
+      {
+        code: "ENDPOINT_UNKNOWN_DATA_SOURCE",
+        hint:
+          configured.length === 0
+            ? "Add the data source to lakeql.config.ts."
+            : `Set "dataSource" in the definition to a configured source, or add "${dataSourceName}" to lakeql.config.ts.`,
+        details: [
+          configured.length === 0
+            ? "Configured data sources: none"
+            : `Configured data sources: ${configured.map((name) => `"${name}"`).join(", ")}`,
+        ],
+      }
+    )
+  }
+
+  if (adapterFlag !== undefined && adapterFlag !== source.adapter) {
+    throw new CliError(
+      `--adapter "${adapterFlag}" does not match data source "${dataSourceName}", which uses adapter "${source.adapter}".`,
+      {
+        code: "ENDPOINT_ADAPTER_MISMATCH",
+        hint: `Drop --adapter to use "${source.adapter}" from the data source, or set "dataSource" in the definition to the source you mean.`,
+      }
+    )
+  }
+
+  return {
+    adapter: source.adapter,
+    origin:
+      adapterFlag === undefined
+        ? `from data source "${dataSourceName}"`
+        : `--adapter, matches data source "${dataSourceName}"`,
+    checked: true,
+  }
+}
+
 export default function createEndpointCommand() {
   const program = buildCreateEndpointCommandStructure().action(
     async (opts, command) => {
@@ -105,8 +199,13 @@ export default function createEndpointCommand() {
         sourcePath,
         skipRegistry: skipReg,
         force,
-        adapter,
+        adapter: adapterFlag,
       } = opts
+      // `--source-path` defaults to the invocation directory; only an explicit
+      // value skips reading lakeql.config.ts. Ask commander instead of comparing
+      // paths, because the default comes from INIT_CWD under pnpm.
+      const sourcePathGiven =
+        command.getOptionValueSource("sourcePath") !== "default"
 
       // Resolve the file path relative to cwd
       const filePath = path.isAbsolute(fromFile)
@@ -115,6 +214,7 @@ export default function createEndpointCommand() {
 
       // Load (.json, .ts, .mjs, .js) and validate through the shared validator.
       const definition = await readEndpointDefinition(filePath)
+      const dataSourceName = definition.dataSource ?? "default"
 
       // Show summary
       // oxlint-disable-next-line no-console
@@ -135,14 +235,19 @@ export default function createEndpointCommand() {
               `dataSource: default (not set in the definition; set "dataSource" to target another source)`
             )
       )
-      // The adapter is written to config.ts and compared with the data source's
-      // adapter on every query, so show where the value came from.
-      const adapterOrigin =
-        command.getOptionValueSource("adapter") === "default"
-          ? "default, override with --adapter"
-          : "--adapter"
+      // The adapter is written to config.ts and must match the data source's
+      // adapter, or the API refuses to start. Without --source-path the command
+      // reads lakeql.config.ts anyway (for sourcePath), so take the adapter
+      // from the data source and fail here on an unknown source or a mismatch.
+      const project = sourcePathGiven ? undefined : await loadConfig()
+      const resolved = resolveEndpointAdapter({
+        dataSourceName,
+        adapterFlag,
+        dataSources: project?.config.dataSources,
+      })
+      const adapterLine = `adapter: ${resolved.adapter} (${resolved.origin})`
       // oxlint-disable-next-line no-console
-      console.log(info(`adapter: ${adapter} (${adapterOrigin})`))
+      console.log(resolved.checked ? info(adapterLine) : warning(adapterLine))
 
       // Display mutation configuration status
       const mutationDisplay = formatMutationDisplay(definition)
@@ -158,7 +263,7 @@ export default function createEndpointCommand() {
 
       // Generate files
       const resolvedSourcePath = await resolveSourcePath(
-        sourcePath === process.cwd() ? undefined : sourcePath
+        sourcePathGiven ? sourcePath : undefined
       )
       const outputDir = path.join(
         resolvedSourcePath,
@@ -183,20 +288,13 @@ export default function createEndpointCommand() {
         }
       }
 
-      // The adapter comes from `--adapter` (default "trino"), not from the data
-      // source: the command only loads lakeql.config.ts for `sourcePath` (and
-      // not at all with --source-path) and never resolves data sources. A value
-      // that differs from the data source's adapter makes every query fail.
       await generateEndpoint({
         definition,
-        adapter,
+        adapter: resolved.adapter,
         outputDir,
         skipRegistry: skipReg,
-        sourcePathOverride:
-          sourcePath === process.cwd() ? undefined : sourcePath,
-        ...(definition.dataSource
-          ? { dataSourceName: definition.dataSource }
-          : {}),
+        sourcePathOverride: sourcePathGiven ? sourcePath : undefined,
+        dataSourceName,
       })
 
       // oxlint-disable-next-line no-console

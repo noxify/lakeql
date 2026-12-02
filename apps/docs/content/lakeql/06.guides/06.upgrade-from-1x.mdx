@@ -48,7 +48,7 @@ For a custom endpoint, the old folder holds an `endpoint.json` with `"version": 
   lakeql-cli create-endpoint --from-file ./definitions/orders.json
 </Command>
 
-Generated folders contain only `endpoint.ts` afterwards. For a Fabric data source, pass `--adapter fabric`. See [create-endpoint](/docs/cli/commands/create-endpoint).
+Generated folders contain only `endpoint.ts` afterwards. `create-endpoint` reads the adapter from the data source in `lakeql.config.ts` and fails when the data source is not configured. See [create-endpoint](/docs/cli/commands/create-endpoint).
 
 <Step>Update GraphQL clients</Step>
 
