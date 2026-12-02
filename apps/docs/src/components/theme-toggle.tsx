@@ -1,9 +1,9 @@
 "use client"
 
-import { useTheme } from "better-themes/rsc"
 import { Moon, Sun } from "lucide-react"
 import { useSyncExternalStore } from "react"
 
+import { useResolvedTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import {
@@ -15,7 +15,9 @@ import {
 const emptySubscribe = (_onStoreChange: () => void) => () => null
 
 export default function ThemeToggle() {
-  const { theme, setTheme } = useTheme()
+  // The shown theme, with "system" resolved, so the icon and the first click
+  // match what the user sees.
+  const { resolvedTheme, toggleTheme } = useResolvedTheme()
   const mounted = useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -43,10 +45,10 @@ export default function ThemeToggle() {
             variant="ghost"
             size="icon"
             className="text-muted-foreground size-8"
-            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            onClick={toggleTheme}
             aria-label="Toggle theme - Keyboard shortcut: D"
           >
-            {theme === "dark" ? (
+            {resolvedTheme === "dark" ? (
               <Sun className="size-4" />
             ) : (
               <Moon className="size-4" />

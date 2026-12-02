@@ -96,11 +96,23 @@ function renderNode(node: TreeNode): React.ReactNode {
       >
         <span className="size-4" />
         <FileTreeIcon>
-          <SymbolFileIcon fileName={node.name} autoAssign className="size-4" />
+          {/* width/height keep the icon small where no CSS applies, such as a
+              reader mode that ignores aria-hidden. */}
+          <SymbolFileIcon
+            fileName={node.name}
+            autoAssign
+            width={16}
+            height={16}
+            className="size-4"
+          />
         </FileTreeIcon>
         <FileTreeName>{node.name}</FileTreeName>
         {node.description && (
           <span className="text-muted-foreground ml-2 truncate text-xs">
+            {/* A real separator, hidden visually: without CSS the name and the
+                description would otherwise run together. Non-breaking spaces,
+                because reader modes trim plain spaces at span edges. */}
+            <span className="sr-only">{"\u00A0—\u00A0"}</span>
             {node.description}
           </span>
         )}

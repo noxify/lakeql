@@ -45,7 +45,7 @@ const features = [
 ]
 
 export const FeaturesSection = () => (
-  <section className="border-border bg-muted/40 border-b">
+  <section className="border-border bg-muted/50 dark:bg-muted/40 border-b">
     <PageContainer className="py-24">
       <div className="mb-14 text-center">
         <h2

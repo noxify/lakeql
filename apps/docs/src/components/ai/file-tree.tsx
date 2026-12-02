@@ -133,6 +133,7 @@ export const FileTreeFolder = ({
             }
           >
             <ChevronRightIcon
+              aria-hidden="true"
               className={cn(
                 "size-4 shrink-0 text-muted-foreground transition-transform",
                 isExpanded && "rotate-90"
@@ -218,12 +219,17 @@ export const FileTreeFile = ({
 
 export type FileTreeIconProps = HTMLAttributes<HTMLSpanElement>
 
+/**
+ * Wrapper for a decorative file or folder icon. Hidden from assistive
+ * technology and from reader modes (which drop `aria-hidden` content), since
+ * the name next to it carries the meaning.
+ */
 export const FileTreeIcon = ({
   className,
   children,
   ...props
 }: FileTreeIconProps) => (
-  <span className={cn("shrink-0", className)} {...props}>
+  <span aria-hidden="true" className={cn("shrink-0", className)} {...props}>
     {children}
   </span>
 )
