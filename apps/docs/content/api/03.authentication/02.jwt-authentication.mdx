@@ -45,7 +45,8 @@ The `identityResolver` maps the decoded payload to a `ResolvedIdentity`. It defa
 
 <Note>
   Returning `null` from the token resolver leaves the request unauthenticated.
-  Whether that is allowed depends on the permissions and resolvers you
-  configure. An unauthenticated request resolves to the system user with no
-  request-scoped credentials.
+  Generated query and mutation fields require an authenticated user, so they
+  answer such a request with 401 `UNAUTHENTICATED`. Your own fields decide with
+  their own auth scopes. An unauthenticated request that reaches a data source
+  resolves to the system user with no request-scoped credentials.
 </Note>

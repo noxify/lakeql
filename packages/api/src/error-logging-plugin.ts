@@ -8,7 +8,9 @@
  * category: infrastructure failures (network, timeout) are logged at `error`,
  * expected client-facing failures (auth, query, unsupported, cancelled) at
  * `warn`, and anything that is not a `DataSourceError` at `error` (it is
- * unexpected). An optional {@link ApiErrorHook} lets the application forward
+ * unexpected). A denied auth scope ({@link AuthorizationError}) is an expected
+ * client-facing failure too: it is logged at `warn` with category `auth`, the
+ * reason, the failed scope and the checked table. An optional {@link ApiErrorHook} lets the application forward
  * each error to its own telemetry (OpenTelemetry, Sentry, …) without this
  * package depending on any of them.
  *
@@ -21,6 +23,8 @@ import type { createLogger } from "@lakeql/logger"
 import type { GraphQLError } from "graphql"
 import type { Plugin } from "graphql-yoga"
 
+import { AuthorizationError } from "./authorization-error"
+
 /**
  * Context passed to an {@link ApiErrorHook} for each logged GraphQL error.
  */
@@ -29,6 +33,11 @@ export interface ApiErrorContext {
   error: GraphQLError
   /** The underlying `DataSourceError`, when the failure originated from one. */
   dataSourceError?: DataSourceError
+  /**
+   * The `AuthorizationError`, when an auth scope denied the field. Carries the
+   * reason, the failed scope and the checked table.
+   */
+  authorizationError?: AuthorizationError
   /** The GraphQL operation name, when available. */
   operationName?: string
 }
@@ -62,6 +71,52 @@ function dataSourceErrorOf(error: GraphQLError): DataSourceError | undefined {
 }
 
 /**
+ * Extract the AuthorizationError behind a GraphQL error, if any. GraphQL wraps
+ * an error thrown during execution, so it can be the error or its original.
+ */
+function authorizationErrorOf(
+  error: GraphQLError
+): AuthorizationError | undefined {
+  if (error instanceof AuthorizationError) {
+    return error
+  }
+  const original = error.originalError
+  return original instanceof AuthorizationError ? original : undefined
+}
+
+/** Log metadata for one error. Keys without a value are left out. */
+function metadataFor(
+  error: GraphQLError,
+  dsError: DataSourceError | undefined,
+  authError: AuthorizationError | undefined
+): Record<string, string | undefined> {
+  const base = {
+    code: (error.extensions?.code as string) ?? "UNKNOWN",
+    path: error.path?.join("."),
+  }
+  const metadata = authError
+    ? {
+        ...base,
+        category: "auth",
+        reason: authError.reason,
+        scope: authError.scope,
+        dataSource: authError.target?.dataSource,
+        catalog: authError.target?.catalog,
+        schema: authError.target?.schema,
+        tableName: authError.target?.tableName,
+      }
+    : {
+        ...base,
+        category: dsError?.category,
+        dataSource: dsError?.dataSource,
+        adapter: dsError?.adapter,
+      }
+  return Object.fromEntries(
+    Object.entries(metadata).filter(([, value]) => value !== undefined)
+  )
+}
+
+/**
  * Create the error-logging plugin.
  *
  * @param logger - The configured logger.
@@ -84,17 +139,16 @@ export function createErrorLoggingPlugin(
 
           for (const error of result.errors) {
             const dsError = dataSourceErrorOf(error)
-            const level = dsError ? levelForCategory(dsError.category) : "error"
+            const authError = authorizationErrorOf(error)
+            const level = authError
+              ? "warn"
+              : dsError
+                ? levelForCategory(dsError.category)
+                : "error"
 
             const entry = logger
-              .withMetadata({
-                code: (error.extensions?.code as string) ?? "UNKNOWN",
-                category: dsError?.category,
-                dataSource: dsError?.dataSource,
-                adapter: dsError?.adapter,
-                path: error.path?.join("."),
-              })
-              .withError(dsError ?? error)
+              .withMetadata(metadataFor(error, dsError, authError))
+              .withError(authError ?? dsError ?? error)
 
             if (level === "error") {
               entry.error(error.message)
@@ -110,6 +164,7 @@ export function createErrorLoggingPlugin(
                   onError({
                     error,
                     dataSourceError: dsError,
+                    authorizationError: authError,
                     operationName: undefined,
                   })
                 ).catch(() => {

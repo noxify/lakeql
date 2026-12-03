@@ -38,6 +38,11 @@ export { createApiServer, startApiServer } from "./server"
 export { createYogaServer, serveYoga } from "./yoga"
 export { createErrorLoggingPlugin } from "./error-logging-plugin"
 export type { ApiErrorContext, ApiErrorHook } from "./error-logging-plugin"
+export { AuthorizationError } from "./authorization-error"
+export type {
+  AuthorizationErrorOptions,
+  AuthorizationFailureReason,
+} from "./authorization-error"
 export { loadSchema, SchemaFilesNotFoundError } from "./schema"
 export { EndpointSourceError } from "./endpoint-sources"
 export type { EndpointSourceIssue } from "./endpoint-sources"
