@@ -137,6 +137,14 @@ describe(handleErrorResponse, () => {
     expect((err as BadUserInputError).validationError).toBe(error)
   })
 
+  it("re-throws a GraphQLError unchanged", () => {
+    const error = new GraphQLError("No fields to return defined.", {
+      extensions: { code: "BAD_USER_INPUT", http: { status: 400 } },
+    })
+
+    expect(getGraphQLError(() => handleErrorResponse(error))).toBe(error)
+  })
+
   it("leaves out field when the validation error has none", () => {
     const err = getGraphQLError(() =>
       handleErrorResponse(new DataSourceValidationError("bad sorting"))

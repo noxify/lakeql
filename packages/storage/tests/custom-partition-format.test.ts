@@ -1,3 +1,4 @@
+import { DataSourceValidationError } from "@lakeql/datasource"
 import { describe, expect, vi, it } from "vitest"
 
 import { partitionSegments } from "./support/segments"
@@ -171,6 +172,19 @@ describe(generateCustomPartitionPath, () => {
     expect(caught?.fieldName).toBe("customer_id")
     expect(caught?.reason).toBe("missing")
     expect(caught?.recordIndex).toBe(3)
+  })
+
+  it("is a DataSourceValidationError with the column as field", () => {
+    // Invalid caller input: the API sends it as a 400 with the column.
+    const segments = partitionSegments("customer_id")
+    let caught: PartitionFieldError | undefined
+    try {
+      generateCustomPartitionPath({ name: "Alice" }, segments, 3)
+    } catch (error) {
+      caught = error as PartitionFieldError
+    }
+    expect(caught).toBeInstanceOf(DataSourceValidationError)
+    expect(caught?.field).toBe("customer_id")
   })
 
   it("throws PartitionFieldError when field is null", () => {

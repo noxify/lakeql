@@ -1,7 +1,10 @@
 // oxlint-disable no-await-in-loop
 import crypto from "node:crypto"
 
-import { jsonSchemaToColumns } from "@lakeql/datasource"
+import {
+  DataSourceValidationError,
+  jsonSchemaToColumns,
+} from "@lakeql/datasource"
 import type { LoadStrategy } from "@lakeql/datasource"
 import type { JsonSchema } from "@lakeql/parquet"
 import { AUTO_FILL_WRITE_TIMESTAMP } from "@lakeql/schema-generator/endpoint-schema"
@@ -194,13 +197,15 @@ export function injectAutoFillValues(
 
 /**
  * Error thrown when a record's partition field is missing, null, or invalid.
+ *
+ * It is invalid caller input, so it is a {@link DataSourceValidationError}
+ * with the column as `field`, and the API sends it back as a 400.
  */
-export class PartitionFieldError extends Error {
+export class PartitionFieldError extends DataSourceValidationError {
   /** The real column name of the partition segment. */
   readonly fieldName: string
   readonly reason: "missing" | "null" | "invalid_date"
   readonly recordIndex: number
-  readonly value?: unknown
 
   constructor(
     fieldName: string,
@@ -213,13 +218,13 @@ export class PartitionFieldError extends Error {
         ? `Partition field "${fieldName}" not found in record at index ${recordIndex}`
         : reason === "null"
           ? `Partition field "${fieldName}" is null/empty in record at index ${recordIndex}`
-          : `Partition field "${fieldName}" has invalid date value "${value}" in record at index ${recordIndex}`
+          : `Partition field "${fieldName}" has invalid date value "${value}" in record at index ${recordIndex}`,
+      { field: fieldName, value }
     )
     this.name = "PartitionFieldError"
     this.fieldName = fieldName
     this.reason = reason
     this.recordIndex = recordIndex
-    this.value = value
   }
 }
 

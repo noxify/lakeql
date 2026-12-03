@@ -14,7 +14,8 @@ export type { PermissionFields } from "./types"
  *
  * A `DataSourceError` becomes a {@link DataSourceGraphQLError}: the client
  * gets a fixed message, code and HTTP status for its category, never the
- * engine message. A `DataSourceValidationError` (invalid paging, for
+ * engine message. A `GraphQLError` is re-thrown unchanged. A
+ * `DataSourceValidationError` (invalid paging, for
  * example) becomes a 400 {@link BadUserInputError} with its message, because
  * the caller can fix it. Any other error is re-thrown as a 500 `UNKNOWN`
  * `GraphQLError` that keeps it as `cause`, so masked errors (the
@@ -26,6 +27,11 @@ export type { PermissionFields } from "./types"
  * @throws {GraphQLError} For any other error.
  */
 export const handleErrorResponse = (error: unknown): never => {
+  // A GraphQLError already carries its client message, code and status, e.g.
+  // a BadUserInputError or one from the query builder. Keep it unchanged.
+  if (error instanceof GraphQLError) {
+    throw error
+  }
   if (error instanceof DataSourceError) {
     throw new DataSourceGraphQLError(error)
   }

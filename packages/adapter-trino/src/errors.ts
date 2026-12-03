@@ -72,6 +72,19 @@ export function classifyTrinoError(
 
   const cause = { cause: error }
 
+  // An access-control denial is category auth, so the client gets 403
+  // "Permission denied" instead of 400 "Query failed".
+  if (
+    error instanceof TrinoQueryError &&
+    error.errorName === "PERMISSION_DENIED"
+  ) {
+    return new AuthenticationError(
+      formatQueryErrorMessage(error),
+      ADAPTER_NAME,
+      dataSource,
+      cause
+    )
+  }
   // TrinoQueryError → QueryExecutionError with diagnostic detail.
   if (error instanceof TrinoQueryError) {
     return new QueryExecutionError(

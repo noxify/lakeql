@@ -63,6 +63,9 @@ describe(classifyTrinoError, () => {
     )
     const result = classifyTrinoError(original, DS)
 
+    // An access-control denial is category auth (403), not query (400).
+    expect(result).toBeInstanceOf(AuthenticationError)
+    expect(result.category).toBe("auth")
     expect(result.message).toContain("PERMISSION_DENIED")
     expect(result.message).toContain(
       "Access Denied: Cannot select from table hive.schema.tbl"

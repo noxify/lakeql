@@ -1,4 +1,5 @@
 import type { DataSource, DataSourceWriteInput } from "@lakeql/datasource"
+import { DataSourceValidationError } from "@lakeql/datasource"
 import { TrinoQueryError } from "@lakeql/trino-client"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -739,6 +740,9 @@ describe("createTrinoInsertWriteStrategy - nested values", () => {
       ).rejects.toThrow(
         `Row 2 renders to 24 characters; with the INSERT prefix it exceeds maxStatementLength (${prefix.length + 8})`
       )
+      await expect(
+        strategy.write(input(["aaaa", "this one is too long"]))
+      ).rejects.toBeInstanceOf(DataSourceValidationError)
       expect(fake.sqls).toStrictEqual([])
     })
 

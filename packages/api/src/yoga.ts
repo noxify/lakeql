@@ -49,11 +49,43 @@ export async function createYogaServer(
     assertEndpointSources(await loadEndpointSources(schemaOptions), runtime)
   }
 
-  return createYoga({
-    context: async ({ request }) => {
+  /**
+   * Resolves the user and identity of a request. A resolver that throws, for
+   * example on an expired or malformed token, leaves the request without a
+   * user: protected fields then answer 401, and the exact error goes to the
+   * server log, never to the client.
+   */
+  const resolveUser = async (
+    request: Request,
+    ids: ReturnType<typeof requestIdsOf>
+  ) => {
+    try {
       const currentUser = await resolveToken(request)
       const identity = currentUser ? await resolveIdentity(currentUser) : null
+      return { currentUser, identity }
+    } catch (error) {
+      logger
+        .withMetadata(
+          Object.fromEntries(
+            Object.entries({
+              code: "UNAUTHENTICATED",
+              category: "auth",
+              reason: "token_resolution_failed",
+              requestId: ids?.requestId,
+              clientRequestId: ids?.clientRequestId,
+            }).filter(([, value]) => value !== undefined)
+          )
+        )
+        .withError(error)
+        .warn("Token or identity resolution failed")
+      return { currentUser: null, identity: null }
+    }
+  }
+
+  return createYoga({
+    context: async ({ request }) => {
       const ids = requestIdsOf(request)
+      const { currentUser, identity } = await resolveUser(request, ids)
 
       return {
         ...initContextCache(),

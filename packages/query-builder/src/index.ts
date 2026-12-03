@@ -684,7 +684,9 @@ export function getSelectFields({
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       if (!nodesSelection) {
         throw new GraphQLError(
-          "No fields to return defined. Please specify at least one field inside `nodes`."
+          "No fields to return defined. Please specify at least one field inside `nodes`.",
+          // The caller can fix the selection, so it is a 400, not a 500.
+          { extensions: { code: "BAD_USER_INPUT", http: { status: 400 } } }
         )
       }
       selections = (nodesSelection.selectionSet?.selections ??
