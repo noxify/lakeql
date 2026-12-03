@@ -17,7 +17,7 @@ export type { PermissionFields } from "./types"
  * engine message. A `DataSourceValidationError` (invalid paging, for
  * example) becomes a 400 {@link BadUserInputError} with its message, because
  * the caller can fix it. Any other error is re-thrown as a 500 `UNKNOWN`
- * `GraphQLError` that keeps it as `originalError`, so masked errors (the
+ * `GraphQLError` that keeps it as `cause`, so masked errors (the
  * default) show the client only "Unexpected error.".
  *
  * @param error - The error to handle.
@@ -39,7 +39,7 @@ export const handleErrorResponse = (error: unknown): never => {
   // Non-DataSourceError: wrap as a generic internal error
   const message = error instanceof Error ? error.message : "Unknown exception"
   throw new GraphQLError(message, {
-    originalError: error instanceof Error ? error : undefined,
+    cause: error instanceof Error ? error : undefined,
     extensions: {
       code: "UNKNOWN",
       http: { status: 500 },

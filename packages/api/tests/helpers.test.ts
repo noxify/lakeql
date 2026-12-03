@@ -114,7 +114,7 @@ describe(handleErrorResponse, () => {
     const error = new DataSourceError("denied", "trino", "warehouse", "auth")
 
     const err = getGraphQLError(() => handleErrorResponse(error))
-    expect(err.originalError).toBeUndefined()
+    expect(err.cause).toBeUndefined()
     expect((err as DataSourceGraphQLError).dataSourceError).toBe(error)
   })
 
@@ -133,7 +133,7 @@ describe(handleErrorResponse, () => {
       http: { status: 400 },
     })
     // Without an originalError, Yoga does not mask it.
-    expect(err.originalError).toBeUndefined()
+    expect(err.cause).toBeUndefined()
     expect((err as BadUserInputError).validationError).toBe(error)
   })
 

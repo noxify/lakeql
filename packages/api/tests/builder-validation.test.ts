@@ -43,6 +43,6 @@ describe("builder argument validation", () => {
       http: { status: 400 },
     })
     // GraphQL wraps it; the original is the unmasked BadUserInputError.
-    expect(error?.originalError).toBeInstanceOf(BadUserInputError)
+    expect(error?.cause).toBeInstanceOf(BadUserInputError)
   })
 })

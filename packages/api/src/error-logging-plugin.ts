@@ -79,7 +79,7 @@ function dataSourceErrorOf(error: GraphQLError): DataSourceError | undefined {
   if (error instanceof DataSourceGraphQLError) {
     return error.dataSourceError
   }
-  const original = error.originalError
+  const original = error.cause
   if (original instanceof DataSourceGraphQLError) {
     return original.dataSourceError
   }
@@ -96,7 +96,7 @@ function authorizationErrorOf(
   if (error instanceof AuthorizationError) {
     return error
   }
-  const original = error.originalError
+  const original = error.cause
   return original instanceof AuthorizationError ? original : undefined
 }
 
@@ -110,7 +110,7 @@ function badUserInputErrorOf(
   if (error instanceof BadUserInputError) {
     return error
   }
-  const original = error.originalError
+  const original = error.cause
   return original instanceof BadUserInputError ? original : undefined
 }
 
