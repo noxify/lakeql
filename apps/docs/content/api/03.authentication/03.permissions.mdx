@@ -114,8 +114,10 @@ Rules support wildcards: `schema` accepts `"*"` to match any schema, `tables` ac
 Scope matching is strict. A rule that names a concrete `catalog` or `schema` matches only a request whose target carries the same value. A target that omits `catalog`/`schema` does not match a rule scoped to one. The rule's scope is never silently ignored. To match broadly on purpose, use `"*"` for the schema or omit the `catalog`.
 
 <Note>
-  The `name` field matches the resolved user name, and `useSystemUser` is part
-  of the `Permission` shape but currently has no behavioral effect.
+  The `name` field matches the resolved user name case-insensitively. For Entra
+  ID tokens that name is `onpremsamaccountname`, else `preferred_username`, as
+  the token spells it. `useSystemUser` is part of the `Permission` shape but
+  currently has no behavioral effect.
 </Note>
 
 ## Default
@@ -126,6 +128,26 @@ Reads and writes default differently when no matching permission entry exists:
 - **Writes** — denied for everyone. Writes require an explicit `Mutation` rule that matches the target; without one, the write is rejected regardless of principal type.
 
 So an empty `permissions` array lets human users read, but no one can write until you add `Mutation` rules.
+
+<Warning>
+  An entry whose `name` matches no resolved user name is never applied. That
+  user gets the defaults above, so a human can still read tables the entry was
+  meant to restrict. Check the resolved name when a rule seems to have no
+  effect, see [Debugging Identity](/docs/api/authentication/debugging-identity).
+</Warning>
+
+### Rules Apply Per Data Source
+
+When a user has an entry, its rules restrict only the data sources they name. Each `createPermission` call targets one data source:
+
+| The entry has… | Reads | Writes |
+| --- | --- | --- |
+| `Query` rules for the data source | only the listed tables | – |
+| no `Query` rules for the data source | the default: humans allowed, service principals denied | – |
+| `Mutation` rules for the data source | – | only the listed tables |
+| no `Mutation` rules for the data source | – | denied |
+
+A user with `Query` rules for `warehouse` only is restricted in `warehouse` and keeps the read default in every other data source. An entry with only `Mutation` rules leaves reads at the default and allows writes to the listed tables. To restrict a human in another data source, add `Query` rules for it too.
 
 ## Granting Write Access
 

@@ -78,6 +78,31 @@ function matchesRules(
 }
 
 /**
+ * Finds the permission entry of the current user.
+ *
+ * The name comes from the resolved identity (for Entra ID tokens,
+ * `onpremsamaccountname` or `preferred_username`, unchanged) and is compared
+ * case-insensitively. Account names and UPNs are case-insensitive, and the
+ * token's spelling (`MarcusExample`) often differs from what is written in the
+ * rules or sent to an engine (`marcusexample`). When two entries differ only
+ * in case, the first one wins.
+ *
+ * @param context - The request context with identity and permissions.
+ * @returns The matching entry, or `undefined` when no entry names the user.
+ */
+function findPermissionEntry(context: Context): Permission | undefined {
+  const tokenUserName = context.currentUser?.userName
+  const userName = (
+    context.identity?.userName ??
+    (typeof tokenUserName === "string" ? tokenUserName : "")
+  ).toLowerCase()
+  if (userName === "") {
+    return undefined
+  }
+  return context.permissions.find((p) => p.name.toLowerCase() === userName)
+}
+
+/**
  * Checks whether the current user may read from a data source table.
  *
  * Authorization model:
@@ -96,18 +121,13 @@ export function hasReadPermission({
   catalog,
   schema,
 }: { context: Context } & PermissionFields): boolean {
-  const { permissions } = context
-
   // Unauthenticated → deny
   if (!context.currentUser) {
     return false
   }
 
-  const userName =
-    context.identity?.userName ?? context.currentUser.userName ?? ""
-
-  // Find the permission entry for this user
-  const userPermissions = permissions.find((p) => p.name === userName)
+  // Find the permission entry for this user (name compared case-insensitively)
+  const userPermissions = findPermissionEntry(context)
 
   // No permission entry
   if (!userPermissions) {
@@ -152,18 +172,13 @@ export function hasWritePermission({
   catalog,
   schema,
 }: { context: Context } & PermissionFields): boolean {
-  const { permissions } = context
-
   // Unauthenticated → deny
   if (!context.currentUser) {
     return false
   }
 
-  const userName =
-    context.identity?.userName ?? context.currentUser.userName ?? ""
-
-  // Find the permission entry for this user
-  const userPermissions = permissions.find((p) => p.name === userName)
+  // Find the permission entry for this user (name compared case-insensitively)
+  const userPermissions = findPermissionEntry(context)
 
   // No permission entry → deny writes (writes require explicit authorization)
   if (!userPermissions) {

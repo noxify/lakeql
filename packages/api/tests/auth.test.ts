@@ -534,3 +534,95 @@ describe(hasWritePermission, () => {
     expect(result).toBeFalsy()
   })
 })
+
+// The token spells the account name differently than the rules: Entra ID
+// keeps `onpremsamaccountname` as stored in AD, rules are often lowercase.
+const ruleFor = (tables: string[]) => [
+  {
+    dataSource: "warehouse",
+    rules: [{ catalog: "hive", schema: "sales", tables }],
+  },
+]
+
+describe("permission entry lookup", () => {
+  const target = {
+    dataSource: "warehouse",
+    catalog: "hive",
+    schema: "sales",
+  }
+
+  it("applies a read rule whose name differs from the token only in case", () => {
+    const context = createContext({
+      identity: createIdentity({ userName: "MarcusExample" }),
+      permissions: [createPermission("marcusexample", ruleFor(["orders"]))],
+    })
+
+    expect(
+      hasReadPermission({ context, ...target, tableName: "orders" })
+    ).toBeTruthy()
+    // The entry is found, so its rules apply and an unlisted table is denied
+    // instead of falling back to the human default.
+    expect(
+      hasReadPermission({ context, ...target, tableName: "customers" })
+    ).toBeFalsy()
+  })
+
+  it("applies a write rule whose name differs from the token only in case", () => {
+    const context = createContext({
+      identity: createIdentity({ userName: "MarcusExample" }),
+      permissions: [createPermission("MARCUSEXAMPLE", [], ruleFor(["orders"]))],
+    })
+
+    expect(
+      hasWritePermission({ context, ...target, tableName: "orders" })
+    ).toBeTruthy()
+    expect(
+      hasWritePermission({ context, ...target, tableName: "customers" })
+    ).toBeFalsy()
+  })
+
+  it("falls back to the token's userName when there is no identity", () => {
+    const context = createContext({
+      currentUser: { userName: "TestUser" },
+      identity: null,
+      permissions: [createPermission("testuser", ruleFor(["orders"]))],
+    })
+
+    expect(
+      hasReadPermission({ context, ...target, tableName: "customers" })
+    ).toBeFalsy()
+  })
+
+  it("uses the first entry when two names differ only in case", () => {
+    const context = createContext({
+      identity: createIdentity({ userName: "marcusexample" }),
+      permissions: [
+        createPermission("MarcusExample", ruleFor(["orders"])),
+        createPermission("marcusexample", ruleFor(["customers"])),
+      ],
+    })
+
+    expect(
+      hasReadPermission({ context, ...target, tableName: "orders" })
+    ).toBeTruthy()
+    expect(
+      hasReadPermission({ context, ...target, tableName: "customers" })
+    ).toBeFalsy()
+  })
+
+  it("does not match an empty user name against any entry", () => {
+    const context = createContext({
+      currentUser: {},
+      identity: createIdentity({ userName: "" }),
+      permissions: [createPermission("", ruleFor(["orders"]))],
+    })
+
+    // No entry for a nameless human → the human default, not the "" entry.
+    expect(
+      hasReadPermission({ context, ...target, tableName: "customers" })
+    ).toBeTruthy()
+    expect(
+      hasWritePermission({ context, ...target, tableName: "orders" })
+    ).toBeFalsy()
+  })
+})
