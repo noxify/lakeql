@@ -15,6 +15,7 @@ import { DataSourceError } from "@lakeql/datasource"
 import { AuthScopeFailureType } from "@pothos/plugin-scope-auth"
 import { GraphQLError } from "graphql"
 
+import { DataSourceGraphQLError } from "../src/data-source-graphql-error"
 import {
   createPermission,
   handleErrorResponse,
@@ -36,8 +37,8 @@ describe(handleErrorResponse, () => {
     const error = new DataSourceError("denied", "trino", "warehouse", "auth")
 
     const err = getGraphQLError(() => handleErrorResponse(error))
-    expect(err).toBeInstanceOf(GraphQLError)
-    expect(err.message).toBe("denied")
+    expect(err).toBeInstanceOf(DataSourceGraphQLError)
+    expect(err.message).toBe("Permission denied")
     expect(err.extensions.code).toBe("PERMISSION_DENIED")
     expect((err.extensions.http as { status: number }).status).toBe(403)
   })
@@ -76,20 +77,44 @@ describe(handleErrorResponse, () => {
     expect((err.extensions.http as { status: number }).status).toBe(502)
   })
 
-  it("propagates adapter and dataSource in the extensions", () => {
+  it.each([
+    ["auth", "Permission denied", "PERMISSION_DENIED", 403],
+    ["query", "Query failed", "QUERY_ERROR", 400],
+    ["network", "Data source unreachable", "NETWORK_ERROR", 502],
+    ["timeout", "Data source timed out", "TIMEOUT", 504],
+    ["cancelled", "Query cancelled", "CANCELLED", 499],
+    ["unsupported", "Operation not supported", "UNSUPPORTED_OPERATION", 400],
+  ] as const)(
+    "sends a fixed message for the %s category",
+    (category, message, code, status) => {
+      const error = new DataSourceError(
+        "line 1:8: Table 'hive.sales.orders' does not exist",
+        "trino",
+        "warehouse",
+        category
+      )
+
+      const err = getGraphQLError(() => handleErrorResponse(error))
+      expect(err.message).toBe(message)
+      expect(err.extensions).toStrictEqual({ code, http: { status } })
+    }
+  )
+
+  it("keeps the details off the extensions", () => {
     const error = new DataSourceError("denied", "trino", "warehouse", "auth")
 
     const err = getGraphQLError(() => handleErrorResponse(error))
-    expect(err.extensions.adapter).toBe("trino")
-    expect(err.extensions.dataSource).toBe("warehouse")
+    expect(err.extensions).not.toHaveProperty("adapter")
+    expect(err.extensions).not.toHaveProperty("dataSource")
   })
 
-  it("preserves the DataSourceError as originalError", () => {
-    // So the error-logging plugin can read category/dataSource/adapter back.
+  it("keeps the DataSourceError on the error, not as originalError", () => {
+    // Yoga masks a GraphQLError whose originalError is not a GraphQLError.
     const error = new DataSourceError("denied", "trino", "warehouse", "auth")
 
     const err = getGraphQLError(() => handleErrorResponse(error))
-    expect(err.originalError).toBe(error)
+    expect(err.originalError).toBeUndefined()
+    expect((err as DataSourceGraphQLError).dataSourceError).toBe(error)
   })
 
   it("wraps non-DataSourceError as UNKNOWN with status 500", () => {

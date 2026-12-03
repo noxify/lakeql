@@ -1,62 +1,29 @@
 import type { PermissionRule } from "@lakeql/config"
-import type { DataSourceErrorCategory } from "@lakeql/datasource"
 import { DataSourceError } from "@lakeql/datasource"
 import type { AuthFailure } from "@pothos/plugin-scope-auth"
 import { GraphQLError } from "graphql"
 
 import { authorizationErrorFor } from "./authorization-error"
+import { DataSourceGraphQLError } from "./data-source-graphql-error"
 
 export type { PermissionFields } from "./types"
 
 /**
- * Maps a {@link DataSourceErrorCategory} to an HTTP status code.
- */
-const categoryToStatus: Record<DataSourceErrorCategory, number> = {
-  auth: 403,
-  cancelled: 499,
-  network: 502,
-  query: 400,
-  timeout: 504,
-  unsupported: 400,
-}
-
-/**
- * Maps a {@link DataSourceErrorCategory} to a GraphQL error extension code.
- */
-const categoryToCode: Record<DataSourceErrorCategory, string> = {
-  auth: "PERMISSION_DENIED",
-  cancelled: "CANCELLED",
-  network: "NETWORK_ERROR",
-  query: "QUERY_ERROR",
-  timeout: "TIMEOUT",
-  unsupported: "UNSUPPORTED_OPERATION",
-}
-
-/**
- * Translates a `DataSourceError` into a `GraphQLError`.
+ * Translates an error caught in a resolver into a `GraphQLError`.
  *
- * If the error is not a `DataSourceError`, it is re-thrown as a
- * generic 500 `GraphQLError`.
+ * A `DataSourceError` becomes a {@link DataSourceGraphQLError}: the client
+ * gets a fixed message, code and HTTP status for its category, never the
+ * engine message. Any other error is re-thrown as a 500 `UNKNOWN`
+ * `GraphQLError` that keeps it as `originalError`, so masked errors (the
+ * default) show the client only "Unexpected error.".
  *
  * @param error - The error to handle.
- * @throws {GraphQLError} Always throws.
+ * @throws {DataSourceGraphQLError} For a `DataSourceError`.
+ * @throws {GraphQLError} For any other error.
  */
 export const handleErrorResponse = (error: unknown): never => {
   if (error instanceof DataSourceError) {
-    const status = categoryToStatus[error.category] ?? 500
-    const code = categoryToCode[error.category] ?? "UNKNOWN"
-
-    throw new GraphQLError(error.message, {
-      // Preserve the DataSourceError as originalError so downstream consumers
-      // (e.g. the error-logging plugin) can read its category/dataSource/adapter.
-      originalError: error,
-      extensions: {
-        code,
-        dataSource: error.dataSource,
-        adapter: error.adapter,
-        http: { status },
-      },
-    })
+    throw new DataSourceGraphQLError(error)
   }
 
   // Non-DataSourceError: wrap as a generic internal error
