@@ -14,8 +14,9 @@ import ValidationPlugin from "@pothos/plugin-validation"
 import { DateResolver, DateTimeResolver } from "graphql-scalars"
 
 import { hasReadPermission, hasWritePermission } from "./auth"
+import { BadUserInputError } from "./bad-user-input-error"
 import { createComparisonTypes } from "./comparison"
-import { handleErrorResponse, throwFirstError } from "./helpers"
+import { throwFirstError } from "./helpers"
 import type {
   Context,
   PageInfoInterface,
@@ -62,12 +63,11 @@ export const builder = new SchemaBuilder<{
   },
 
   validation: {
+    // The messages come from the argument schemas, so the caller sees them.
     validationError: (validationResult) =>
-      handleErrorResponse(
-        new Error(
-          validationResult.issues.map((i) => i.message).join("; ") ||
-            "Validation failed"
-        )
+      new BadUserInputError(
+        validationResult.issues.map((i) => i.message).join("; ") ||
+          "Validation failed"
       ),
   },
 })

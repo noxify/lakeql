@@ -1,9 +1,10 @@
 import type { PermissionRule } from "@lakeql/config"
-import { DataSourceError } from "@lakeql/datasource"
+import { DataSourceError, DataSourceValidationError } from "@lakeql/datasource"
 import type { AuthFailure } from "@pothos/plugin-scope-auth"
 import { GraphQLError } from "graphql"
 
 import { authorizationErrorFor } from "./authorization-error"
+import { BadUserInputError } from "./bad-user-input-error"
 import { DataSourceGraphQLError } from "./data-source-graphql-error"
 
 export type { PermissionFields } from "./types"
@@ -13,23 +14,32 @@ export type { PermissionFields } from "./types"
  *
  * A `DataSourceError` becomes a {@link DataSourceGraphQLError}: the client
  * gets a fixed message, code and HTTP status for its category, never the
- * engine message. Any other error is re-thrown as a 500 `UNKNOWN`
- * `GraphQLError` that keeps it as `originalError`, so masked errors (the
+ * engine message. A `DataSourceValidationError` (invalid paging, for
+ * example) becomes a 400 {@link BadUserInputError} with its message, because
+ * the caller can fix it. Any other error is re-thrown as a 500 `UNKNOWN`
+ * `GraphQLError` that keeps it as `cause`, so masked errors (the
  * default) show the client only "Unexpected error.".
  *
  * @param error - The error to handle.
  * @throws {DataSourceGraphQLError} For a `DataSourceError`.
+ * @throws {BadUserInputError} For a `DataSourceValidationError`.
  * @throws {GraphQLError} For any other error.
  */
 export const handleErrorResponse = (error: unknown): never => {
   if (error instanceof DataSourceError) {
     throw new DataSourceGraphQLError(error)
   }
+  if (error instanceof DataSourceValidationError) {
+    throw new BadUserInputError(error.message, {
+      field: error.field,
+      validationError: error,
+    })
+  }
 
   // Non-DataSourceError: wrap as a generic internal error
   const message = error instanceof Error ? error.message : "Unknown exception"
   throw new GraphQLError(message, {
-    originalError: error instanceof Error ? error : undefined,
+    cause: error instanceof Error ? error : undefined,
     extensions: {
       code: "UNKNOWN",
       http: { status: 500 },

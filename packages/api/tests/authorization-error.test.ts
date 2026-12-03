@@ -33,7 +33,7 @@ describe(AuthorizationError, () => {
 
     expect(error).toBeInstanceOf(GraphQLError)
     expect(error.name).toBe("GraphQLError")
-    expect(error.originalError).toBeUndefined()
+    expect(error.cause).toBeUndefined()
   })
 
   it("maps unauthenticated to 401 UNAUTHENTICATED with a Bearer challenge", () => {

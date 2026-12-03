@@ -161,10 +161,11 @@ describe("read-time validation", () => {
     })
 
     const input = validInput("wrong-adapter")
-
-    await expect(strategy.read(input)).rejects.toThrow(
-      DataSourceValidationError
-    )
+    const error = await strategy.read(input).catch((error_: unknown) => error_)
+    // A server wiring error, so not a DataSourceValidationError for the caller.
+    expect(error).toBeInstanceOf(Error)
+    expect(error).not.toBeInstanceOf(DataSourceValidationError)
+    expect((error as Error).message).toMatch(/does not match/u)
   })
 
   it("rejects invalid paging before calling any downstream dependency", async () => {

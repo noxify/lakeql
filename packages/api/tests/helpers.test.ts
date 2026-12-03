@@ -11,10 +11,11 @@ vi.mock("@lakeql/logger/console", () => ({
   error: vi.fn(),
 }))
 
-import { DataSourceError } from "@lakeql/datasource"
+import { DataSourceError, DataSourceValidationError } from "@lakeql/datasource"
 import { AuthScopeFailureType } from "@pothos/plugin-scope-auth"
 import { GraphQLError } from "graphql"
 
+import { BadUserInputError } from "../src/bad-user-input-error"
 import { DataSourceGraphQLError } from "../src/data-source-graphql-error"
 import {
   createPermission,
@@ -113,8 +114,37 @@ describe(handleErrorResponse, () => {
     const error = new DataSourceError("denied", "trino", "warehouse", "auth")
 
     const err = getGraphQLError(() => handleErrorResponse(error))
-    expect(err.originalError).toBeUndefined()
+    expect(err.cause).toBeUndefined()
     expect((err as DataSourceGraphQLError).dataSourceError).toBe(error)
+  })
+
+  it("sends a DataSourceValidationError as BAD_USER_INPUT with status 400", () => {
+    const error = new DataSourceValidationError(
+      "Invalid perPage value: 500. Must not exceed 100.",
+      { field: "perPage", value: 500 }
+    )
+
+    const err = getGraphQLError(() => handleErrorResponse(error))
+    expect(err).toBeInstanceOf(BadUserInputError)
+    expect(err.message).toBe("Invalid perPage value: 500. Must not exceed 100.")
+    expect(err.extensions).toStrictEqual({
+      code: "BAD_USER_INPUT",
+      field: "perPage",
+      http: { status: 400 },
+    })
+    // Without an originalError, Yoga does not mask it.
+    expect(err.cause).toBeUndefined()
+    expect((err as BadUserInputError).validationError).toBe(error)
+  })
+
+  it("leaves out field when the validation error has none", () => {
+    const err = getGraphQLError(() =>
+      handleErrorResponse(new DataSourceValidationError("bad sorting"))
+    )
+    expect(err.extensions).toStrictEqual({
+      code: "BAD_USER_INPUT",
+      http: { status: 400 },
+    })
   })
 
   it("wraps non-DataSourceError as UNKNOWN with status 500", () => {

@@ -1,8 +1,13 @@
-import { QueryExecutionError, TimeoutError } from "@lakeql/datasource"
+import {
+  DataSourceValidationError,
+  QueryExecutionError,
+  TimeoutError,
+} from "@lakeql/datasource"
 import { GraphQLError } from "graphql"
 import { describe, expect, it, vi } from "vitest"
 
 import { AuthorizationError } from "../src/authorization-error"
+import { BadUserInputError } from "../src/bad-user-input-error"
 import { DataSourceGraphQLError } from "../src/data-source-graphql-error"
 import { createErrorLoggingPlugin } from "../src/error-logging-plugin"
 
@@ -39,7 +44,7 @@ describe(createErrorLoggingPlugin, () => {
     const { logger, calls } = fakeLogger()
     const plugin = createErrorLoggingPlugin(logger)
     const err = new GraphQLError("Trino request timed out", {
-      originalError: new TimeoutError("Trino request timed out", "trino", "ds"),
+      cause: new TimeoutError("Trino request timed out", "trino", "ds"),
     })
 
     runWithErrors(plugin, [err])
@@ -53,7 +58,7 @@ describe(createErrorLoggingPlugin, () => {
     const { logger, calls } = fakeLogger()
     const plugin = createErrorLoggingPlugin(logger)
     const err = new GraphQLError("Access denied", {
-      originalError: new QueryExecutionError("Access denied", "trino", "ds"),
+      cause: new QueryExecutionError("Access denied", "trino", "ds"),
     })
 
     runWithErrors(plugin, [err])
@@ -75,7 +80,7 @@ describe(createErrorLoggingPlugin, () => {
     const onError = vi.fn<(context: unknown) => void>()
     const plugin = createErrorLoggingPlugin(logger, onError)
     const dsError = new TimeoutError("timed out", "trino", "ds")
-    const err = new GraphQLError("timed out", { originalError: dsError })
+    const err = new GraphQLError("timed out", { cause: dsError })
 
     runWithErrors(plugin, [err])
 
@@ -155,7 +160,7 @@ describe("createErrorLoggingPlugin with an AuthorizationError", () => {
       target,
     })
     const err = new GraphQLError(authError.message, {
-      originalError: authError,
+      cause: authError,
       path: ["salesOrders"],
     })
 
@@ -205,7 +210,7 @@ describe("createErrorLoggingPlugin with an AuthorizationError", () => {
     const plugin = createErrorLoggingPlugin(logger, onError)
     const authError = new AuthorizationError("forbidden", { target })
     const err = new GraphQLError(authError.message, {
-      originalError: authError,
+      cause: authError,
     })
 
     runWithErrors(plugin, [err])
@@ -272,7 +277,7 @@ describe("createErrorLoggingPlugin with a DataSourceGraphQLError", () => {
     const clientError = new DataSourceGraphQLError(dsError)
     // GraphQL wraps the thrown error and adds the path.
     const err = new GraphQLError(clientError.message, {
-      originalError: clientError,
+      cause: clientError,
       path: ["salesOrders"],
       extensions: clientError.extensions,
     })
@@ -305,5 +310,38 @@ describe("createErrorLoggingPlugin with a DataSourceGraphQLError", () => {
     expect(onError).toHaveBeenCalledWith(
       expect.objectContaining({ dataSourceError: dsError })
     )
+  })
+})
+
+describe("createErrorLoggingPlugin with a BadUserInputError", () => {
+  it("logs invalid input at warn level with the field", () => {
+    const { logger, calls } = recordingLogger()
+    const plugin = createErrorLoggingPlugin(logger)
+    const inputError = new BadUserInputError("Invalid page value: 0.", {
+      field: "page",
+      validationError: new DataSourceValidationError("Invalid page value: 0.", {
+        field: "page",
+      }),
+    })
+    const err = new GraphQLError(inputError.message, {
+      cause: inputError,
+      path: ["salesOrders"],
+      extensions: inputError.extensions,
+    })
+
+    runWithErrors(plugin, [err])
+
+    expect(calls).toStrictEqual([
+      {
+        level: "warn",
+        message: "Invalid page value: 0.",
+        metadata: {
+          code: "BAD_USER_INPUT",
+          path: "salesOrders",
+          category: "validation",
+          field: "page",
+        },
+      },
+    ])
   })
 })

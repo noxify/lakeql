@@ -6,7 +6,7 @@ import type {
   ReadValidationConfig,
   ResolveAuth,
 } from "@lakeql/datasource"
-import { DataSourceValidationError, validatePaging } from "@lakeql/datasource"
+import { validatePaging } from "@lakeql/datasource"
 import { calculatePageInfo } from "@lakeql/helpers/calculate-page-info"
 import type { QueryDialect } from "@lakeql/query-builder"
 import { generateQuery } from "@lakeql/query-builder"
@@ -110,10 +110,11 @@ export function createSqlReadStrategy(
 
       // 2. Reject adapter mismatch at read time
       if (input.sourceConfig.adapter !== dataSource.adapter) {
-        throw new DataSourceValidationError(
+        // A wiring error on the server, not invalid caller input: a plain
+        // Error, so the API masks it instead of showing it to the caller.
+        throw new Error(
           `Source config adapter "${input.sourceConfig.adapter}" does not match ` +
-            `bound data source adapter "${dataSource.adapter}"`,
-          { field: "adapter", value: input.sourceConfig.adapter }
+            `bound data source adapter "${dataSource.adapter}"`
         )
       }
 
