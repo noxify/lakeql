@@ -105,12 +105,27 @@ describe("fabric-obo build", () => {
     // Empty OBO exchange result → throw.
     expect(content).toContain("returned no access token")
 
-    // Exactly two AuthenticationError throws (missing assertion, empty exchange).
-    expect(content.match(/throw new AuthenticationError\(/gu)).toHaveLength(2)
+    // Three AuthenticationError throws: missing assertion, missing consent,
+    // empty exchange.
+    expect(content.match(/throw new AuthenticationError\(/gu)).toHaveLength(3)
 
     // Only the two legitimate pass-throughs remain as `return null`: a service
     // principal and a non-Fabric adapter. No silent credential fallback.
     expect(content.match(/return null/gu)).toHaveLength(2)
+  })
+
+  it("maps a rejected OBO exchange by its OAuth2 error code", () => {
+    const { ops } = fabricOboTemplate.build(context(fabricDeps))
+    const content =
+      ops.find((op): op is AddFileOp => op.type === "addFile")?.content ?? ""
+    // A rejected user token answers 401 and keeps the Azure error for the log.
+    expect(content).toContain(
+      'import { AuthorizationError } from "@lakeql/api/authorization-error"'
+    )
+    expect(content).toContain('if (code === "invalid_grant")')
+    expect(content).toContain('throw new AuthorizationError("unauthenticated"')
+    // Missing consent answers 403; anything else is re-thrown (masked 500).
+    expect(content).toContain('code === "consent_required"')
   })
 
   it("wires in the adapter-prefixed resolver import and property", () => {

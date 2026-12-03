@@ -140,3 +140,14 @@ describe(throwFirstError, () => {
     ).toThrow(AuthorizationError)
   })
 })
+
+describe("AuthorizationError detail", () => {
+  it("keeps the detail for logs without setting a cause", () => {
+    // A cause would make Yoga mask the error as "Unexpected error.".
+    const detail = new Error("token exchange rejected")
+    const error = new AuthorizationError("unauthenticated", { detail })
+
+    expect(error.detail).toBe(detail)
+    expect(error.cause).toBeUndefined()
+  })
+})

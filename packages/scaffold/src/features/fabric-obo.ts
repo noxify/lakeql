@@ -24,7 +24,11 @@ const AZURE_IDENTITY_VERSION = "4.14.1"
 const DEFAULT_OBO_SCOPE = "https://database.windows.net/.default"
 
 /** The OBO resolver, lifted verbatim from the fabric-only example. */
-const IMPERSONATION_RESOLVER = `import { OnBehalfOfCredential } from "@azure/identity"
+const IMPERSONATION_RESOLVER = `import {
+  AuthenticationError as AzureAuthenticationError,
+  OnBehalfOfCredential,
+} from "@azure/identity"
+import { AuthorizationError } from "@lakeql/api/authorization-error"
 import type { ImpersonationResolver } from "@lakeql/config"
 import { AuthenticationError } from "@lakeql/datasource"
 
@@ -54,8 +58,18 @@ import { env } from "./env"
  * row-level access. The thrown error surfaces to the client as a
  * \`PERMISSION_DENIED\` (HTTP 403) GraphQL error.
  *
+ * A rejected exchange is mapped by its OAuth2 error code. \`invalid_grant\`
+ * means the user token itself is expired, invalid or revoked: the client gets
+ * 401 \`UNAUTHENTICATED\` and should sign in again. \`interaction_required\`
+ * and \`consent_required\` mean the user has not consented: the client gets
+ * 403. Any other failure (for example a wrong client secret) is a server
+ * problem and is re-thrown, so the client gets a masked 500. In every case the
+ * Azure error is in the server log.
+ *
+ * @throws {AuthorizationError} If the user token is rejected (\`invalid_grant\`).
  * @throws {AuthenticationError} If a non-service-principal Fabric request has
- * no \`__rawToken\` to exchange, or if the OBO exchange yields no token.
+ * no \`__rawToken\` to exchange, if consent is missing, or if the OBO
+ * exchange yields no token.
  */
 export const fabricImpersonationResolver: ImpersonationResolver = async ({
   currentUser,
@@ -93,7 +107,32 @@ export const fabricImpersonationResolver: ImpersonationResolver = async ({
     userAssertionToken: userToken,
   })
 
-  const tokenResponse = await credential.getToken(env.OBO_FABRIC_SCOPE)
+  let tokenResponse
+  try {
+    tokenResponse = await credential.getToken(env.OBO_FABRIC_SCOPE)
+  } catch (error) {
+    const code =
+      error instanceof AzureAuthenticationError
+        ? error.errorResponse.error
+        : undefined
+    if (code === "invalid_grant") {
+      // The user token is expired, invalid or revoked: 401, sign in again.
+      throw new AuthorizationError("unauthenticated", {
+        scope: "impersonation",
+        detail: error,
+      })
+    }
+    if (code === "interaction_required" || code === "consent_required") {
+      throw new AuthenticationError(
+        "Fabric OBO: the user has not consented to the delegated permissions.",
+        adapter,
+        dataSource,
+        { cause: error }
+      )
+    }
+    // A server-side problem (configuration, network): masked 500, logged.
+    throw error
+  }
   if (!tokenResponse?.token) {
     // The OBO exchange succeeded structurally but returned no token. For an
     // authenticated human this is a failure, not a pass-through: fail closed

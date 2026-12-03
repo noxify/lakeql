@@ -34,6 +34,13 @@ node packages/create-app/dist/index.mjs fabric-obo-typecheck-smoke \
   --adapters fabric --ds-names fabric --auth mock \
   --target-dir examples --local --no-install --quiet
 
+```
+
+`examples/*` is not a workspace member (see the comment in `pnpm-workspace.yaml`). Add the throwaway app for this run only, then install:
+
+```bash
+# In pnpm-workspace.yaml, under packages:, add the line
+#   - examples/fabric-obo-typecheck-smoke
 pnpm install   # link the new workspace app's deps
 ```
 
@@ -47,7 +54,7 @@ The feature adds `@azure/identity` to `package.json`; reinstall so its types are
 
 ```bash
 cd examples/fabric-obo-typecheck-smoke
-pnpm exec lakeql-cli add fabric-obo
+node ../../packages/cli/dist/cli.mjs add fabric-obo
 cd ../..
 pnpm install
 cd examples/fabric-obo-typecheck-smoke
@@ -134,7 +141,7 @@ cd ../..
 rm -rf examples/fabric-obo-typecheck-smoke
 ```
 
-A `pnpm install` run against the (now-deleted) throwaway app can leave a stray `pnpm-lock.yaml` diff behind. If `git status` shows `pnpm-lock.yaml` modified afterward with no other changes intended, run `git checkout -- pnpm-lock.yaml` to revert it.
+A `pnpm install` run against the (now-deleted) throwaway app can leave a stray `pnpm-lock.yaml` diff behind. If `git status` shows `pnpm-lock.yaml` modified afterward with no other changes intended, run `git checkout -- pnpm-lock.yaml` to revert it. Revert the `pnpm-workspace.yaml` edit from step 2 the same way: `git checkout -- pnpm-workspace.yaml`, then `pnpm install`.
 
 ## Notes and gotchas
 
