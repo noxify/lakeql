@@ -9,6 +9,7 @@ import { logger as honoLogger } from "hono/logger"
 
 import type { ApiRuntimeConfig } from "./config"
 import { env } from "./env"
+import { REQUEST_ID_HEADER } from "./request-id"
 import { createYogaServer, serveYoga } from "./yoga"
 
 const generateUrl = (url: string, info: AddressInfo) =>
@@ -54,7 +55,21 @@ export const createApiServer = async (
   // healthCheckEndpoint lives behind the GraphQL route, which probes never hit.
   app.get(healthCheckEndpoint, (c) => c.text("OK"))
 
-  const middlewares = options.cors ? [cors(options.cors)] : []
+  // Browsers only let JavaScript read cross-origin response headers that are
+  // exposed, so expose the request id next to any headers the app lists.
+  const middlewares = options.cors
+    ? [
+        cors({
+          ...options.cors,
+          exposeHeaders: [
+            ...new Set([
+              ...(options.cors.exposeHeaders ?? []),
+              REQUEST_ID_HEADER,
+            ]),
+          ],
+        }),
+      ]
+    : []
 
   app.on(
     ["POST", "GET", "OPTIONS"],

@@ -34,6 +34,17 @@ export interface Context {
   identity: ResolvedIdentity | null
   /** Configured permission rules for technical users. */
   permissions: Permission[]
+  /**
+   * The id LakeQL generated for this request. Sent as the `x-request-id`
+   * response header, added to every error as `extensions.requestId`, and
+   * logged with each error.
+   */
+  requestId?: string
+  /**
+   * The caller's `x-request-id`, sanitized, when it sent a usable one. Logged
+   * only, never used as the request id.
+   */
+  clientRequestId?: string
   /** Custom resolver for read permission checks. */
   hasReadPermission?: ReadPermissionResolver
   /** Custom resolver for write permission checks. */

@@ -40,6 +40,10 @@ export interface ApiErrorContext {
   authorizationError?: AuthorizationError
   /** The GraphQL operation name, when available. */
   operationName?: string
+  /** The id LakeQL generated for the request, also in `extensions.requestId`. */
+  requestId?: string
+  /** The caller's sanitized `x-request-id`, when it sent one. */
+  clientRequestId?: string
 }
 
 /**
@@ -84,15 +88,38 @@ function authorizationErrorOf(
   return original instanceof AuthorizationError ? original : undefined
 }
 
+/** The request ids the request-id plugin put into the GraphQL context. */
+interface RequestIdsInContext {
+  requestId?: string
+  clientRequestId?: string
+}
+
+/** Reads the request ids from the execution's context, if any. */
+function requestIdsFrom(payload: unknown): RequestIdsInContext {
+  const context = (payload as { args?: { contextValue?: unknown } } | undefined)
+    ?.args?.contextValue as RequestIdsInContext | undefined
+  return {
+    requestId:
+      typeof context?.requestId === "string" ? context.requestId : undefined,
+    clientRequestId:
+      typeof context?.clientRequestId === "string"
+        ? context.clientRequestId
+        : undefined,
+  }
+}
+
 /** Log metadata for one error. Keys without a value are left out. */
 function metadataFor(
   error: GraphQLError,
   dsError: DataSourceError | undefined,
-  authError: AuthorizationError | undefined
+  authError: AuthorizationError | undefined,
+  ids: RequestIdsInContext
 ): Record<string, string | undefined> {
   const base = {
     code: (error.extensions?.code as string) ?? "UNKNOWN",
     path: error.path?.join("."),
+    requestId: ids.requestId,
+    clientRequestId: ids.clientRequestId,
   }
   const metadata = authError
     ? {
@@ -128,7 +155,8 @@ export function createErrorLoggingPlugin(
   onError?: ApiErrorHook
 ): Plugin {
   return {
-    onExecute() {
+    onExecute(payload) {
+      const ids = requestIdsFrom(payload)
       return {
         onExecuteDone({ result }) {
           // Streaming/incremental results are async iterables without a static
@@ -147,7 +175,7 @@ export function createErrorLoggingPlugin(
                 : "error"
 
             const entry = logger
-              .withMetadata(metadataFor(error, dsError, authError))
+              .withMetadata(metadataFor(error, dsError, authError, ids))
               .withError(authError ?? dsError ?? error)
 
             if (level === "error") {
@@ -166,6 +194,7 @@ export function createErrorLoggingPlugin(
                     dataSourceError: dsError,
                     authorizationError: authError,
                     operationName: undefined,
+                    ...ids,
                   })
                 ).catch(() => {
                   // Rejection ignored.

@@ -19,6 +19,8 @@ const server = defineApiConfig({
 
 The option shape is [Hono's CORS middleware](https://hono.dev/docs/middleware/builtin/cors) config, with `origin`, `allowMethods`, `allowHeaders`, `credentials`, and so on.
 
+LakeQL adds `x-request-id` to `exposeHeaders`, next to any headers you list. Browser code can then read the [request ID](/docs/api/customization/error-handling) of a response.
+
 ## Default
 
 When `cors` is omitted, CORS is **not** enabled. The GraphQL route is same-origin only, and no `Access-Control-Allow-Origin` header is sent. Set `origin` to opt in.
