@@ -100,6 +100,26 @@ pnpm exec vitest run <test-file>
 - Do not add shims, deprecated aliases, re-exports, or fallback paths for backward compatibility unless an active design explicitly requires it.
 - Update tasks and record validation results before declaring a slice complete.
 
+## Stacked Pull Requests
+
+Use a GitHub stack when a change builds on another open pull request, typically because both touch the same files. Each layer stays its own pull request with its own topic, Tegami note and validation. Independent changes still get their own pull request from `main`, outside any stack.
+
+Stacks use the `github/gh-stack` extension of the GitHub CLI (`gh extension install github/gh-stack`):
+
+```bash
+gh stack add <branch>          # new layer on top of the current branch
+gh stack link <pr> <pr> ...    # link open pull requests, bottom to top
+gh stack sync                  # rebase every layer onto main and push
+gh stack merge <stack> --squash
+```
+
+- Create a layer from the top branch of the stack, then open its pull request against the branch below.
+- Keep stacks short, usually two to four layers. A change to a lower layer rebases everything above it and reruns its checks.
+- `gh stack sync` force-pushes the stack branches with `--force-with-lease`. Ask before running it on a stack that someone else also pushes to.
+- `main` requires branches to be up to date. After another pull request lands on `main`, run `gh stack sync` before merging.
+- Merge with `gh stack merge <stack> --squash`, or from the stack view on GitHub. It merges every layer up to the chosen one, bottom to top, and either all of them land or none do. Always pass `--squash`; without it, `--yes` reuses the last merge method.
+- After the merge, update `main`, delete the local layer branches and run `gh stack unstack --local`.
+
 ## Release Notes and Tegami
 
 At feature-slice completion, determine whether the change is release-relevant:
