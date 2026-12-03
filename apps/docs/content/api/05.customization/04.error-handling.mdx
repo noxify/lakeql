@@ -41,6 +41,30 @@ A built-in Yoga plugin logs every execution error with a severity matched to its
 
 A denied field logs at `warn` with category `auth`, the `reason` (`unauthenticated` or `forbidden`), the failed `scope` and, for a permission scope, the `dataSource`, `catalog`, `schema` and `tableName` it checked. Keys without a value are left out.
 
+## Request IDs
+
+LakeQL gives every GraphQL request its own ID. The ID shows up in three places:
+
+- the `x-request-id` response header,
+- `extensions.requestId` on every error in the response,
+- the `requestId` key of every log entry for that request. A user can report the ID from an error response, and you can find the matching log entry by it.
+
+```json
+{
+  "errors": [
+    {
+      "message": "Permission denied",
+      "extensions": {
+        "code": "PERMISSION_DENIED",
+        "requestId": "7c1e9a52-0d4b-4f0e-9a51-3b2f6c8d1e47"
+      }
+    }
+  ]
+}
+```
+
+LakeQL always generates the ID itself. A caller can send its own `x-request-id` header, for example a gateway or a front end that traces its calls. LakeQL does not use that value as the ID. It logs it as `clientRequestId` next to `requestId`, so you can join both traces. The value is cut to 128 characters and limited to letters, digits and `_ . : @ / -`. It is never sent back. The `onError` hook receives both IDs as `requestId` and `clientRequestId`. Resolvers read them from the GraphQL context. With [CORS](/docs/api/customization/cors-configuration) enabled, LakeQL exposes the `x-request-id` header, so browser code can read it.
+
 ## The onError Hook
 
 Forward errors to external telemetry like OpenTelemetry, Sentry, or metrics without the package depending on any of them. Provide an `onError` hook on [`defineApiConfig`](/docs/api/server-setup/define-config):

@@ -13,6 +13,7 @@ import { assertEndpointSources } from "./endpoint-sources"
 import { env } from "./env"
 import { createErrorLoggingPlugin } from "./error-logging-plugin"
 import { entraIdIdentityResolver } from "./identity"
+import { createRequestIdPlugin, requestIdsOf } from "./request-id"
 import { loadEndpointSources, loadSchema } from "./schema"
 
 export interface ApiYoga {
@@ -52,9 +53,12 @@ export async function createYogaServer(
     context: async ({ request }) => {
       const currentUser = await resolveToken(request)
       const identity = currentUser ? await resolveIdentity(currentUser) : null
+      const ids = requestIdsOf(request)
 
       return {
         ...initContextCache(),
+        requestId: ids?.requestId,
+        clientRequestId: ids?.clientRequestId,
         currentUser: currentUser ?? null,
         identity,
         hasReadPermission: hasReadPermissionResolver,
@@ -84,9 +88,15 @@ export async function createYogaServer(
     maskedErrors: true,
     schema,
     ...yogaConfig,
-    // Keep LakeQL's error-logging plugin even when yogaConfig provides its own;
-    // set after the spread so user plugins are appended, not replaced.
+    // LakeQL assigns the request id itself (createRequestIdPlugin), so the
+    // header, error extensions and logs share one id. Set after the spread so
+    // yogaConfig cannot re-enable Yoga's own handling next to it.
+    requestId: false,
+    // Keep LakeQL's plugins even when yogaConfig provides its own; set after
+    // the spread so user plugins are appended, not replaced. The request-id
+    // plugin runs first so every later plugin sees the id.
     plugins: [
+      createRequestIdPlugin(),
       createErrorLoggingPlugin(logger, options.onError),
       ...(yogaConfig.plugins ?? []),
     ],

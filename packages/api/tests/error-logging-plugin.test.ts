@@ -21,10 +21,13 @@ function fakeLogger() {
 /** Invoke the plugin's onExecuteDone with a result carrying the given errors. */
 function runWithErrors(
   plugin: ReturnType<typeof createErrorLoggingPlugin>,
-  errors: GraphQLError[]
+  errors: GraphQLError[],
+  contextValue: Record<string, unknown> = {}
 ): void {
   // onExecute returns the { onExecuteDone } hook object.
-  const hooks = (plugin.onExecute as (args: unknown) => unknown)({}) as {
+  const hooks = (plugin.onExecute as (args: unknown) => unknown)({
+    args: { contextValue },
+  }) as {
     onExecuteDone: (payload: { result: { errors: GraphQLError[] } }) => void
   }
   hooks.onExecuteDone({ result: { errors } })
@@ -218,5 +221,40 @@ describe("createErrorLoggingPlugin with an AuthorizationError", () => {
     runWithErrors(plugin, [new GraphQLError("boom")])
 
     expect(calls[0]?.metadata).toStrictEqual({ code: "UNKNOWN" })
+  })
+})
+
+describe("createErrorLoggingPlugin with request ids", () => {
+  const ids = { requestId: "req-1", clientRequestId: "client-1" }
+
+  it("adds both request ids to the log metadata", () => {
+    const { logger, calls } = recordingLogger()
+    const plugin = createErrorLoggingPlugin(logger)
+
+    runWithErrors(plugin, [new GraphQLError("boom")], ids)
+
+    expect(calls[0]?.metadata).toStrictEqual({ code: "UNKNOWN", ...ids })
+  })
+
+  it("passes both request ids to the onError hook", () => {
+    const { logger } = recordingLogger()
+    const onError = vi.fn<(context: unknown) => void>()
+    const plugin = createErrorLoggingPlugin(logger, onError)
+
+    runWithErrors(plugin, [new GraphQLError("boom")], ids)
+
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining(ids))
+  })
+
+  it("leaves out a missing client request id", () => {
+    const { logger, calls } = recordingLogger()
+    const plugin = createErrorLoggingPlugin(logger)
+
+    runWithErrors(plugin, [new GraphQLError("boom")], { requestId: "req-1" })
+
+    expect(calls[0]?.metadata).toStrictEqual({
+      code: "UNKNOWN",
+      requestId: "req-1",
+    })
   })
 })

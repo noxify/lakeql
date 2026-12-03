@@ -38,6 +38,8 @@ export { createApiServer, startApiServer } from "./server"
 export { createYogaServer, serveYoga } from "./yoga"
 export { createErrorLoggingPlugin } from "./error-logging-plugin"
 export type { ApiErrorContext, ApiErrorHook } from "./error-logging-plugin"
+export { REQUEST_ID_HEADER } from "./request-id"
+export type { RequestIds } from "./request-id"
 export { AuthorizationError } from "./authorization-error"
 export type {
   AuthorizationErrorOptions,

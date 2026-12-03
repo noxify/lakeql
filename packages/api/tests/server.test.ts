@@ -60,4 +60,17 @@ describe(createApiServer, () => {
       "https://app.example.com"
     )
   })
+
+  it("exposes the request id header next to configured headers", async () => {
+    const { app } = await createApiServer({
+      cors: { origin: "https://app.example.com", exposeHeaders: ["x-custom"] },
+    })
+    const res = await app.request("/graphql", {
+      method: "POST",
+      headers: { origin: "https://app.example.com" },
+    })
+    expect(res.headers.get("access-control-expose-headers")).toBe(
+      "x-custom,x-request-id"
+    )
+  })
 })
