@@ -5,7 +5,11 @@ export default defineConfig({
     neverBundle: true,
   },
   dts: false,
-  entry: ["src/**/*.ts", "!src/**/interface.ts"],
+  // lakeql.config.ts is built too, so dist/ holds everything the server loads
+  // at startup. With the project root as `root`, dist/ mirrors the source
+  // layout: dist/lakeql.config.mjs and dist/src/**.
+  entry: ["src/**/*.ts", "!src/**/interface.ts", "lakeql.config.ts"],
+  root: ".",
   minify: true,
   tsconfig: "./tsconfig.json",
 })

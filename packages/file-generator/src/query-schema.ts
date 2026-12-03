@@ -14,6 +14,7 @@ import {
   builderInputRef,
   builderObjectRef,
   constStatement,
+  exportedConstStatement,
   expressionStatement,
   fieldsFunction,
   id,
@@ -249,7 +250,7 @@ function generateObjectRefs({
 }): ts.Node[] {
   return [
     ...Object.values(models).map((model) =>
-      constStatement(
+      exportedConstStatement(
         model.modelName,
         builderObjectRef(model.modelName, [typeRef(model.interfaceName)])
       )
@@ -349,10 +350,20 @@ function createReadPermission(): ts.ObjectLiteralExpression {
   ])
 }
 
+/**
+ * Requires BOTH a logged-in user and a passing read rule via `$all`. The
+ * builder's default strategy is `any`, so a flat scope map would let any
+ * authenticated user through even when `hasReadPermission` returns false.
+ */
 function createAuthScopes(): ts.ObjectLiteralExpression {
   return objectLiteral([
-    property("authorized", bool(true)),
-    property("readPermission", createReadPermission()),
+    property(
+      "$all",
+      objectLiteral([
+        property("authorized", bool(true)),
+        property("readPermission", createReadPermission()),
+      ])
+    ),
   ])
 }
 

@@ -32,6 +32,7 @@ vi.mock(import("@/commands/create-registry"), () => ({
 }))
 
 vi.mock(import("@lakeql/logger/console"), () => ({
+  warning: (message: string) => message,
   info: (message: string) => message,
   success: (message: string) => message,
 }))
@@ -213,14 +214,14 @@ describe("create-endpoint with code-first definition files", () => {
   })
 
   describe("--adapter", () => {
-    it("defaults to trino and says where the value came from", async () => {
+    it("defaults to trino without a config and says it was not checked", async () => {
       const filePath = await writeJson("endpoint.json", jsonDefinition)
 
       expect(await runCreate(filePath)).toBeUndefined()
 
       const lines = logSpy.mock.calls.map((call: unknown[]) => String(call[0]))
       expect(lines).toContain(
-        "adapter: trino (default, override with --adapter)"
+        "adapter: trino (default; not checked, --source-path skips lakeql.config.ts)"
       )
       const tree = await readTree(outputRoot)
       const config = Object.entries(tree).find(([name]) =>
@@ -229,13 +230,15 @@ describe("create-endpoint with code-first definition files", () => {
       expect(config).toContain('adapter: "trino"')
     })
 
-    it("passes an explicit adapter to the generated config", async () => {
+    it("passes an explicit adapter to the generated config without a config", async () => {
       const filePath = await writeJson("endpoint.json", jsonDefinition)
 
       expect(await runCreate(filePath, ["--adapter", "fabric"])).toBeUndefined()
 
       const lines = logSpy.mock.calls.map((call: unknown[]) => String(call[0]))
-      expect(lines).toContain("adapter: fabric (--adapter)")
+      expect(lines).toContain(
+        "adapter: fabric (--adapter; not checked, --source-path skips lakeql.config.ts)"
+      )
       const tree = await readTree(outputRoot)
       const config = Object.entries(tree).find(([name]) =>
         name.endsWith("config.ts")

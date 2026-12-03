@@ -13,8 +13,8 @@
     "clean:cache": "git clean -xdf .cache .turbo",
     "clean:dist": "git clean -xdf dist",
     "dev": "node --env-file=.env --import tsx ./src/index.ts",
-    "preview": "node --env-file=.env ./dist/index.mjs",
-    "start": "node ./dist/index.mjs",
+    "preview": "node --env-file=.env ./dist/src/index.mjs",
+    "start": "node ./dist/src/index.mjs",
     "typecheck": "tsc --noEmit",
     "cli": "lakeql-cli --env=.env"
   },

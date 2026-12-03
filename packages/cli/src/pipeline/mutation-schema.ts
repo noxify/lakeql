@@ -196,6 +196,7 @@ function generateRealResolverImports(
 ): ts.ImportDeclaration[] {
   const imports: ts.ImportDeclaration[] = [
     importNames("@lakeql/api/builder", ["builder"]),
+    importNames("@lakeql/api/helpers", ["handleErrorResponse"]),
     importNames("./config", ["sourceConfig", "storageConfig"]),
     ...endpointImports(["toColumns"]),
   ]
@@ -351,6 +352,29 @@ function getPrimitiveListMethod(innerType: string): string | undefined {
 }
 
 /**
+ * Requires BOTH a logged-in user and a passing write rule via `$all`, so a
+ * mutation is denied without a matching Mutation permission rule.
+ */
+function createWriteAuthScopes(): ts.ObjectLiteralExpression {
+  return objectLiteral([
+    property(
+      "$all",
+      objectLiteral([
+        property("authorized", bool(true)),
+        property(
+          "writePermission",
+          objectLiteral([
+            property("dataSource", access("sourceConfig", "dataSource")),
+            property("tableName", access("sourceConfig", "tableName")),
+            property("catalog", access("sourceConfig", "catalog")),
+            property("schema", access("sourceConfig", "schema")),
+          ])
+        ),
+      ])
+    ),
+  ])
+}
+/**
  * Generates the `builder.mutationFields` call with a real resolver
  * that validates input and calls executeWritePipeline.
  */
@@ -455,7 +479,28 @@ function generateRealMutationFields(
     ])
   )
 
-  resolverStatements.push(ts.factory.createExpressionStatement(writeCall))
+  // try { await writeStrategy.write(...) } catch (error) { handleErrorResponse(error) }
+  // maps DataSourceError to GraphQLError exactly like the query resolver.
+  resolverStatements.push(
+    ts.factory.createTryStatement(
+      ts.factory.createBlock(
+        [ts.factory.createExpressionStatement(writeCall)],
+        true
+      ),
+      ts.factory.createCatchClause(
+        ts.factory.createVariableDeclaration(id("error")),
+        ts.factory.createBlock(
+          [
+            ts.factory.createExpressionStatement(
+              call(id("handleErrorResponse"), [id("error")])
+            ),
+          ],
+          true
+        )
+      ),
+      undefined
+    )
+  )
 
   // return true
   // oxlint-disable-next-line unicorn/prefer-single-call
@@ -503,6 +548,7 @@ function generateRealMutationFields(
     methodCall("t", "boolean", [
       objectLiteral([
         property("args", objectLiteral([property("input", inputArg)], false)),
+        property("authScopes", createWriteAuthScopes()),
         property("resolve", resolver),
       ]),
     ])

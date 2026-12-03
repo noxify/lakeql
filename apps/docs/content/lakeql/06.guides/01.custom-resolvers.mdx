@@ -60,7 +60,7 @@ Declare the scopes the field needs through its `authScopes` option. Require an a
 ```ts
 builder.queryField("orderCount", (t) =>
   t.int({
-    authScopes: { authenticated: true },
+    authScopes: { authorized: true },
     resolve: async (_root, _args, context) => {
       // ...
       return count

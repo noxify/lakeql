@@ -80,6 +80,12 @@ describe("query-schema file generator", () => {
       expect(generatedCodeFromFactory.fileName).toBe("vitest_query-schema.ts")
     })
 
+    it("requires login AND read permission via $all", async () => {
+      const { text: code } = await buildSimpleQueryCode()
+      expect(code).toMatch(/authScopes: \{\s*\$all: \{\s*authorized: true,/u)
+      expect(code).toContain("readPermission: {")
+    })
+
     it("generates correct type imports", async () => {
       const { text: code } = await buildSimpleQueryCode()
       expect(code).toContain(
@@ -191,6 +197,13 @@ describe("query-schema file generator", () => {
       expect(code).toContain('"bigintField"')
       expect(code).toContain("SimpleSortOrder")
       expect(code).toContain("SortingInput")
+    })
+
+    it("exports the object ref of each model for schema extensions", async () => {
+      const { text: code } = await buildSimpleQueryCode()
+      expect(code).toContain(
+        'export const Simple = builder.objectRef<SimpleInterface>("Simple")'
+      )
     })
 
     it("generates object refs and Connection", async () => {

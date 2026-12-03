@@ -206,6 +206,25 @@ const DropdownMenuRadioItem = ({
   </MenuPrimitive.RadioItem>
 )
 
+/**
+ * A menu entry that is itself a link (`role="menuitem"` on an `<a>`), so
+ * keyboard and screen reader activation follow the link. Use it instead of a
+ * link nested inside {@link DropdownMenuItem}.
+ */
+const DropdownMenuLinkItem = ({
+  className,
+  ...props
+}: MenuPrimitive.LinkItem.Props) => (
+  <MenuPrimitive.LinkItem
+    data-slot="dropdown-menu-link-item"
+    className={cn(
+      "focus:bg-accent focus:text-accent-foreground data-highlighted:bg-accent data-highlighted:text-accent-foreground relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+      className
+    )}
+    {...props}
+  />
+)
+
 const DropdownMenuSeparator = ({
   className,
   ...props
@@ -239,6 +258,7 @@ export {
   DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuItem,
+  DropdownMenuLinkItem,
   DropdownMenuCheckboxItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,

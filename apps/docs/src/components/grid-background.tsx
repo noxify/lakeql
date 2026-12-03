@@ -95,7 +95,9 @@ export const GradientGridBackground: React.FC<GradientGridBackgroundProps> = ({
               <path
                 d={`M ${gridSize} 0 L 0 0 0 ${gridSize}`}
                 fill="none"
-                stroke={gridColor}
+                // A style, not the presentation attribute, so a CSS variable
+                // (for example a theme-dependent color) resolves everywhere.
+                style={{ stroke: gridColor }}
                 strokeWidth="1"
               />
             </pattern>

@@ -83,7 +83,7 @@ export const Rail = () => {
     >
       <SidebarHeader>
         <div className="flex items-center gap-2">
-          <LakeqlLogo className="size-6 shrink-0 group-data-[collapsible=icon]:hidden" />
+          <LakeqlLogo className="ml-1 size-6 shrink-0 group-data-[collapsible=icon]:hidden" />
         </div>
       </SidebarHeader>
       <SidebarContent>

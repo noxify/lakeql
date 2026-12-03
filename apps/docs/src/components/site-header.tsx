@@ -2,7 +2,7 @@
 
 import { SiGithub as Github } from "@icons-pack/react-simple-icons"
 import { cn } from "cn"
-import { Search } from "lucide-react"
+import { ArrowUpRight, Search } from "lucide-react"
 import { Space_Grotesk } from "next/font/google"
 import Link from "next/link"
 
@@ -73,6 +73,16 @@ export const SiteHeader = ({
             >
               Docs
             </Link>
+            <a
+              href="https://editor.lakeql.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-muted-foreground hover:text-foreground hidden items-center gap-1 rounded-md px-3 py-1.5 text-sm transition-colors sm:inline-flex"
+            >
+              Editor
+              <ArrowUpRight className="size-3.5" aria-hidden="true" />
+              <span className="sr-only">(opens in a new tab)</span>
+            </a>
           </nav>
         </div>
 

@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs"
+import { existsSync, readdirSync } from "node:fs"
 import path from "node:path"
 
 import type { AdapterFactory } from "@lakeql/datasource"
@@ -252,7 +252,10 @@ export async function loadConfig(
     })
   }
 
-  if (!configFile) {
+  // c12 reports the base path it searched (e.g. "<cwd>/lakeql.config") even
+  // when no file exists, so check the file itself. Otherwise the extension
+  // check below would report ".config" as an unsupported extension.
+  if (!configFile || !existsSync(configFile)) {
     throw new Error(
       `No config file found in "${cwd}". ` +
         `Expected one of: lakeql.config.ts, lakeql.config.mts, lakeql.config.js, lakeql.config.mjs.`

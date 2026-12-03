@@ -19,7 +19,7 @@ const adapters = [
     description:
       "A type-safe GraphQL-over-HTTP layer over Trino. No driver to install, with generated SQL and automatic field mapping.",
     href: "/docs/data-sources/trino",
-    accent: "from-pink-500/10 to-transparent",
+    accent: "from-pink-500/30 dark:from-pink-500/10 to-transparent",
     comingSoon: false,
   },
   {
@@ -28,7 +28,7 @@ const adapters = [
     description:
       "Unified type-safe GraphQL over Fabric warehouses and lakehouses, with request-scoped Entra ID identity and storage-agnostic access.",
     href: "/docs/data-sources/fabric",
-    accent: "from-emerald-500/10 to-transparent",
+    accent: "from-emerald-500/30 dark:from-emerald-500/10 to-transparent",
     comingSoon: false,
   },
   {
@@ -37,7 +37,7 @@ const adapters = [
     description:
       "Run sub-second analytical queries against ClickHouse clusters with native protocol batching.",
     href: "/docs/data-sources/clickhouse",
-    accent: "from-amber-500/10 to-transparent",
+    accent: "from-amber-500/30 dark:from-amber-500/10 to-transparent",
     comingSoon: true,
   },
   {
@@ -46,7 +46,7 @@ const adapters = [
     description:
       "Query local or in-memory DuckDB files and Parquet datasets directly from your app or CLI.",
     href: "/docs/data-sources/duckdb",
-    accent: "from-yellow-500/10 to-transparent",
+    accent: "from-yellow-500/30 dark:from-yellow-500/10 to-transparent",
     comingSoon: true,
   },
 ]

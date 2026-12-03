@@ -61,6 +61,7 @@ vi.mock(import("@/commands/create-registry"), () => ({
 }))
 
 vi.mock(import("@lakeql/logger/console"), () => ({
+  warning: (message: string) => message,
   info: (message: string) => message,
   success: (message: string) => message,
 }))

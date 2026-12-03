@@ -16,4 +16,4 @@ for await (const row of rows) {
 }
 ```
 
-`stream` accepts the same options as [`query`](/docs/packages/trino-client/executing-queries): `transform`, `impersonateAs`, and `signal`. Aborting the signal stops the generator and throws a `TrinoCancellationError` on the next pull.
+`stream` accepts the same options as [`query`](/docs/packages/trino-client/executing-queries): `transform`, `impersonateAs`, and `signal`. Aborting the signal stops the generator. The next pull, whether it needs another page or only the next buffered row, throws a `TrinoCancellationError`.

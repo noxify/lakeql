@@ -12,7 +12,9 @@ import { TableOfContents as RenounTableOfContents } from "@/components/toc"
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuLinkItem,
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu"
 import { useSidebar } from "./ui/sidebar"
@@ -83,17 +85,27 @@ function collectAllSectionIds(
   return ids
 }
 
+/** Landmark name, the same as the desktop table of contents. */
+const TOC_LANDMARK_LABEL = "On this page"
+
+/** Accessible name of the mobile table of contents button and menu. */
+const MOBILE_TOC_LABEL = "Table of contents"
+
 export const MobileTableOfContents = ({
   sections,
 }: DocsTableOfContentsProps) => {
   const allItemIds = collectAllSectionIds(sections)
   const activeHeading = useActiveItem(allItemIds)
-
   const { isMobile } = useSidebar()
-
-  const activeSectionTitle = activeHeading
-    ? findSectionTitle(sections, activeHeading)
+  const activeSection = activeHeading
+    ? findSection(sections, activeHeading)
     : undefined
+  // The visible text is the current section, so a screen reader alone could
+  // not tell this button opens the table of contents. The name keeps the
+  // visible text (WCAG 2.5.3) and says what the button is.
+  const triggerLabel = activeSection
+    ? `${MOBILE_TOC_LABEL}, current section: ${activeSection.title}`
+    : MOBILE_TOC_LABEL
 
   function renderSections(
     items: DocsTableOfContentsProps["sections"],
@@ -102,51 +114,58 @@ export const MobileTableOfContents = ({
     if (items.length === 0) {
       return null
     }
-
+    // `role="none"` keeps the nesting visual only: a menu may own only menu
+    // items and groups, so list markup would break the item count.
     return (
-      <ol
+      <div
+        role="none"
         className={cn("grid gap-1", {
           "ml-2 border-l pl-2": depth >= 1,
           "px-1.5": depth === 0,
         })}
       >
-        {items.map((section) => (
-          <li key={section.id} className="list-none">
-            <DropdownMenuItem className="p-0">
-              <a
+        {items.map((section) => {
+          const isActive = section.id === activeHeading
+          return (
+            <div key={section.id} role="none">
+              {/* The entry is the link itself, so Enter and screen reader
+                  activation navigate. A link nested in a menu item would not. */}
+              <DropdownMenuLinkItem
                 href={`#${section.id}`}
+                label={section.title}
+                closeOnClick
+                aria-current={isActive ? "location" : undefined}
                 className={cn(
-                  "focus:bg-accent focus:text-accent-foreground flex w-full items-start gap-2 rounded-sm px-1.5 py-1.5 outline-hidden",
-                  section.id === activeHeading &&
-                    "bg-accent text-accent-foreground"
+                  "flex w-full items-start gap-2 rounded-sm px-1.5 py-1.5",
+                  isActive && "bg-accent text-accent-foreground"
                 )}
               >
                 <span className="min-w-0 flex-1">
-                  {"jsx" in section && section.jsx !== undefined
-                    ? section.jsx
-                    : section.title}
+                  {sectionContent(section)}
                 </span>
                 <span className="relative top-0.5 flex items-center justify-center">
                   <CheckIcon
+                    aria-hidden="true"
                     className={cn(
                       "h-4 w-4",
-                      section.id === activeHeading ? "opacity-100" : "opacity-0"
+                      isActive ? "opacity-100" : "opacity-0"
                     )}
                   />
                 </span>
-              </a>
-            </DropdownMenuItem>
-            {section.children &&
-              section.children.length > 0 &&
-              renderSections(section.children, depth + 1)}
-          </li>
-        ))}
-      </ol>
+              </DropdownMenuLinkItem>
+              {section.children &&
+                section.children.length > 0 &&
+                renderSections(section.children, depth + 1)}
+            </div>
+          )
+        })}
+      </div>
     )
   }
 
   return (
-    <div
+    <nav
+      aria-label={TOC_LANDMARK_LABEL}
       className={cn(
         "bg-background sticky flex h-[calc(theme(height.12)+1px)] w-full items-center border-b px-2 transition-[top] duration-300 ease-in-out xl:hidden",
         {
@@ -157,13 +176,24 @@ export const MobileTableOfContents = ({
     >
       <div className="flex w-full items-center gap-2">
         <DropdownMenu>
-          <DropdownMenuTrigger className="ring-ring hover:bg-accent hover:text-accent-foreground data-[state=open]:bg-accent w-full rounded-md focus-visible:ring-2 focus-visible:outline-hidden">
+          <DropdownMenuTrigger
+            aria-label={triggerLabel}
+            className="ring-ring hover:bg-accent hover:text-accent-foreground data-[state=open]:bg-accent w-full rounded-md focus-visible:ring-2 focus-visible:outline-hidden"
+          >
             <div className="flex items-center gap-1.5 overflow-hidden px-2 py-1.5 text-left text-sm transition-all">
-              <SquareChartGanttIcon className="text-muted-foreground/50 h-4 w-4 shrink-0" />
+              <SquareChartGanttIcon
+                aria-hidden="true"
+                className="text-muted-foreground/50 h-4 w-4 shrink-0"
+              />
               <div className="line-clamp-1 flex-1 pr-2 font-medium">
-                {activeSectionTitle ?? "Table of contents"}
+                {activeSection
+                  ? sectionContent(activeSection)
+                  : MOBILE_TOC_LABEL}
               </div>
-              <ChevronsUpDown className="text-muted-foreground/50 h-4 w-4 shrink-0" />
+              <ChevronsUpDown
+                aria-hidden="true"
+                className="text-muted-foreground/50 h-4 w-4 shrink-0"
+              />
             </div>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -172,36 +202,41 @@ export const MobileTableOfContents = ({
             side="bottom"
             sideOffset={4}
           >
-            <div className="text-muted-foreground px-1.5 py-1 text-xs font-medium">
-              Table of contents
-            </div>
-            {renderSections(sections)}
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{MOBILE_TOC_LABEL}</DropdownMenuLabel>
+              {renderSections(sections)}
+            </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-    </div>
+    </nav>
   )
 }
 
-function findSectionTitle(
+type DocsSection = DocsTableOfContentsProps["sections"][number]
+
+/** The rendered title of a section: its JSX when present, else its text. */
+function sectionContent(section: DocsSection): ReactNode {
+  return "jsx" in section && section.jsx !== undefined
+    ? section.jsx
+    : section.title
+}
+
+function findSection(
   sections: DocsTableOfContentsProps["sections"],
   id: string
-): ReactNode | undefined {
+): DocsSection | undefined {
   for (const section of sections) {
     if (section.id === id) {
-      return "jsx" in section && section.jsx !== undefined
-        ? section.jsx
-        : section.title
+      return section
     }
-
     if (section.children) {
-      const childTitle = findSectionTitle(section.children, id)
-      if (childTitle) {
-        return childTitle
+      const child = findSection(section.children, id)
+      if (child) {
+        return child
       }
     }
   }
-
   return undefined
 }
 

@@ -110,7 +110,7 @@ export default async function DocsIndexPage() {
               {QUICK_LINKS.map((link) => {
                 const Icon = link.icon
                 const cardClasses =
-                  "group hover:border-brand/40 bg-card rounded-xl border border-black/10 p-4 transition-colors dark:border-white/10"
+                  "group hover:border-brand/80 dark:hover:border-brand/30 bg-card rounded-xl border border-black/20 p-4 transition-colors dark:border-white/10"
 
                 const content = (
                   <>

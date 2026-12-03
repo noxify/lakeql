@@ -651,3 +651,50 @@ describe("generateMutationSchema - required and read-only per level", () => {
     expect(meta).not.toContain("secret:")
   })
 })
+
+describe("generated mutation field authorization and error mapping", () => {
+  const models: Record<string, ModelResponse> = {
+    Shop_Orders: {
+      root: true,
+      modelName: "Shop_Orders",
+      interfaceName: "Shop_OrdersInterface",
+      fields: {
+        id: {
+          name: "id",
+          rawFieldName: "id",
+          interfaceType: "string",
+          graphqlType: "String",
+          graphqlTplType: "'String'",
+          isArray: false,
+          nullable: true,
+          filter: false,
+        },
+      },
+    },
+  }
+  const output = () =>
+    printNodes(
+      generate({
+        models,
+        mutationName: "createShopOrders",
+        mutationConfig: { loadStrategy: "full_load", basePath: "test/path" },
+      })
+    )
+
+  it("requires login and write permission via $all", () => {
+    const code = output()
+    expect(code).toContain("authScopes: {")
+    expect(code).toContain("$all: {")
+    expect(code).toContain("authorized: true")
+    expect(code).toContain("writePermission: {")
+    expect(code).toContain("dataSource: sourceConfig.dataSource")
+    expect(code).toContain("tableName: sourceConfig.tableName")
+  })
+
+  it("maps write errors through handleErrorResponse like queries", () => {
+    const code = output()
+    expect(code).toContain("handleErrorResponse")
+    expect(code).toMatch(/try \{\s*await writeStrategy\.write/u)
+    expect(code).toMatch(/catch \(error\) \{\s*handleErrorResponse\(error\)/u)
+  })
+})

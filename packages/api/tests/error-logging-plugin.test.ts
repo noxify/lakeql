@@ -79,6 +79,29 @@ describe(createErrorLoggingPlugin, () => {
     )
   })
 
+  it("swallows a synchronous throw from the onError hook", () => {
+    const { logger } = fakeLogger()
+    const onError = vi.fn<(context: unknown) => void>(() => {
+      throw new Error("telemetry down")
+    })
+    const plugin = createErrorLoggingPlugin(logger, onError)
+    expect(() =>
+      runWithErrors(plugin, [new GraphQLError("boom")])
+    ).not.toThrow()
+    expect(onError).toHaveBeenCalledOnce()
+  })
+
+  it("swallows a rejected promise from the onError hook", () => {
+    const { logger } = fakeLogger()
+    const onError = vi.fn<(context: unknown) => Promise<void>>(() =>
+      Promise.reject(new Error("telemetry down"))
+    )
+    const plugin = createErrorLoggingPlugin(logger, onError)
+    expect(() =>
+      runWithErrors(plugin, [new GraphQLError("boom")])
+    ).not.toThrow()
+  })
+
   it("does nothing when there are no errors", () => {
     const { logger, calls } = fakeLogger()
     const plugin = createErrorLoggingPlugin(logger)

@@ -12,12 +12,6 @@
   "vitest.nodeEnv": {
     "npm_lifecycle_event": "test"
   },
-  "[dotenv]": {
-    "editor.defaultFormatter": "foxundermoon.shell-format"
-  },
-  "[sql]": {
-    "editor.defaultFormatter": "mtxr.sqltools"
-  },
   "files.associations": {
     "*.css": "tailwindcss",
     "*.scss": "tailwindcss"

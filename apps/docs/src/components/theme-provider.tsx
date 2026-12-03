@@ -6,6 +6,25 @@ import {
 } from "better-themes/rsc"
 import * as React from "react"
 
+/**
+ * The theme that is actually shown, and a toggle between light and dark.
+ *
+ * `theme` is the stored choice and can be `"system"`, so comparing it with
+ * `"dark"` is wrong while the system is dark. This resolves `"system"` to the
+ * system preference first.
+ *
+ * @returns The shown theme (`"dark"`, `"light"`, or `undefined` before it is
+ *   known) and `toggleTheme`, which switches to the other one.
+ */
+export function useResolvedTheme() {
+  const { theme, systemTheme, setTheme } = useTheme()
+  const resolvedTheme = theme === "system" ? systemTheme : theme
+  const toggleTheme = React.useCallback(() => {
+    setTheme(resolvedTheme === "dark" ? "light" : "dark")
+  }, [resolvedTheme, setTheme])
+  return { resolvedTheme, toggleTheme }
+}
+
 const ThemeProvider = ({
   children,
   ...props
@@ -36,7 +55,7 @@ function isTypingTarget(target: EventTarget | null) {
 }
 
 const ThemeHotkey = () => {
-  const { theme, setTheme } = useTheme()
+  const { toggleTheme } = useResolvedTheme()
 
   React.useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -56,7 +75,7 @@ const ThemeHotkey = () => {
         return
       }
 
-      setTheme(theme === "dark" ? "light" : "dark")
+      toggleTheme()
     }
 
     window.addEventListener("keydown", onKeyDown)
@@ -64,7 +83,7 @@ const ThemeHotkey = () => {
     return () => {
       window.removeEventListener("keydown", onKeyDown)
     }
-  }, [theme, setTheme])
+  }, [toggleTheme])
 
   return null
 }

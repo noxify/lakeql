@@ -31,6 +31,12 @@ describe(opsForAuth, () => {
     expect(content).toContain("export const tokenResolver: TokenResolver")
   })
 
+  it("mock strategy returns human Entra ID claims for the default identity resolver", () => {
+    const content = authFileContent(opsForAuth("mock"))
+    expect(content).toContain('idtyp: "user"')
+    expect(content).toContain('preferred_username: "testuser"')
+  })
+
   it("mock strategy emits only the mock env vars", () => {
     const keys = authEnvKeys(opsForAuth("mock"))
 

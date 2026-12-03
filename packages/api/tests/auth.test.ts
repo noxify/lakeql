@@ -16,6 +16,7 @@ import {
   hasWritePermission,
   tokenResolver,
 } from "../src/auth"
+import { entraIdIdentityResolver } from "../src/identity"
 import type { Context } from "../src/types"
 
 const createContext = (overrides: Partial<Context> = {}): Context => ({
@@ -69,7 +70,26 @@ describe(tokenResolver, () => {
     })
 
     const result = await tokenResolver(req)
-    expect(result).toStrictEqual({ userName: "mock-user" })
+    expect(result).toStrictEqual({
+      idtyp: "user",
+      preferred_username: "mock-user",
+      userName: "mock-user",
+    })
+  })
+
+  it("returns claims the default identity resolver reads as a human user", async () => {
+    const req = new Request("http://localhost", {
+      headers: {
+        authorization: "test-token-123",
+        "x-username": "mock-user",
+      },
+    })
+
+    const result = await tokenResolver(req)
+    expect(entraIdIdentityResolver(result ?? {})).toStrictEqual({
+      isServicePrincipal: false,
+      userName: "mock-user",
+    })
   })
 
   it("returns user with fallback name when x-username header is missing", async () => {
@@ -80,7 +100,11 @@ describe(tokenResolver, () => {
     })
 
     const result = await tokenResolver(req)
-    expect(result).toStrictEqual({ userName: "###FALLBACK_MOCK_USER###" })
+    expect(result).toStrictEqual({
+      idtyp: "user",
+      preferred_username: "###FALLBACK_MOCK_USER###",
+      userName: "###FALLBACK_MOCK_USER###",
+    })
   })
 
   it("returns null when AUTH_MOCK is true but token does not match", async () => {

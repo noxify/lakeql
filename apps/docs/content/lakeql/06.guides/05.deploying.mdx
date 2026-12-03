@@ -25,3 +25,5 @@ LakeQL logs every execution error server-side. It also offers an [`onError`](/do
 ## Containers
 
 The project builds into a standard Node container image. Set the environment at runtime, expose the server port (default `4000`), and run the built entry point.
+
+The scaffolded `Dockerfile` builds in two stages. The runner stage copies only `dist`, the pruned `node_modules` and `package.json`, and starts `dist/src/index.mjs`. The build bundles `lakeql.config.ts` together with `src`, so `dist` holds `lakeql.config.mjs` next to `dist/src`. The entry file passes [`configDir`](/docs/api/server-setup/create-lakeql-app#options) one level above itself, so it finds `lakeql.config.ts` in development and `dist/lakeql.config.mjs` in the image, from any working directory.

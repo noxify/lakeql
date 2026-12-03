@@ -1,10 +1,10 @@
 ---
 title: Upgrade From 1.x
 navTitle: Upgrade From 1.x
-description: Migrate endpoint definitions, generated folders, GraphQL clients and package imports from LakeQL 1.x to 2.0.
+description: Migrate endpoint definitions, generated folders, GraphQL clients, permissions, the app build and package imports from LakeQL 1.x to 2.0.
 ---
 
-Endpoint definitions have no automatic migration. Work through the steps below for each project. They cover your definitions, the generated folders, your GraphQL clients and code that imports package exports directly.
+Endpoint definitions have no automatic migration. Work through the steps below for each project. They cover your definitions, the generated folders, your GraphQL clients, your permission rules, the app build and code that imports package exports directly.
 
 ## Migrate the Project
 
@@ -48,7 +48,7 @@ For a custom endpoint, the old folder holds an `endpoint.json` with `"version": 
   lakeql-cli create-endpoint --from-file ./definitions/orders.json
 </Command>
 
-Generated folders contain only `endpoint.ts` afterwards. For a Fabric data source, pass `--adapter fabric`. See [create-endpoint](/docs/cli/commands/create-endpoint).
+Generated folders contain only `endpoint.ts` afterwards. `create-endpoint` reads the adapter from the data source in `lakeql.config.ts` and fails when the data source is not configured. See [create-endpoint](/docs/cli/commands/create-endpoint).
 
 <Step>Update GraphQL clients</Step>
 
@@ -56,6 +56,22 @@ Two names change. Queries and fragments that use the old names fail.
 
 - A custom field keeps the name you wrote. `_id`, `value_` and `order__line` were exposed as `id`, `value` and `order_line` in 1.x. They are exposed as written in 2.0. Only `pull` sanitizes names, and the names of pulled tables do not change.
 - Nested types below the first level are named by path. A type that was `<Root>_Geo` is `<Root>_Shipping_Geo` when `geo` sits inside `shipping`. See [Nested Type Names](/docs/lakeql/endpoints/nested-fields#nested-type-names).
+
+<Step>Review permission rules</Step>
+
+Generated fields now enforce the documented [authorization model](/docs/api/authentication/authorization-model). A query needs a signed-in user and a passing read check, so a `Query` rule that does not match denies the read. A mutation needs a signed-in user and a matching `Mutation` rule, so writes without one are denied. Add `Mutation` rules for every user that writes. See [Permissions](/docs/api/authentication/permissions).
+
+If your project still has the 1.x mock token resolver in `src/auth.ts`, its user has no `idtyp` claim and counts as a service principal. Every read is then denied. Return `idtyp: "user"` and `preferred_username` next to `userName`, as the 2.0 template does.
+
+<Step>Bundle the config into the build</Step>
+
+The 2.0 template builds `lakeql.config.ts` into `dist/`, so a container needs only `dist`, `node_modules` and `package.json`. To move an existing project to that layout:
+
+1. In `tsdown.config.ts`, add `"lakeql.config.ts"` to `entry` and set `root: "."`. The build then writes `dist/lakeql.config.mjs` and `dist/src/**`.
+2. In `src/index.ts`, pass `configDir: path.dirname(import.meta.dirname)` to `createLakeQLApp`. It finds `lakeql.config.ts` in development and `dist/lakeql.config.mjs` in a build.
+3. Point `start`, `preview` and the Dockerfile `CMD` at `dist/src/index.mjs` instead of `dist/index.mjs`.
+
+See [Deploying](/docs/lakeql/guides/deploying#containers) and the [`configDir` option](/docs/api/server-setup/create-lakeql-app#options).
 
 <Step>Recreate tables with nested columns</Step>
 

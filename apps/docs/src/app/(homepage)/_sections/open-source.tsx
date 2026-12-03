@@ -8,7 +8,7 @@ import { buttonVariants } from "@/components/ui/button"
 const spaceGrotesk = Space_Grotesk({ subsets: ["latin"] })
 
 export const OpenSourceSection = () => (
-  <section className="bg-muted/40">
+  <section className="bg-muted/50 dark:bg-muted/40">
     <PageContainer className="py-24">
       <div className="mx-auto max-w-2xl text-center">
         <h2

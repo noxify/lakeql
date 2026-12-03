@@ -1,5 +1,5 @@
 import NextScript from "next/script"
-import React, { useId } from "react"
+import React from "react"
 import type { ContentSection, Section } from "renoun"
 
 import { Register } from "./register"
@@ -9,16 +9,20 @@ import tocScript from "./script"
 export type TableOfContentsSection = Section | ContentSection
 
 export interface TableOfContentsComponents {
-  /** Root navigation element. */
+  /** Root navigation element. Named by `aria-label`, not by the title. */
   Root: React.ComponentType<{
     children?: React.ReactNode
-    "aria-labelledby"?: string
+    "aria-label"?: string
   }>
 
-  /** Title heading. */
+  /**
+   * Visible title. Rendered `aria-hidden`: the root's `aria-label` names the
+   * navigation for assistive technology, and reader modes, which drop the
+   * link list, then drop the title too instead of showing it orphaned.
+   */
   Title: React.ComponentType<{
-    id?: string
     children?: React.ReactNode
+    "aria-hidden"?: React.AriaAttributes["aria-hidden"]
   }>
 
   /** Ordered list of items. */
@@ -51,6 +55,9 @@ export interface TableOfContentsProps {
   /** Optional content rendered after the section links. */
   children?: React.ReactNode
 }
+
+/** Accessible name of the table of contents navigation. */
+const TOC_LABEL = "On this page"
 
 const defaultComponents: TableOfContentsComponents = {
   Item: (props) => <li {...props} />,
@@ -140,7 +147,6 @@ export const TableOfContents = ({
   components = {},
   children,
 }: TableOfContentsProps) => {
-  const rootId = useId()
   const sectionIds = new Set<string>()
   const { Root, Title, List, Item, Link }: TableOfContentsComponents = {
     ...defaultComponents,
@@ -161,8 +167,8 @@ export const TableOfContents = ({
   }
 
   return (
-    <Root aria-labelledby={rootId}>
-      <Title id={rootId} />
+    <Root aria-label={TOC_LABEL}>
+      <Title aria-hidden="true" />
       {renderSections(filteredSections, 0, { Item, Link, List })}
       {children}
       <Register ids={[...sectionIds]} />

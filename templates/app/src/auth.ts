@@ -19,7 +19,12 @@ export const tokenResolver: TokenResolver = (request) => {
   }
 
   if (env.AUTH_MOCK && authHeader === env.AUTH_MOCK_TOKEN) {
+    // Entra ID-shaped human claims: the default identity resolver reads the
+    // user name from `preferred_username` and treats `idtyp: "user"` as a
+    // human, not a service principal.
     return {
+      idtyp: "user",
+      preferred_username: "testuser",
       userName: "testuser",
     }
   }

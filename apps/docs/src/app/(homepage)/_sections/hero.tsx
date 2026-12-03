@@ -132,7 +132,7 @@ export const HeroSection = () => (
         {/* Badge */}
         <span className="border-border bg-card/70 text-muted-foreground mb-7 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium backdrop-blur">
           <SparkleIcon className="text-brand size-3.5" />
-          New: Version 1.0 is now adapter agnostic
+          New in 2.0: the Endpoint Builder
         </span>
 
         {/* Heading */}

@@ -503,11 +503,19 @@ export async function executeWritePipeline(
           ),
           columns,
         }
-        await hiveManager.recreateTablePair(
-          latestDef,
-          allDef,
-          tableManagerOptions
-        )
+        try {
+          await hiveManager.recreateTablePair(
+            latestDef,
+            allDef,
+            tableManagerOptions
+          )
+        } catch (error) {
+          // Keep the new latest file out of the directory the old table still
+          // reads, and keep the failed write out of the history, so a retry
+          // does not append it twice.
+          await removeQuietly(storage, [latestFile, allPath])
+          throw error
+        }
 
         // Step 4: Delete old latest files ONLY after DDL succeeded
         if (oldLatestKeys.length > 0) {
@@ -545,6 +553,9 @@ export async function executeWritePipeline(
         output.extension
       )
 
+      // Files written to all.<ext>/ by this call, removed again when a
+      // full_load_append fails at the DDL step.
+      const allPaths: string[] = []
       for (const [partPath, groupRecords] of groups) {
         const groupOutput = await serializer.serialize(
           groupRecords,
@@ -554,6 +565,7 @@ export async function executeWritePipeline(
         await storage.upload(groupOutput.buffer, allPath, {
           contentType: groupOutput.contentType,
         })
+        allPaths.push(allPath)
       }
 
       if (loadStrategy === "full_load_append") {
@@ -589,11 +601,19 @@ export async function executeWritePipeline(
           ),
           columns,
         }
-        await hiveManager.recreateTablePair(
-          latestDef,
-          allDef,
-          tableManagerOptions
-        )
+        try {
+          await hiveManager.recreateTablePair(
+            latestDef,
+            allDef,
+            tableManagerOptions
+          )
+        } catch (error) {
+          // Keep the new latest file out of the directory the old table still
+          // reads, and keep the failed write out of the history, so a retry
+          // does not append it twice.
+          await removeQuietly(storage, [latestFile, ...allPaths])
+          throw error
+        }
 
         // Step 4: Delete old latest files ONLY after DDL succeeded
         if (oldLatestKeys.length > 0) {
@@ -622,6 +642,21 @@ export async function executeWritePipeline(
   }
 }
 
+/**
+ * Best-effort removal of the files uploaded by a failed write, so they do not
+ * stay next to the old files or in the history. A failed removal never
+ * replaces the DDL error the caller is about to rethrow.
+ */
+async function removeQuietly(
+  storage: StorageOperations,
+  keys: string[]
+): Promise<void> {
+  try {
+    await storage.deleteKeys(keys)
+  } catch {
+    // The caller reports the primary failure.
+  }
+}
 interface StrategyContext {
   storage: StorageOperations
   hiveManager: TableManager
@@ -637,8 +672,11 @@ interface StrategyContext {
 /**
  * full_load strategy: list old files → upload new → recreate table → delete old files
  *
+ * Not atomic: old and new files share one directory until the old ones are
+ * deleted, and the table is recreated by drop and create.
  * Old data is only deleted AFTER the full cycle (upload + DDL) succeeds.
- * If upload or DDL fails, old files are preserved (no data loss).
+ * If upload or DDL fails, old files are preserved (no data loss) and a new
+ * file already uploaded is removed again.
  * Listing before upload captures any orphans from prior failed runs (self-healing).
  */
 async function executeFullLoad(ctx: StrategyContext): Promise<void> {
@@ -671,7 +709,14 @@ async function executeFullLoad(ctx: StrategyContext): Promise<void> {
     columns,
   }
 
-  await hiveManager.recreateTable(tableDefinition, tableManagerOptions)
+  try {
+    await hiveManager.recreateTable(tableDefinition, tableManagerOptions)
+  } catch (error) {
+    // Remove the new file so it does not sit next to the old ones and show up
+    // as duplicates; the old files stay in place.
+    await removeQuietly(storage, [latestFile])
+    throw error
+  }
 
   // Step 4: Delete old files ONLY after DDL succeeded
   if (oldKeys.length > 0) {

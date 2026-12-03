@@ -66,4 +66,21 @@ describe("General Settings error state", () => {
 
     expect(invalidOf("Data source")).not.toBe("true")
   })
+
+  it("warns about the default fallback while the data source is empty", async () => {
+    const user = userEvent.setup()
+    render(<EndpointBuilder />)
+    const input = screen.getByLabelText("Data source")
+
+    // The hint is linked to the input, so assistive technology reads it too.
+    const hintId = input.getAttribute("aria-describedby") ?? ""
+    expect(
+      document.querySelector(`#${CSS.escape(hintId)}`)?.textContent
+    ).toMatch(/No data source set\..*named "default"/u)
+
+    await user.type(input, "warehouse")
+
+    expect(input.getAttribute("aria-describedby")).toBeNull()
+    expect(screen.queryByText(/No data source set/u)).toBeNull()
+  })
 })
