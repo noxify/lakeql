@@ -1,0 +1,1386 @@
+/**
+ * This oracle owns the promise that a `Where` filter keeps its meaning on the
+ * way to SQL: `generateQuery` compiles it into a `WHERE` that accepts the rows
+ * the filter accepts, binds every value, and `normalizeUserQuery` and
+ * `normalizeFilter` reshape it without changing it. It is checked on the
+ * compiled statement, with its parameters, and on the normalized filter. It
+ * owns `src/index.ts#createWhereBuilder`, which `generateQuery` runs once for
+ * both CTEs, and `#normalizeUserQuery` and `#normalizeFilter`.
+ *
+ * ```ts
+ * generateQuery({ userQuery: { total: { gte: "1", lte: "5" } }, … })
+ *   // → WHERE "total_col" >= $1 AND "total_col" <= $2: every operator holds
+ * generateQuery({ userQuery: { name: { like: "50%" } }, … })
+ *   // → WHERE "name" LIKE $1 ESCAPE '\' with $1 = '%50\%%': a % in the value is literal
+ * generateQuery({ userQuery: { name: { eq: null } }, … })
+ *   // → WHERE "name" IS NULL
+ * normalizeFilter(normalizeUserQuery({ AND: [{ a: …, b: … }] }))
+ *   // → { and: [{ and: [{ a: … }, { b: … }] }] }: lower case keys, one field per entry
+ * ```
+ *
+ * The compiled statement is only text, so the driver reads it back. It parses
+ * the `WHERE` of the `total_count` and the `records` CTE into a predicate
+ * and evaluates both on the same generated rows, with SQL's three-valued
+ * logic: a comparison with a bound null is unknown and rejects the row, so
+ * `"a" = NULL` does not mean `IS NULL`. A reader who trusts the SQL text
+ * alone would miss that, and would miss that a field's second operator is
+ * not in the text at all.
+ *
+ * Three parts decide the result. The field map renames API names to quoted
+ * columns. The normalizers split a multi-key object into one entry per field,
+ * and lower-case the group keys. The condition builder turns each entry into
+ * one comparison, groups into AND and OR, and drops an entry that carries no
+ * condition.
+ *
+ * - meaning: for every filter, with each group key in any case, any number of
+ *   operators per field, and every row, the `WHERE` of both CTEs accepts the
+ *   row exactly when the filter does. All keys of an object hold, all
+ *   operators of a field hold, a field with no operator is no condition, an
+ *   empty `and` accepts every row and an empty `or` none. `like` and `notLike`
+ *   mean "contains the value as written", so `%`, `_` and `\` in the value
+ *   are literal. `eq` with null means `IS NULL` and `neq` with null
+ *   means `IS NOT NULL`. Authority: `filtering.mdx` ("Field Operators",
+ *   "Combining Conditions"). Decision by Marcus Reinhardt (GitHub noxify),
+ *   2026-12-03: all operators of a field hold; group keys are case
+ *   insensitive; `like` escapes its wildcards; null comparisons are
+ *   `IS NULL`.
+ * - binding: for every filter, no value appears in the statement text, every
+ *   parameter is one of the values, and the statement binds two parameters
+ *   per operand (one per CTE), none for a null. Authority: `filtering.mdx`
+ *   "Bind Parameters".
+ * - normal form: for every filter, `normalizeFilter(normalizeUserQuery(w))`
+ *   has one `and` or `or` key at the root, lower-case group keys everywhere,
+ *   and each field alone in its entry. Authority: `normalizeFilter` JSDoc;
+ *   `filtering.mdx` "Combining Conditions". The group keys decision is
+ *   Marcus Reinhardt's (GitHub noxify), 2026-12-03.
+ * - meaning after normalizing: for every filter and row, the normalized
+ *   filter accepts the row exactly when the filter does. Authority:
+ *   `filtering.mdx`, "Equivalent at runtime".
+ * - purity: for every filter, `generateQuery`, `normalizeUserQuery` and
+ *   `normalizeFilter` return without throwing and leave the filter
+ *   unchanged. Decision by Marcus Reinhardt (GitHub noxify), 2026-12-03:
+ *   `generateQuery` normalizes the filter once and shares the result between
+ *   both CTEs.
+ *
+ * The grammar builds filters from field entries and group entries, with the
+ * group key in lower, upper or mixed case, nested three deep, and rows from
+ * a small alphabet of marked values with wildcard characters in it. Every
+ * value starts with `~`, a character that no generated SQL contains, so the
+ * binding law can look for it.
+ *
+ * Limits. An object inside an `or` group has one key: the tests make
+ * `or: [{ a, b }]` mean `a` OR `b`, and nothing says whether it should mean
+ * `a` AND `b`. Two group keys that differ only in case do not share one
+ * object. `in` and `notIn` lists are not empty. Rows have no null cells.
+ * The ordering operators compare by JavaScript string order, not by the
+ * engine's collation, and `[` in a value is not escaped for T-SQL. Sorting,
+ * paging and the selected columns belong to another oracle.
+ */
+import { differs, oracleProperty, pass } from "@tanstack/oracles"
+import type {
+  Observation,
+  OraclePropertyOptions,
+  Verdict,
+} from "@tanstack/oracles"
+import * as fc from "fast-check"
+
+import { generateQuery, normalizeFilter, normalizeUserQuery } from "../src"
+import type { Where } from "../src"
+import { testTrinoDialect } from "./test-dialect"
+
+type FieldName = "alpha" | "beta" | "gamma"
+type OpName =
+  | "eq"
+  | "neq"
+  | "lt"
+  | "lte"
+  | "gt"
+  | "gte"
+  | "in"
+  | "notIn"
+  | "like"
+  | "notLike"
+  | "isNull"
+  | "notNull"
+  | "ltNull"
+interface Op {
+  op: OpName
+  v: string[]
+}
+interface FieldEntry {
+  t: "field"
+  f: FieldName
+  ops: Op[]
+}
+interface GroupEntry {
+  t: "group"
+  k: "and" | "or"
+  c: "lower" | "upper" | "mixed"
+  items: Entry[][]
+}
+type Entry = FieldEntry | GroupEntry
+interface Row {
+  alpha: string
+  beta: string
+  gamma: string
+}
+interface History {
+  where: Entry[]
+  rows: Row[]
+}
+interface Plan {
+  where: Entry[]
+  rows: Row[]
+}
+interface Expected {
+  accepted: boolean[]
+  operands: number
+  rootKey: "and" | "or"
+  states: string[]
+}
+
+const VALUES = [
+  "~a",
+  "~b",
+  "~ab",
+  "~a%",
+  "~a_",
+  "~%",
+  "~_",
+  "~\\",
+  "~",
+] as const
+const FIELD_NAMES: FieldName[] = ["alpha", "beta", "gamma"]
+const COLUMNS: Record<FieldName, string> = {
+  alpha: "alpha_col",
+  beta: "beta",
+  gamma: 'ga"mma',
+}
+const FIELDS = FIELD_NAMES.map((name) => ({
+  column: COLUMNS[name],
+  name,
+  type: "String" as const,
+}))
+
+// ---------------------------------------------------------------------------
+// Grammar
+// ---------------------------------------------------------------------------
+
+const valueArb = fc.constantFrom(...VALUES)
+const opArb: fc.Arbitrary<Op> = fc.record({
+  op: fc.constantFrom(
+    "eq" as const,
+    "neq" as const,
+    "lt" as const,
+    "lte" as const,
+    "gt" as const,
+    "gte" as const,
+    "in" as const,
+    "notIn" as const,
+    "like" as const,
+    "notLike" as const,
+    "isNull" as const,
+    "notNull" as const,
+    "ltNull" as const
+  ),
+  v: fc.array(valueArb, { maxLength: 3, minLength: 1 }),
+})
+const fieldEntryArb: fc.Arbitrary<FieldEntry> = fc.record({
+  f: fc.constantFrom(...FIELD_NAMES),
+  ops: fc.array(opArb, { maxLength: 3 }),
+  t: fc.constant("field" as const),
+})
+const { entry: entryArb } = fc.letrec<{ entry: Entry; group: GroupEntry }>(
+  (tie) => ({
+    entry: fc.oneof(
+      { depthIdentifier: "entry", maxDepth: 3 },
+      fieldEntryArb,
+      tie("group")
+    ),
+    group: fc.record({
+      c: fc.constantFrom("lower" as const, "upper" as const, "mixed" as const),
+      items: fc.array(fc.array(tie("entry"), { maxLength: 3 }), {
+        maxLength: 3,
+      }),
+      k: fc.constantFrom("and" as const, "or" as const),
+      t: fc.constant("group" as const),
+    }),
+  })
+)
+const rowArb: fc.Arbitrary<Row> = fc.record({
+  alpha: valueArb,
+  beta: valueArb,
+  gamma: valueArb,
+})
+const historyArb: fc.Arbitrary<History> = fc.record({
+  rows: fc.array(rowArb, { maxLength: 4 }),
+  where: fc.array(entryArb, { maxLength: 3 }),
+})
+
+/** The key an operator is written under in a field's options. */
+function emittedKey(op: OpName): string {
+  if (op === "isNull") {
+    return "eq"
+  }
+  if (op === "notNull") {
+    return "neq"
+  }
+  return op === "ltNull" ? "lt" : op
+}
+
+/**
+ * Makes a legal filter: one entry per field and per group kind in an object,
+ * one operator per written key, and one key in an object inside an `or`.
+ */
+function resolveNode(entries: readonly Entry[], inOr: boolean): Entry[] {
+  const fields = new Set<string>()
+  const groups = new Set<string>()
+  const out: Entry[] = []
+  for (const entry of entries) {
+    if (entry.t === "field") {
+      if (fields.has(entry.f)) {
+        continue
+      }
+      fields.add(entry.f)
+      const keys = new Set<string>()
+      const ops = entry.ops.filter((op) => {
+        const key = emittedKey(op.op)
+        if (keys.has(key)) {
+          return false
+        }
+        keys.add(key)
+        return true
+      })
+      out.push({ ...entry, ops })
+    } else {
+      if (groups.has(entry.k)) {
+        continue
+      }
+      groups.add(entry.k)
+      out.push({
+        ...entry,
+        items: entry.items.map((item) => resolveNode(item, entry.k === "or")),
+      })
+    }
+  }
+  return inOr ? out.slice(0, 1) : out
+}
+
+function resolve(history: History): Plan {
+  return { rows: history.rows, where: resolveNode(history.where, false) }
+}
+
+// ---------------------------------------------------------------------------
+// The filter as the caller writes it
+// ---------------------------------------------------------------------------
+
+function groupKey(entry: GroupEntry): string {
+  if (entry.c === "lower") {
+    return entry.k
+  }
+  if (entry.c === "upper") {
+    return entry.k.toUpperCase()
+  }
+  return entry.k === "and" ? "And" : "Or"
+}
+
+function opValue(op: Op): unknown {
+  if (op.op === "isNull" || op.op === "notNull" || op.op === "ltNull") {
+    return null
+  }
+  return op.op === "in" || op.op === "notIn" ? [...op.v] : op.v[0]
+}
+
+function buildNode(entries: readonly Entry[]): Record<string, unknown> {
+  const node: Record<string, unknown> = {}
+  for (const entry of entries) {
+    if (entry.t === "field") {
+      const options: Record<string, unknown> = {}
+      for (const op of entry.ops) {
+        options[emittedKey(op.op)] = opValue(op)
+      }
+      node[entry.f] = options
+    } else {
+      node[groupKey(entry)] = entry.items.map((item) => buildNode(item))
+    }
+  }
+  return node
+}
+
+// ---------------------------------------------------------------------------
+// The model: what a filter accepts
+// ---------------------------------------------------------------------------
+
+function holds(op: Op, cell: string): boolean {
+  const [value = ""] = op.v
+  switch (op.op) {
+    case "eq": {
+      return cell === value
+    }
+    case "neq": {
+      return cell !== value
+    }
+    case "lt": {
+      return cell < value
+    }
+    case "lte": {
+      return cell <= value
+    }
+    case "gt": {
+      return cell > value
+    }
+    case "gte": {
+      return cell >= value
+    }
+    case "in": {
+      return op.v.includes(cell)
+    }
+    case "notIn": {
+      return !op.v.includes(cell)
+    }
+    case "like": {
+      return cell.includes(value)
+    }
+    case "notLike": {
+      return !cell.includes(value)
+    }
+    case "isNull": {
+      return false
+    }
+    default: {
+      return true
+    }
+  }
+}
+
+/** The condition of a node: undefined when it carries none. */
+function evalNode(entries: readonly Entry[], row: Row): boolean | undefined {
+  const conditions: boolean[] = []
+  for (const entry of entries) {
+    if (entry.t === "field") {
+      // A null with an operator other than eq and neq is no condition.
+      const counted = entry.ops.filter((op) => op.op !== "ltNull")
+      if (counted.length > 0) {
+        conditions.push(counted.every((op) => holds(op, row[entry.f])))
+      }
+    } else {
+      const items = entry.items
+        .map((item) => evalNode(item, row))
+        .filter((value): value is boolean => value !== undefined)
+      conditions.push(
+        entry.k === "and" ? items.every(Boolean) : items.some(Boolean)
+      )
+    }
+  }
+  return conditions.length === 0 ? undefined : conditions.every(Boolean)
+}
+
+function countOperands(entries: readonly Entry[]): number {
+  let total = 0
+  for (const entry of entries) {
+    if (entry.t === "field") {
+      for (const op of entry.ops) {
+        if (op.op === "in" || op.op === "notIn") {
+          total += op.v.length
+        } else if (
+          op.op !== "isNull" &&
+          op.op !== "notNull" &&
+          op.op !== "ltNull"
+        ) {
+          total += 1
+        }
+      }
+    } else {
+      for (const item of entry.items) {
+        total += countOperands(item)
+      }
+    }
+  }
+  return total
+}
+
+function collectFieldStates(entry: FieldEntry, states: Set<string>): void {
+  if (entry.f === "gamma") {
+    states.add("quoted column")
+  }
+  if (entry.ops.length === 0) {
+    states.add("empty field options")
+  }
+  if (entry.ops.length >= 2) {
+    states.add("multiple operators on one field")
+  }
+  for (const operator of entry.ops) {
+    if (operator.op === "isNull" || operator.op === "notNull") {
+      states.add("null comparison")
+    }
+    if (operator.op === "ltNull") {
+      states.add("null with a comparison operator")
+    }
+    if (operator.op === "in" || operator.op === "notIn") {
+      states.add("in list")
+    }
+    if (
+      (operator.op === "like" || operator.op === "notLike") &&
+      /[%_\\]/u.test(operator.v[0] ?? "")
+    ) {
+      states.add("like value with wildcard characters")
+    }
+  }
+}
+
+function collectStates(
+  entries: readonly Entry[],
+  states: Set<string>,
+  depth: number,
+  inItem: boolean
+): void {
+  if (
+    inItem &&
+    entries.some((entry) => entry.t === "field") &&
+    entries.some((entry) => entry.t === "group")
+  ) {
+    states.add("and item with a field and a group")
+  }
+  for (const entry of entries) {
+    if (entry.t === "field") {
+      collectFieldStates(entry, states)
+      continue
+    }
+    if (entry.c !== "lower") {
+      states.add(`${entry.c} case group key`)
+    }
+    if (entry.items.length === 0) {
+      states.add("empty group")
+    }
+    if (depth >= 1) {
+      states.add("nested groups")
+    }
+    for (const item of entry.items) {
+      collectStates(item, states, depth + 1, entry.k === "and")
+    }
+  }
+}
+
+function model(plan: Plan): Expected {
+  const states = new Set<string>()
+  collectStates(plan.where, states, 0, false)
+  if (plan.where.length === 0) {
+    states.add("no filter")
+  }
+  if (plan.where.length >= 2) {
+    states.add("root with several keys")
+  }
+  const [only] = plan.where
+  return {
+    accepted: plan.rows.map((row) => evalNode(plan.where, row) ?? true),
+    operands: countOperands(plan.where),
+    // A root that is a single group stays that group; anything else is
+    // wrapped in an and.
+    rootKey: plan.where.length === 1 && only?.t === "group" ? only.k : "and",
+    states: [...states],
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The driver: reads the compiled statement back
+// ---------------------------------------------------------------------------
+
+type Tri = boolean | null
+type Cells = Readonly<Record<string, string>>
+type Pred = (cells: Cells) => Tri
+
+interface Token {
+  kind: "id" | "param" | "str" | "num" | "op" | "punct" | "word"
+  text: string
+}
+
+function tokenize(text: string): Token[] {
+  const pattern =
+    /\s*(?:(?<id>"(?:[^"]|"")*")|(?<param>\$\d+)|(?<str>'(?:[^']|'')*')|(?<num>\d+)|(?<op><=|>=|!=|<>|=|<|>)|(?<punct>[(),])|(?<word>[A-Za-z_]+))/uy
+  const tokens: Token[] = []
+  let at = 0
+  while (at < text.length) {
+    pattern.lastIndex = at
+    const match = pattern.exec(text)
+    if (match === null) {
+      if (text.slice(at).trim() === "") {
+        break
+      }
+      throw new Error(
+        `cannot read the statement at: ${text.slice(at, at + 30)}`
+      )
+    }
+    at = pattern.lastIndex
+    const { id, param, str, num, op, punct, word } = match.groups ?? {}
+    if (id !== undefined) {
+      tokens.push({ kind: "id", text: id.slice(1, -1).replaceAll('""', '"') })
+    } else if (param !== undefined) {
+      tokens.push({ kind: "param", text: param.slice(1) })
+    } else if (str !== undefined) {
+      tokens.push({ kind: "str", text: str.slice(1, -1).replaceAll("''", "'") })
+    } else if (num !== undefined) {
+      tokens.push({ kind: "num", text: num })
+    } else if (op !== undefined) {
+      tokens.push({ kind: "op", text: op })
+    } else if (punct !== undefined) {
+      tokens.push({ kind: "punct", text: punct })
+    } else if (word !== undefined) {
+      tokens.push({ kind: "word", text: word.toLowerCase() })
+    }
+  }
+  return tokens
+}
+
+function triAnd(values: readonly Tri[]): Tri {
+  if (values.includes(false)) {
+    return false
+  }
+  return values.includes(null) ? null : true
+}
+function triOr(values: readonly Tri[]): Tri {
+  if (values.includes(true)) {
+    return true
+  }
+  return values.includes(null) ? null : false
+}
+
+function likeToRegExp(pattern: string, escape: string | undefined): RegExp {
+  let source = ""
+  for (let index = 0; index < pattern.length; index += 1) {
+    const char = pattern.charAt(index)
+    if (escape !== undefined && char === escape) {
+      index += 1
+      if (index >= pattern.length) {
+        throw new Error("a LIKE pattern ends with its escape character")
+      }
+      source += pattern.charAt(index).replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&")
+    } else if (char === "%") {
+      source += ".*"
+    } else if (char === "_") {
+      source += "."
+    } else {
+      source += char.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&")
+    }
+  }
+  return new RegExp(`^${source}$`, "su")
+}
+
+function compare(symbol: string, left: string, right: string): boolean {
+  switch (symbol) {
+    case "=": {
+      return left === right
+    }
+    case "!=":
+    case "<>": {
+      return left !== right
+    }
+    case "<": {
+      return left < right
+    }
+    case "<=": {
+      return left <= right
+    }
+    case ">": {
+      return left > right
+    }
+    default: {
+      return left >= right
+    }
+  }
+}
+
+/** Reads a `WHERE` clause of the compiled statement into a predicate. */
+function parseWhere(
+  text: string,
+  params: readonly unknown[],
+  columns: ReadonlyMap<string, string>
+): Pred {
+  const tokens = tokenize(text)
+  let at = 0
+  const peek = () => tokens[at]
+  const isWord = (word: string) =>
+    peek()?.kind === "word" && peek()?.text === word
+  const take = (kind: Token["kind"], expected?: string): Token => {
+    const token = tokens[at]
+    if (
+      token?.kind !== kind ||
+      (expected !== undefined && token.text !== expected)
+    ) {
+      throw new Error(
+        `expected ${expected ?? kind} but found ${token?.text ?? "the end"}`
+      )
+    }
+    at += 1
+    return token
+  }
+  const param = (): unknown => {
+    const index = Number(take("param").text)
+    if (index < 1 || index > params.length) {
+      throw new Error(`placeholder $${index} has no parameter`)
+    }
+    return params[index - 1]
+  }
+  const column = (token: Token): ((cells: Cells) => string) => {
+    const name = columns.get(token.text)
+    if (name === undefined) {
+      throw new Error(`unknown column ${token.text}`)
+    }
+    return (cells) => cells[name] ?? ""
+  }
+  const condition = (): Pred => {
+    const first = tokens[at]
+    if (first?.kind === "num") {
+      at += 1
+      const symbol = take("op").text
+      const right = take("num").text
+      const result = compare(symbol, first.text, right)
+      return () => result
+    }
+    const read = column(take("id"))
+    const negated = isWord("not")
+    if (negated) {
+      at += 1
+    }
+    if (isWord("in")) {
+      at += 1
+      take("punct", "(")
+      const values = [param()]
+      while (peek()?.text === ",") {
+        at += 1
+        values.push(param())
+      }
+      take("punct", ")")
+      return (cells) => {
+        if (values.includes(null)) {
+          return null
+        }
+        return values.includes(read(cells)) !== negated
+      }
+    }
+    if (isWord("like")) {
+      at += 1
+      const pattern = param()
+      let escape: string | undefined
+      if (isWord("escape")) {
+        at += 1
+        escape = take("str").text
+      }
+      return (cells) =>
+        typeof pattern === "string"
+          ? likeToRegExp(pattern, escape).test(read(cells))
+          : null
+    }
+    if (isWord("is")) {
+      at += 1
+      const not = isWord("not")
+      if (not) {
+        at += 1
+      }
+      if (!isWord("null")) {
+        throw new Error("only IS NULL and IS NOT NULL are read")
+      }
+      at += 1
+      return () => not
+    }
+    const symbol = take("op").text
+    const value = param()
+    return (cells) =>
+      typeof value === "string" ? compare(symbol, read(cells), value) : null
+  }
+  const primary = (): Pred => {
+    if (peek()?.text === "(" && peek()?.kind === "punct") {
+      at += 1
+      const inner = disjunction()
+      take("punct", ")")
+      return inner
+    }
+    return condition()
+  }
+  const negation = (): Pred => {
+    if (isWord("not")) {
+      at += 1
+      const inner = negation()
+      return (cells) => {
+        const value = inner(cells)
+        return value === null ? null : !value
+      }
+    }
+    return primary()
+  }
+  const conjunction = (): Pred => {
+    const parts = [negation()]
+    while (isWord("and")) {
+      at += 1
+      parts.push(negation())
+    }
+    return parts.length === 1
+      ? (parts[0] as Pred)
+      : (cells) => triAnd(parts.map((part) => part(cells)))
+  }
+  const disjunction = (): Pred => {
+    const parts = [conjunction()]
+    while (isWord("or")) {
+      at += 1
+      parts.push(conjunction())
+    }
+    return parts.length === 1
+      ? (parts[0] as Pred)
+      : (cells) => triOr(parts.map((part) => part(cells)))
+  }
+  const predicate = disjunction()
+  if (at !== tokens.length) {
+    throw new Error(`cannot read the statement at: ${tokens[at]?.text}`)
+  }
+  return predicate
+}
+
+/** The text after ` where ` in a part of the statement, or null. */
+function clauseOf(part: string): string | null {
+  const at = part.indexOf(" where ")
+  return at === -1 ? null : part.slice(at + " where ".length)
+}
+
+/** The `WHERE` text of the `total_count` and `records` CTEs, or null. */
+function whereClauses(sql: string): [string | null, string | null] {
+  const split = sql.indexOf('), "records" as (')
+  const total = sql.slice(0, split)
+  const records = sql.slice(split, sql.search(/ fetch first /iu))
+  return [clauseOf(total), clauseOf(records)]
+}
+
+function driver(
+  plan: Plan,
+  observe: (checkpoint: string, value: unknown) => void
+): void {
+  const filter = buildNode(plan.where)
+  observe("inputBefore", structuredClone(filter))
+  try {
+    const compiled = generateQuery<Record<string, unknown>>({
+      catalog: "c",
+      dialect: testTrinoDialect,
+      fields: FIELDS,
+      schema: "s",
+      selectFields: ["alpha"],
+      sorting: [],
+      table: "t",
+      userQuery: filter as Where,
+    })
+    observe("sql", compiled.sql)
+    observe("params", [...compiled.parameters])
+    const columns = new Map(FIELD_NAMES.map((name) => [COLUMNS[name], name]))
+    const [total, records] = whereClauses(compiled.sql)
+    for (const [checkpoint, clause] of [
+      ["acceptedTotal", total],
+      ["acceptedRecords", records],
+    ] as const) {
+      if (clause === null) {
+        observe(
+          checkpoint,
+          plan.rows.map(() => true)
+        )
+      } else {
+        const predicate = parseWhere(clause, compiled.parameters, columns)
+        observe(
+          checkpoint,
+          plan.rows.map((row) => predicate({ ...row }) === true)
+        )
+      }
+    }
+  } catch (error) {
+    observe("threw", `generateQuery: ${String(error)}`)
+    return
+  }
+  try {
+    observe(
+      "normalized",
+      structuredClone(normalizeFilter(normalizeUserQuery(filter as Where)))
+    )
+  } catch (error) {
+    observe("threw", `normalize: ${String(error)}`)
+    return
+  }
+  observe("threw", null)
+  observe("inputAfter", filter)
+}
+
+// ---------------------------------------------------------------------------
+// The checks
+// ---------------------------------------------------------------------------
+
+function observed(
+  observations: readonly Observation[],
+  checkpoint: string
+): unknown {
+  return observations.find((entry) => entry.checkpoint === checkpoint)?.value
+}
+
+function threwVerdict(
+  law: string,
+  observations: readonly Observation[]
+): Verdict | undefined {
+  return differs(
+    "threw",
+    law,
+    observed(observations, "threw") ?? null,
+    null,
+    "production threw, or its statement could not be read"
+  )
+}
+
+/** The same filter, read straight from the normalized object. */
+function evalRaw(node: unknown, row: Row): boolean | undefined {
+  if (typeof node !== "object" || node === null) {
+    return undefined
+  }
+  const conditions: boolean[] = []
+  for (const [key, value] of Object.entries(node)) {
+    const lower = key.toLowerCase()
+    if (lower === "and" || lower === "or") {
+      const items = (Array.isArray(value) ? value : [])
+        .map((item: unknown) => evalRaw(item, row))
+        .filter((item): item is boolean => item !== undefined)
+      conditions.push(
+        lower === "and" ? items.every(Boolean) : items.some(Boolean)
+      )
+    } else if (typeof value === "object" && value !== null) {
+      const ops: boolean[] = []
+      for (const [name, operand] of Object.entries(value)) {
+        const cell = row[key as FieldName]
+        if (operand === null) {
+          if (name === "eq") {
+            ops.push(false)
+          } else if (name === "neq") {
+            ops.push(true)
+          }
+        } else if (operand !== undefined) {
+          const list = Array.isArray(operand) ? (operand as string[]) : []
+          ops.push(
+            holds(
+              {
+                op: name as OpName,
+                v: Array.isArray(operand) ? list : [String(operand)],
+              },
+              cell
+            )
+          )
+        }
+      }
+      if (ops.length > 0) {
+        conditions.push(ops.every(Boolean))
+      }
+    }
+  }
+  return conditions.length === 0 ? undefined : conditions.every(Boolean)
+}
+
+function shapeProblem(
+  node: unknown,
+  path: string,
+  root: boolean
+): string | null {
+  if (typeof node !== "object" || node === null || Array.isArray(node)) {
+    return `${path} is not an object`
+  }
+  const entries = Object.entries(node)
+  const logical = entries.filter(([key]) =>
+    ["and", "or"].includes(key.toLowerCase())
+  )
+  if (root && (entries.length !== 1 || logical.length !== 1)) {
+    return `${path} does not have exactly one and or or key`
+  }
+  if (!root && entries.length > 1 && logical.length !== entries.length) {
+    return `${path} holds a field next to other keys`
+  }
+  for (const [key, value] of entries) {
+    if (["and", "or"].includes(key.toLowerCase())) {
+      if (key !== key.toLowerCase()) {
+        return `${path}.${key} is not lower case`
+      }
+      if (!Array.isArray(value)) {
+        return `${path}.${key} is not an array`
+      }
+      for (const [index, item] of value.entries()) {
+        const problem = shapeProblem(item, `${path}.${key}[${index}]`, false)
+        if (problem !== null) {
+          return problem
+        }
+      }
+    }
+  }
+  return null
+}
+
+function checkMeaning(
+  _plan: Plan,
+  observations: readonly Observation[],
+  expected: Expected
+): Verdict {
+  return (
+    threwVerdict("meaning", observations) ??
+    differs(
+      "acceptedTotal",
+      "meaning",
+      observed(observations, "acceptedTotal"),
+      expected.accepted,
+      "the WHERE of the total_count CTE accepts other rows than the filter"
+    ) ??
+    differs(
+      "acceptedRecords",
+      "meaning",
+      observed(observations, "acceptedRecords"),
+      expected.accepted,
+      "the WHERE of the records CTE accepts other rows than the filter"
+    ) ??
+    pass
+  )
+}
+
+function checkBinding(
+  _plan: Plan,
+  observations: readonly Observation[],
+  expected: Expected
+): Verdict {
+  const sql = observed(observations, "sql")
+  const params = observed(observations, "params")
+  return (
+    threwVerdict("binding", observations) ??
+    differs(
+      "sql",
+      "binding",
+      typeof sql === "string" && sql.includes("~"),
+      false,
+      "a value appears in the statement text"
+    ) ??
+    differs(
+      "params",
+      "binding",
+      Array.isArray(params) ? params.length : -1,
+      expected.operands * 2,
+      "the statement binds another number of parameters than the operands"
+    ) ??
+    differs(
+      "params",
+      "binding",
+      Array.isArray(params) &&
+        params.every(
+          (value) => typeof value === "string" && value.includes("~")
+        ),
+      true,
+      "a parameter is not one of the values"
+    ) ??
+    pass
+  )
+}
+
+function checkShape(
+  _plan: Plan,
+  observations: readonly Observation[],
+  expected: Expected
+): Verdict {
+  const normalized = observed(observations, "normalized")
+  return (
+    threwVerdict("normal form", observations) ??
+    differs(
+      "normalized",
+      "normal form",
+      typeof normalized === "object" && normalized !== null
+        ? Object.keys(normalized)
+        : null,
+      [expected.rootKey],
+      "the root of the normalized filter is not the one the filter has"
+    ) ??
+    differs(
+      "normalized",
+      "normal form",
+      shapeProblem(observed(observations, "normalized"), "normalized", true),
+      null,
+      "the normalized filter is not in normal form"
+    ) ??
+    pass
+  )
+}
+
+function checkNormalizedMeaning(
+  plan: Plan,
+  observations: readonly Observation[],
+  expected: Expected
+): Verdict {
+  const normalized = observed(observations, "normalized")
+  return (
+    threwVerdict("meaning after normalizing", observations) ??
+    differs(
+      "normalized",
+      "meaning after normalizing",
+      plan.rows.map((row) => evalRaw(normalized, row) ?? true),
+      expected.accepted,
+      "the normalized filter accepts other rows than the filter"
+    ) ??
+    pass
+  )
+}
+
+function checkPurity(
+  _plan: Plan,
+  observations: readonly Observation[]
+): Verdict {
+  return (
+    threwVerdict("purity", observations) ??
+    differs(
+      "inputAfter",
+      "purity",
+      observed(observations, "inputAfter"),
+      observed(observations, "inputBefore"),
+      "a call changed the filter"
+    ) ??
+    pass
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Constructed histories and calibrations
+// ---------------------------------------------------------------------------
+
+const ROWS: Row[] = [
+  { alpha: "~a", beta: "~b", gamma: "~ab" },
+  { alpha: "~ab", beta: "~a%", gamma: "~a_" },
+  { alpha: "~%", beta: "~_", gamma: "~\\" },
+  { alpha: "~", beta: "~b", gamma: "~a" },
+]
+const field = (f: FieldName, ops: Op[]): FieldEntry => ({ f, ops, t: "field" })
+const op = (name: OpName, ...v: string[]): Op => ({
+  op: name,
+  v: v.length === 0 ? ["~"] : v,
+})
+const group = (
+  k: "and" | "or",
+  c: "lower" | "upper" | "mixed",
+  ...items: Entry[][]
+): GroupEntry => ({ c, items, k, t: "group" })
+
+const constructed = [
+  {
+    enters: ["multiple operators on one field", "empty field options"],
+    history: (): History => ({
+      rows: ROWS,
+      where: [
+        field("alpha", [op("gte", "~a"), op("lte", "~ab")]),
+        field("beta", []),
+      ],
+    }),
+    name: "several operators and empty options",
+  },
+  {
+    enters: ["like value with wildcard characters"],
+    history: (): History => ({
+      rows: ROWS,
+      where: [
+        field("alpha", [op("like", "~a%")]),
+        field("beta", [op("notLike", "~_")]),
+      ],
+    }),
+    name: "like with wildcard characters",
+  },
+  {
+    enters: ["null comparison"],
+    history: (): History => ({
+      rows: ROWS,
+      where: [field("alpha", [op("notNull"), op("gt", "~")])],
+    }),
+    name: "null comparisons",
+  },
+  {
+    enters: ["null comparison"],
+    history: (): History => ({
+      rows: ROWS,
+      where: [field("beta", [op("isNull")])],
+    }),
+    name: "is null",
+  },
+  {
+    enters: ["upper case group key", "mixed case group key", "nested groups"],
+    history: (): History => ({
+      rows: ROWS,
+      where: [
+        group(
+          "and",
+          "upper",
+          [field("alpha", [op("eq", "~a")])],
+          [group("or", "mixed", [field("beta", [op("eq", "~b")])])]
+        ),
+      ],
+    }),
+    name: "upper and mixed case group keys",
+  },
+  {
+    enters: ["and item with a field and a group"],
+    history: (): History => ({
+      rows: ROWS,
+      where: [
+        group("and", "lower", [
+          field("alpha", [op("eq", "~a")]),
+          group(
+            "or",
+            "lower",
+            [field("beta", [op("eq", "~b")])],
+            [field("gamma", [op("eq", "~ab")])]
+          ),
+        ]),
+      ],
+    }),
+    name: "a field and a group in one item",
+  },
+  {
+    enters: ["empty group"],
+    history: (): History => ({
+      rows: ROWS,
+      where: [group("or", "lower"), group("and", "upper")],
+    }),
+    name: "empty groups",
+  },
+  {
+    enters: ["in list", "quoted column"],
+    history: (): History => ({
+      rows: ROWS,
+      where: [
+        field("gamma", [op("in", "~ab", "~a")]),
+        field("alpha", [op("notIn", "~%")]),
+      ],
+    }),
+    name: "in lists and a quoted column",
+  },
+  {
+    enters: ["empty field options", "null with a comparison operator"],
+    history: (): History => ({
+      rows: ROWS,
+      where: [
+        group(
+          "or",
+          "lower",
+          [field("alpha", [])],
+          [field("beta", [op("ltNull"), op("eq", "~b")])]
+        ),
+      ],
+    }),
+    name: "empty options and a null in an or item",
+  },
+  {
+    enters: ["no filter"],
+    history: (): History => ({ rows: ROWS, where: [] }),
+    name: "no filter",
+  },
+  {
+    enters: ["root with several keys"],
+    history: (): History => ({
+      rows: ROWS,
+      where: [
+        field("alpha", [op("neq", "~%")]),
+        field("beta", [op("lt", "~b")]),
+        field("gamma", [op("gt", "~")]),
+      ],
+    }),
+    name: "root with several keys",
+  },
+] as const
+
+const states = [
+  "multiple operators on one field",
+  "empty field options",
+  "like value with wildcard characters",
+  "null comparison",
+  "null with a comparison operator",
+  "upper case group key",
+  "mixed case group key",
+  "nested groups",
+  "and item with a field and a group",
+  "empty group",
+  "in list",
+  "quoted column",
+  "no filter",
+  "root with several keys",
+]
+
+const shared = {
+  driver,
+  histories: {
+    arbitrary: historyArb,
+    constructed: constructed.map((item) => ({
+      build: item.history,
+      enters: [...item.enters],
+      name: item.name,
+    })),
+    fixedSeeds: [20_261_203],
+    runs: 60,
+    states,
+  },
+  model,
+  reached: (_plan: Plan, _trace: readonly Observation[], expected: Expected) =>
+    expected.states,
+  resolve,
+} satisfies Partial<OraclePropertyOptions<History, Expected, Plan>>
+
+function withValue(
+  trace: readonly Observation[],
+  checkpoint: string,
+  value: (old: unknown) => unknown
+): readonly Observation[] {
+  return trace.map((item) =>
+    item.checkpoint === checkpoint
+      ? { ...item, value: value(item.value) }
+      : item
+  )
+}
+
+const lawLimits =
+  "An object inside an or group has one key. Two group keys that differ only in case do not share an object. in lists are not empty. Rows have no null cells. Ordering compares by JavaScript string order. A [ in a value is not escaped for T-SQL."
+
+oracleProperty<History, Expected, Plan>({
+  ...shared,
+  calibrations: [
+    {
+      corrupt: (trace, plan) =>
+        plan.rows.length === 0
+          ? undefined
+          : withValue(trace, "acceptedTotal", (old) =>
+              (old as boolean[]).map((flag, index) =>
+                index === 0 ? !flag : flag
+              )
+            ),
+      history: { constructed: "several operators and empty options" },
+      law: "meaning",
+      name: "the first row is wrongly decided",
+    },
+    {
+      corrupt: (trace, plan) =>
+        plan.rows.length === 0
+          ? undefined
+          : withValue(trace, "acceptedRecords", (old) =>
+              (old as boolean[]).map((flag, index) =>
+                index === 1 ? !flag : flag
+              )
+            ),
+      history: { constructed: "like with wildcard characters" },
+      law: "meaning",
+      name: "the records CTE disagrees",
+    },
+  ],
+  check: checkMeaning,
+  id: "query-filter meaning",
+  law: {
+    authority:
+      "apps/docs/content/packages/02.query-builder/01.filtering.mdx: Field Operators and Combining Conditions. Decision by Marcus Reinhardt (GitHub noxify), 2026-12-03: all operators of a field hold, group keys are case insensitive, like escapes its wildcards, eq and neq with null are IS NULL and IS NOT NULL.",
+    limits: lawLimits,
+    statement:
+      "For every filter, row and number of operators per field, the WHERE of both CTEs accepts the row exactly when the filter does: all keys of an object and all operators of a field hold, a field with no operator is no condition, an empty and accepts everything and an empty or nothing, like means contains the value as written, and a null with eq or neq means IS NULL or IS NOT NULL.",
+  },
+  owns: ["src/index.ts#createWhereBuilder"],
+})
+
+oracleProperty<History, Expected, Plan>({
+  ...shared,
+  calibrations: [
+    {
+      corrupt: (trace) =>
+        withValue(trace, "params", (old) => [...(old as unknown[]), "~extra"]),
+      history: { constructed: "like with wildcard characters" },
+      law: "binding",
+      name: "a parameter too many",
+    },
+    {
+      corrupt: (trace) =>
+        withValue(trace, "sql", (old) => `${String(old)} /* ~a */`),
+      history: { constructed: "like with wildcard characters" },
+      law: "binding",
+      name: "a value in the statement text",
+    },
+  ],
+  check: checkBinding,
+  id: "query-filter binding",
+  law: {
+    authority:
+      "apps/docs/content/packages/02.query-builder/01.filtering.mdx: Bind Parameters, filter values never become part of the statement text.",
+    limits: lawLimits,
+    statement:
+      "For every filter, no value appears in the statement text, every parameter is one of the values, and the statement binds two parameters per operand, one for each CTE, and none for a null.",
+  },
+  owns: ["src/index.ts#createWhereBuilder"],
+})
+
+oracleProperty<History, Expected, Plan>({
+  ...shared,
+  calibrations: [
+    {
+      corrupt: (trace) =>
+        withValue(trace, "normalized", () => ({
+          and: [{ alpha: { eq: "~a" }, beta: { eq: "~b" } }],
+        })),
+      history: { constructed: "root with several keys" },
+      law: "normal form",
+      name: "two fields share an entry",
+    },
+    {
+      corrupt: (trace) => withValue(trace, "normalized", () => ({ AND: [] })),
+      history: { constructed: "root with several keys" },
+      law: "normal form",
+      name: "an upper case group key",
+    },
+  ],
+  check: checkShape,
+  id: "query-filter normal form",
+  law: {
+    authority:
+      "packages/query-builder/src/index.ts: the normalizeFilter JSDoc; apps/docs/content/packages/02.query-builder/01.filtering.mdx: Combining Conditions. Decision by Marcus Reinhardt (GitHub noxify), 2026-12-03: group keys are lower-cased once, at the entry of the normalizers.",
+    limits: lawLimits,
+    statement:
+      "For every filter, normalizeFilter(normalizeUserQuery(filter)) has one and or or key at the root, lower-case group keys at every depth, and every field alone in its entry.",
+  },
+  owns: ["src/index.ts#normalizeUserQuery", "src/index.ts#normalizeFilter"],
+})
+
+oracleProperty<History, Expected, Plan>({
+  ...shared,
+  calibrations: [
+    {
+      corrupt: (trace) => withValue(trace, "normalized", () => ({ or: [] })),
+      history: { constructed: "root with several keys" },
+      law: "meaning after normalizing",
+      name: "the normalized filter accepts nothing",
+    },
+  ],
+  check: checkNormalizedMeaning,
+  id: "query-filter normalized meaning",
+  law: {
+    authority:
+      "apps/docs/content/packages/02.query-builder/01.filtering.mdx: Combining Conditions, the two forms are equivalent at runtime.",
+    limits: lawLimits,
+    statement:
+      "For every filter and row, the normalized filter accepts the row exactly when the filter does.",
+  },
+  owns: ["src/index.ts#normalizeUserQuery", "src/index.ts#normalizeFilter"],
+})
+
+oracleProperty<History, Expected, Plan>({
+  ...shared,
+  calibrations: [
+    {
+      corrupt: (trace) =>
+        withValue(trace, "inputAfter", () => ({ changed: true })),
+      history: { constructed: "root with several keys" },
+      law: "purity",
+      name: "a call changes the filter",
+    },
+  ],
+  check: checkPurity,
+  id: "query-filter purity",
+  law: {
+    authority:
+      "Decision by Marcus Reinhardt (GitHub noxify), 2026-12-03: generateQuery normalizes the filter once and shares the result between both CTEs, so no call may change the filter it reads.",
+    limits: lawLimits,
+    statement:
+      "For every filter, generateQuery, normalizeUserQuery and normalizeFilter return without throwing and leave the filter unchanged.",
+  },
+  owns: [
+    "src/index.ts#createWhereBuilder",
+    "src/index.ts#normalizeUserQuery",
+    "src/index.ts#normalizeFilter",
+  ],
+})

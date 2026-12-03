@@ -23,31 +23,36 @@ const filter: Where = {
 }
 ```
 
-A field condition maps an API field name to a `FieldOptions` object. `generateQuery` resolves the name to its real column through the `fields` map. Set exactly one operator per field:
+A field condition maps an API field name to a `FieldOptions` object. `generateQuery` resolves the name to its real column through the `fields` map. Every operator you set must hold, so two operators on one field form a range:
 
 ```ts
 {
   total: {
-    gte: "100"
+    gte: "100",
+    lte: "500"
   }
 }
 ```
+
+A field without any operator is no condition, and neither is a `null` on an operator other than `eq` and `neq`.
 
 ## Field Operators
 
 `FieldOptions` supports these operators. Comparison values are passed as strings; `is` / `isNot` take a boolean.
 
-| Operator           | Meaning                                   |
-| ------------------ | ----------------------------------------- |
-| `eq`               | equals                                    |
-| `neq`              | not equals                                |
-| `lt` / `lte`       | less than / or equal                      |
-| `gt` / `gte`       | greater than / or equal                   |
-| `in` / `notIn`     | in / not in a set                         |
-| `like` / `notLike` | SQL `LIKE` containing the value / negated |
-| `is` / `isNot`     | boolean equality with `true` / `false`    |
+| Operator | Meaning |
+| --- | --- |
+| `eq` | equals |
+| `neq` | not equals |
+| `lt` / `lte` | less than / or equal |
+| `gt` / `gte` | greater than / or equal |
+| `in` / `notIn` | in / not in a set |
+| `like` / `notLike` | SQL `LIKE` containing the value / negated; `%`, `_` and `\` in the value are literal |
+| `is` / `isNot` | boolean equality with `true` / `false` |
 
 On `FieldOptions`, `in` and `notIn` take a single `string`, not a list.
+
+`eq: null` compiles to `IS NULL` and `neq: null` to `IS NOT NULL`. Group keys (`and`, `or`) are matched in any case and normalized to lower case.
 
 The query builder also handles `startsWith`, `notStartsWith`, `endsWith`, and `notEndsWith` as anchored `LIKE` patterns. These are **not** on `FieldOptions` or the GraphQL comparison input types. You reach them only by calling the query builder directly, never through a GraphQL query.
 

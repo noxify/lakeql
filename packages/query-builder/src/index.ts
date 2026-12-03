@@ -30,7 +30,7 @@ export enum WhereOperator {
 
 /**
  * Comparison operators available for filtering a single field.
- * Only one operator should be set per FieldOptions object.
+ * Every operator that is set must hold.
  *
  * String operators compare the field value against the provided string.
  * Boolean operators (`is`/`isNot`) check for equality with `true`/`false`.
@@ -195,6 +195,50 @@ export interface GetFieldQueryProps<TableDefinition> {
 }
 
 /**
+ * Escapes the characters that `LIKE` reads as wildcards (`%` and `_`) and the
+ * escape character itself, so that a value matches as written.
+ */
+function escapeLike(value: string): string {
+  return value.replaceAll(/[%\\_]/gu, String.raw`\$&`)
+}
+
+/**
+ * Builds `column LIKE <prefix><value><suffix> ESCAPE '\'`. Only the prefix
+ * and the suffix are wildcards; `%` and `_` inside the value are literal.
+ */
+function likeCondition<TableDefinition>(
+  eb: ExpressionBuilder<KyselyDatabase<TableDefinition>, "tablename">,
+  fieldName: string,
+  prefix: string,
+  value: unknown,
+  suffix: string
+): ExpressionWrapper<KyselyDatabase<TableDefinition>, "tablename", SqlBool> {
+  const pattern = `${prefix}${escapeLike(String(value))}${suffix}`
+  return eb(
+    sql.id(fieldName),
+    "like",
+    sql`${pattern} escape '\\'`
+  ) as ExpressionWrapper<KyselyDatabase<TableDefinition>, "tablename", SqlBool>
+}
+
+/**
+ * The `LIKE` operators of {@link getFieldQuery}: the wildcards that go around
+ * the value, and whether the condition is negated. There is no `notLike`,
+ * `startsWith` or `endsWith` operator in Kysely, so they are built here.
+ */
+const likeOperators: Record<
+  string,
+  { prefix: string; suffix: string; negated: boolean }
+> = {
+  endswith: { negated: false, prefix: "%", suffix: "" },
+  like: { negated: false, prefix: "%", suffix: "%" },
+  notendswith: { negated: true, prefix: "%", suffix: "" },
+  notlike: { negated: true, prefix: "%", suffix: "%" },
+  notstartswith: { negated: true, prefix: "", suffix: "%" },
+  startswith: { negated: false, prefix: "", suffix: "%" },
+}
+
+/**
  * Builds a single field comparison expression for use in WHERE clauses.
  *
  * @param props - The field query parameters.
@@ -213,6 +257,32 @@ export function getFieldQuery<TableDefinition>({
   const transformedFieldName = fieldName
 
   const op = operator.toLowerCase()
+
+  // `= NULL` is never true in SQL, so a null with `eq` or `neq` means
+  // `IS NULL` or `IS NOT NULL`.
+  if ((op === "eq" || op === "neq") && value === null) {
+    return eb(
+      sql.id(transformedFieldName),
+      op === "eq" ? "is" : "is not",
+      null
+    ) as ExpressionWrapper<
+      KyselyDatabase<TableDefinition>,
+      "tablename",
+      SqlBool
+    >
+  }
+
+  const likeOperator = likeOperators[op]
+  if (likeOperator !== undefined) {
+    const condition = likeCondition(
+      eb,
+      transformedFieldName,
+      likeOperator.prefix,
+      value,
+      likeOperator.suffix
+    )
+    return likeOperator.negated ? eb.not(condition) : condition
+  }
 
   switch (op) {
     case "eq":
@@ -245,41 +315,6 @@ export function getFieldQuery<TableDefinition>({
         SqlBool
       >
     }
-    case "like": {
-      return eb(sql.id(transformedFieldName), "like", `%${value as string}%`)
-    }
-    case "notlike": {
-      // there is no `notLike` operator in Kysely
-      // so we have to use the `like` operator together with `not()`
-      // alternative way would be a raw query
-      return eb.not(
-        eb(sql.id(transformedFieldName), "like", `%${value as string}%`)
-      )
-    }
-    case "startswith": {
-      // there is no `startsWith` operator in Kysely
-      // so we have to build our own
-      return eb(sql.id(transformedFieldName), "like", `${value as string}%`)
-    }
-    case "notstartswith": {
-      // there is no `notStartsWith` operator in Kysely
-      // so we have to build our own
-      return eb.not(
-        eb(sql.id(transformedFieldName), "like", `${value as string}%`)
-      )
-    }
-    case "endswith": {
-      // there is no `endsWith` operator in Kysely
-      // so we have to build our own
-      return eb(sql.id(transformedFieldName), "like", `%${value as string}`)
-    }
-    case "notendswith": {
-      // there is no `notEndsWith` operator in Kysely
-      // so we have to build our own
-      return eb.not(
-        eb(sql.id(transformedFieldName), "like", `%${value as string}`)
-      )
-    }
     default: {
       return eb(sql.id(transformedFieldName), "=", value)
     }
@@ -297,73 +332,124 @@ function conditionBuilder<TableDefinition>({
 }):
   | ExpressionWrapper<KyselyDatabase<TableDefinition>, "tablename", SqlBool>
   | undefined {
-  const filters: ExpressionWrapper<
+  type Condition = ExpressionWrapper<
     KyselyDatabase<TableDefinition>,
     "tablename",
     SqlBool
-  >[] = []
+  >
 
-  // oxlint-disable-next-line no-unreachable-loop
+  // Every key of the object holds, so the conditions of its keys are ANDed.
+  const conditions: Condition[] = []
+
   for (const [key, definition] of Object.entries(query)) {
-    switch (key.toLowerCase()) {
-      case "and": {
-        for (const ele of definition) {
-          const condition = conditionBuilder<TableDefinition>({
-            eb,
-            query: ele,
-            resolveField,
-          })
+    const groupKey = groupKeyOf(key)
 
-          if (condition !== undefined) {
-            filters.push(condition)
-          }
-        }
+    if (groupKey === undefined) {
+      const fieldName = resolveField(key).column
 
-        return eb.and(filters)
+      // Every operator of the field holds. An operator without a value is
+      // not a condition, so a field without operators is no condition.
+      const comparisons = Object.entries(
+        definition as unknown as Record<string, unknown>
+      )
+        .filter(
+          ([operator, value]) =>
+            value !== undefined &&
+            (value !== null || ["eq", "neq"].includes(operator.toLowerCase()))
+        )
+        .map(([operator, value]) =>
+          getFieldQuery({ eb, fieldName, operator, value })
+        )
+
+      if (comparisons.length > 0) {
+        conditions.push(
+          comparisons.length === 1
+            ? (comparisons[0] as Condition)
+            : eb.and(comparisons)
+        )
       }
+      continue
+    }
 
-      case "or": {
-        for (const ele of definition) {
-          const condition = conditionBuilder<TableDefinition>({
-            eb,
-            query: ele,
-            resolveField,
-          })
-          if (condition) {
-            filters.push(condition)
-          }
-        }
-        return eb.or(filters)
-      }
-      default: {
-        // since we get an array of array here, we have to flatten it
-        // to get an simple array - Array values are not affected
-        // eslint-disable-next-line no-case-declarations
-        const [fieldOperator, fieldValue] = Object.entries(
-          definition as Field[]
-        ).flat()
-
-        // eslint-disable-next-line no-case-declarations
-        const fieldName = resolveField(key).column
-        return getFieldQuery({
-          eb,
-
-          fieldName,
-          operator: fieldOperator as keyof typeof operatorMap,
-          value: fieldValue,
-        })
+    // A group always is a condition: an empty `and` holds, an empty `or` does
+    // not. Entries that carry no condition are left out of it.
+    const members: Condition[] = []
+    for (const ele of definition as Where[]) {
+      const condition = conditionBuilder<TableDefinition>({
+        eb,
+        query: ele,
+        resolveField,
+      })
+      if (condition !== undefined) {
+        members.push(condition)
       }
     }
+    conditions.push(groupKey === "and" ? eb.and(members) : eb.or(members))
   }
 
-  return undefined
+  if (conditions.length === 0) {
+    return undefined
+  }
+  return conditions.length === 1
+    ? (conditions[0] as Condition)
+    : eb.and(conditions)
+}
+
+/**
+ * The lower-case form of a group key (`and` or `or`) in any case, or
+ * `undefined` for a field name.
+ */
+function groupKeyOf(key: string): "and" | "or" | undefined {
+  const lowered = key.toLowerCase()
+  return lowered === "and" || lowered === "or" ? lowered : undefined
+}
+
+/**
+ * Normalizes the entries of one `and` or `or` group: an entry that holds
+ * several fields is split into one entry per field, and the group keys of
+ * every entry are lower-cased.
+ */
+function normalizeGroup(entries: unknown): unknown {
+  return (entries as unknown[]).flatMap((item): unknown => {
+    const entry = item as Record<string, unknown>
+    const keys = Object.keys(entry)
+    const groupKeys = keys.filter((key) => groupKeyOf(key) !== undefined)
+    const fieldKeys = keys.filter((key) => groupKeyOf(key) === undefined)
+    const groups = (key: string) => ({
+      [groupKeyOf(key) as string]: normalizeGroup(entry[key]),
+    })
+
+    // Fields and groups side by side: fields first, each in its own entry.
+    if (fieldKeys.length > 0 && groupKeys.length > 0) {
+      return [
+        ...fieldKeys.map((key) => ({ [key]: entry[key] })),
+        ...groupKeys.map((key) => groups(key)),
+      ]
+    }
+
+    // Several fields: one entry per field.
+    if (fieldKeys.length > 1) {
+      return fieldKeys.map((key) => ({ [key]: entry[key] }))
+    }
+
+    // Groups only: normalize each group in place.
+    if (groupKeys.length > 0) {
+      return Object.assign(
+        {},
+        ...groupKeys.map((key) => groups(key))
+      ) as unknown
+    }
+
+    return item
+  })
 }
 
 /**
  * Normalizes filter objects by ensuring each field is in its own object within and/or arrays.
  *
  * Splits multi-field filter objects into separate entries so the query builder
- * can process each field condition independently.
+ * can process each field condition independently. Group keys are matched in
+ * any case and come out in lower case.
  *
  * @param filter - The filter object to normalize.
  * @returns A normalized filter with individual field entries.
@@ -374,126 +460,73 @@ export function normalizeFilter(filter: Where): Where {
     return filter
   }
 
-  const result = { ...filter }
-
-  // Process 'and' conditions
-  if (result.and && Array.isArray(result.and)) {
-    result.and = result.and.flatMap((item) => {
-      // Use type assertion to treat item as a record with string keys
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const typedItem = item as Record<string, any>
-
-      // Extract logical operators and regular fields
-      const keys = Object.keys(typedItem)
-      const logicalKeys = keys.filter((k) => k === "and" || k === "or")
-      const fieldKeys = keys.filter((k) => k !== "and" && k !== "or")
-
-      // If we have both field keys and logical operators, we need to handle them separately
-      /* c8 ignore next 6 */
-      if (fieldKeys.length > 0 && logicalKeys.length > 0) {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-        const fieldObjects = fieldKeys.map((key) => ({ [key]: typedItem[key] }))
-        const logicalObjects = logicalKeys.map((key) => ({
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-          [key]: normalizeFilter({ [key]: typedItem[key] })[key as keyof Where],
-        }))
-
-        return [...fieldObjects, ...logicalObjects]
-      }
-
-      // If we only have field keys, split them into separate objects
-      if (fieldKeys.length > 1 && logicalKeys.length === 0) {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-        return fieldKeys.map((key) => ({ [key]: typedItem[key] }))
-      }
-
-      // If we have logical operators, recursively normalize them
-      if (logicalKeys.length > 0) {
-        const normalizedItem = { ...typedItem }
-        for (const key of logicalKeys) {
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-          normalizedItem[key] = normalizeFilter({ [key]: typedItem[key] })[
-            key as keyof Where
-          ]
-        }
-        return normalizedItem
-      }
-
-      return item
-    })
+  const result: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(filter)) {
+    const groupKey = groupKeyOf(key)
+    result[groupKey ?? key] =
+      groupKey === undefined ? value : normalizeGroup(value)
   }
-
-  // Process 'or' conditions (same logic as 'and')
-  if (result.or && Array.isArray(result.or)) {
-    result.or = result.or.flatMap((item) => {
-      // Use type assertion to treat item as a record with string keys
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const typedItem = item as Record<string, any>
-
-      // Extract logical operators and regular fields
-      const keys = Object.keys(typedItem)
-      const logicalKeys = keys.filter((k) => k === "and" || k === "or")
-      const fieldKeys = keys.filter((k) => k !== "and" && k !== "or")
-
-      // If we have both field keys and logical operators, we need to handle them separately
-      /* c8 ignore next 6 */
-      if (fieldKeys.length > 0 && logicalKeys.length > 0) {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-        const fieldObjects = fieldKeys.map((key) => ({ [key]: typedItem[key] }))
-        const logicalObjects = logicalKeys.map((key) => ({
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-          [key]: normalizeFilter({ [key]: typedItem[key] })[key as keyof Where],
-        }))
-
-        return [...fieldObjects, ...logicalObjects]
-      }
-
-      // If we only have field keys, split them into separate objects
-      if (fieldKeys.length > 1 && logicalKeys.length === 0) {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-        return fieldKeys.map((key) => ({ [key]: typedItem[key] }))
-      }
-
-      // If we have logical operators, recursively normalize them
-      if (logicalKeys.length > 0) {
-        const normalizedItem = { ...typedItem }
-        for (const key of logicalKeys) {
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-          normalizedItem[key] = normalizeFilter({ [key]: typedItem[key] })[
-            key as keyof Where
-          ]
-        }
-        return normalizedItem
-      }
-
-      return item
-    })
-  }
-
-  return result
+  return result as Where
 }
 
 /**
  * Wraps bare field-level filters into an AND-rooted structure.
  *
- * If the query already has a single `and` or `or` key at the root, it is returned as-is.
- * Otherwise, all entries are combined under an `and` key.
+ * If the query already has a single `and` or `or` key at the root, in any
+ * case, it is returned with that key in lower case. Otherwise, all entries
+ * are combined under an `and` key.
  *
  * @param userQuery - The user-provided filter query.
  * @returns A normalized query with a logical operator at the root.
  */
 export function normalizeUserQuery(userQuery: Where): Where {
   const keys = Object.keys(userQuery)
+  const [only] = keys
+  const groupKey = only === undefined ? undefined : groupKeyOf(only)
 
   // If the query is already in the correct format, return it as is
-  if (keys.length === 1 && (keys[0] === "and" || keys[0] === "or")) {
-    return userQuery
+  if (keys.length === 1 && only !== undefined && groupKey !== undefined) {
+    return { [groupKey]: userQuery[only as keyof Where] }
   }
 
   // Otherwise, transform it to use 'and' at the root level
   return {
     and: Object.entries(userQuery).map(([key, value]) => ({ [key]: value })),
   }
+}
+
+/**
+ * Normalizes a filter once and returns the function that builds its `WHERE`
+ * condition for an expression builder, or `undefined` for an empty filter.
+ * The root of a normalized filter is a group, and a group always is a
+ * condition.
+ */
+function createWhereBuilder<TableDefinition>(
+  userQuery: Where,
+  resolveField: (apiName: string) => EndpointFieldNode
+):
+  | ((
+      eb: ExpressionBuilder<KyselyDatabase<TableDefinition>, "tablename">
+    ) => ExpressionWrapper<
+      KyselyDatabase<TableDefinition>,
+      "tablename",
+      SqlBool
+    >)
+  | undefined {
+  if (Object.keys(userQuery).length === 0) {
+    return undefined
+  }
+  const query = normalizeFilter(normalizeUserQuery(userQuery))
+  return (eb) =>
+    conditionBuilder<TableDefinition>({
+      eb,
+      query,
+      resolveField,
+    }) as ExpressionWrapper<
+      KyselyDatabase<TableDefinition>,
+      "tablename",
+      SqlBool
+    >
 }
 
 /**
@@ -560,6 +593,12 @@ export function generateQuery<TableDefinition>({
     ]),
   ]
 
+  // The filter is normalized once; both CTEs build their WHERE from it.
+  const buildWhere = createWhereBuilder<TableDefinition>(
+    userQuery,
+    resolveField
+  )
+
   const withStatement = db
     // here we calculate the total count based on the user query ( if there is any )
     // the count will be used later in the graphql `pageInfo`
@@ -567,20 +606,8 @@ export function generateQuery<TableDefinition>({
       withDb
         .selectFrom(sql.raw(tableName) as unknown as "tablename")
         .select(({ fn }) => fn.countAll<number>().as(TOTAL_RECORDS_KEY))
-        .$if(Object.keys(userQuery).length > 0, (qb) =>
-          qb.where((eb) => {
-            const normalizedQuery = normalizeFilter(
-              normalizeUserQuery(userQuery)
-            )
-
-            const conditions = conditionBuilder<TableDefinition>({
-              eb,
-              query: normalizedQuery,
-              resolveField,
-            })
-
-            return conditions ?? eb.and([])
-          })
+        .$if(buildWhere !== undefined, (qb) =>
+          qb.where((eb) => (buildWhere as NonNullable<typeof buildWhere>)(eb))
         )
     )
     .with("records", (withDb) => {
@@ -599,20 +626,8 @@ export function generateQuery<TableDefinition>({
         // synthetic count-only row produced when `records` is empty. The literal
         // is dialect-specific (Trino `TRUE`, T-SQL `1`).
         .select(dialect.trueLiteral().as(RECORD_PRESENT_KEY))
-        .$if(Object.keys(userQuery).length > 0, (qb) =>
-          qb.where((eb) => {
-            const normalizedQuery = normalizeFilter(
-              normalizeUserQuery(userQuery)
-            )
-
-            const conditions = conditionBuilder<TableDefinition>({
-              eb,
-              query: normalizedQuery,
-              resolveField,
-            })
-
-            return conditions ?? eb.and([])
-          })
+        .$if(buildWhere !== undefined, (qb) =>
+          qb.where((eb) => (buildWhere as NonNullable<typeof buildWhere>)(eb))
         )
 
       // add sorting

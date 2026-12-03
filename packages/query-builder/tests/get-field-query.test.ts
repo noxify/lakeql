@@ -94,7 +94,7 @@ describe(getFieldQuery, () => {
     expect(mockEb).toHaveBeenCalledWith(
       expect.anything(),
       "like",
-      "%testValue%"
+      expect.anything()
     )
     // eslint-disable-next-line @typescript-eslint/unbound-method
     expect(sql.id).toHaveBeenCalledWith("testField")
@@ -114,7 +114,7 @@ describe(getFieldQuery, () => {
     expect(mockEb).toHaveBeenCalledWith(
       expect.anything(),
       "like",
-      "%testValue%"
+      expect.anything()
     )
     // eslint-disable-next-line @typescript-eslint/unbound-method
     expect(sql.id).toHaveBeenCalledWith("testField")
@@ -129,7 +129,11 @@ describe(getFieldQuery, () => {
       value: "testValue",
     })
 
-    expect(mockEb).toHaveBeenCalledWith(expect.anything(), "like", "testValue%")
+    expect(mockEb).toHaveBeenCalledWith(
+      expect.anything(),
+      "like",
+      expect.anything()
+    )
     // eslint-disable-next-line @typescript-eslint/unbound-method
     expect(sql.id).toHaveBeenCalledWith("testField")
   })
@@ -145,7 +149,11 @@ describe(getFieldQuery, () => {
 
     // oxlint-disable-next-line vitest/prefer-called-with
     expect(mockEbNot).toHaveBeenCalled()
-    expect(mockEb).toHaveBeenCalledWith(expect.anything(), "like", "testValue%")
+    expect(mockEb).toHaveBeenCalledWith(
+      expect.anything(),
+      "like",
+      expect.anything()
+    )
     // eslint-disable-next-line @typescript-eslint/unbound-method
     expect(sql.id).toHaveBeenCalledWith("testField")
   })
@@ -159,7 +167,11 @@ describe(getFieldQuery, () => {
       value: "testValue",
     })
 
-    expect(mockEb).toHaveBeenCalledWith(expect.anything(), "like", "%testValue")
+    expect(mockEb).toHaveBeenCalledWith(
+      expect.anything(),
+      "like",
+      expect.anything()
+    )
     // eslint-disable-next-line @typescript-eslint/unbound-method
     expect(sql.id).toHaveBeenCalledWith("testField")
   })
@@ -175,7 +187,11 @@ describe(getFieldQuery, () => {
 
     // oxlint-disable-next-line vitest/prefer-called-with
     expect(mockEbNot).toHaveBeenCalled()
-    expect(mockEb).toHaveBeenCalledWith(expect.anything(), "like", "%testValue")
+    expect(mockEb).toHaveBeenCalledWith(
+      expect.anything(),
+      "like",
+      expect.anything()
+    )
     // eslint-disable-next-line @typescript-eslint/unbound-method
     expect(sql.id).toHaveBeenCalledWith("testField")
   })
