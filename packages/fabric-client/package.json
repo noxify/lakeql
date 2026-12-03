@@ -53,14 +53,14 @@
   },
   "dependencies": {
     "@azure/identity": "4.14.1",
-    "mssql": "12.8.1"
+    "mssql": "12.8.4"
   },
   "devDependencies": {
     "@lakeql/tsconfig": "workspace:*",
     "@lakeql/vitest-config": "workspace:*",
-    "@types/mssql": "12.3.1",
+    "@types/mssql": "12.3.2",
     "@types/node": "24.19.2",
-    "tsdown": "0.23.7",
+    "tsdown": "0.23.8",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
   }
