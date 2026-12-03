@@ -1,0 +1,83 @@
+---
+title: Schema Exposure
+navTitle: Schema Exposure
+description: Decide who can read the GraphQL schema, and hide it in production.
+---
+
+By default, anyone who reaches the GraphQL endpoint can read the full schema. LakeQL does not restrict it.
+
+- **Introspection** is open in every environment. A client can ask for every type, field and argument.
+- **Field suggestions** are part of every validation error. A query with `salesOrder` instead of `salesOrders` returns `Cannot query field "salesOrder" on type "Query". Did you mean "salesOrders"?`.
+
+Both run during validation, before any resolver. The `authorized` scope and the permission rules do not apply to them, so unauthenticated callers see the schema too. GraphiQL is only served when `NODE_ENV` is `development`.
+
+## Why Both Belong Together
+
+Turning off introspection alone does not hide the schema. The suggestions still reveal field and enum names, one guess at a time. Turning off suggestions alone changes nothing while introspection is open. Hide both, or neither.
+
+Keep the schema open where tools need it. Code generators and GraphQL clients often read it from the running API through introspection.
+
+## Hiding the Schema in Production
+
+Add two [Yoga plugins](/docs/api/server-setup/yoga-configuration) through `yogaConfig`. LakeQL appends them after its own plugins:
+
+- `useDisableIntrospection` from `@graphql-yoga/plugin-disable-introspection` rejects introspection queries.
+- A small plugin removes the `Did you mean …?` part from validation errors.
+
+Install the introspection plugin in your app. Version 3.1 matches the `graphql-yoga` 6 and `graphql` 17 that LakeQL uses, and pnpm resolves its peers to LakeQL's copies:
+
+<Command variant="install">@graphql-yoga/plugin-disable-introspection</Command>
+
+The suggestion plugin needs no package. It shortens the message of each validation error in place, so it does not import `graphql` and cannot pull in a second copy of it:
+
+```ts title="src/hide-suggestions.ts"
+/** Matches the hint graphql-js appends to validation errors. */
+const SUGGESTION = / ?Did you mean .+\?$/u
+
+/**
+ * Removes "Did you mean …?" hints from validation errors, so error messages
+ * do not reveal field or enum names.
+ */
+export const hideSuggestions = {
+  onValidate:
+    () =>
+    ({ result }: { result: readonly { message: string }[] }) => {
+      for (const error of result) {
+        error.message = error.message.replace(SUGGESTION, "")
+      }
+    },
+}
+```
+
+The parameter carries its own type because Yoga types `plugins` as `Array<Plugin | {}>`, which gives an inline plugin no contextual type. `graphql-yoga` is not a dependency of a scaffolded app, so its `Plugin` type is not importable there.
+
+Then pass both plugins in production only:
+
+```ts title="src/index.ts"
+import { useDisableIntrospection } from "@graphql-yoga/plugin-disable-introspection"
+import { createLakeQLApp } from "@lakeql/api/create-app"
+
+import { tokenResolver } from "./auth"
+import { hideSuggestions } from "./hide-suggestions"
+
+const isProduction = process.env.NODE_ENV === "production"
+
+const app = await createLakeQLApp({
+  tokenResolver,
+  yogaConfig: {
+    // GraphiQL and local code generation need the schema in development.
+    plugins: isProduction ? [useDisableIntrospection(), hideSuggestions] : [],
+  },
+})
+
+await app.start()
+```
+
+The scaffolded Docker image sets `NODE_ENV=production`, so the plugins are active there. With them, an introspection query returns `GraphQL introspection has been disabled, …`, and a typo returns `Cannot query field "salesOrder" on type "Query".` without the suggestion. The error code stays `GRAPHQL_VALIDATION_FAILED`, and valid queries are unaffected.
+
+<Note>
+  `@escape.tech/graphql-armor-block-field-suggestions` 3.0.2 depends on
+  `graphql` 16, while LakeQL uses `graphql` 17. Installed next to LakeQL, it
+  brings its own copy of `graphql` and leaves the suggestions in place. Use the
+  plugin above instead.
+</Note>
