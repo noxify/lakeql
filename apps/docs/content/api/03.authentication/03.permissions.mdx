@@ -79,6 +79,34 @@ To override the config-sourced rules, pass `permissions` to `createLakeQLApp`. I
   name="PermissionRule"
 />
 
+### Typed Rules
+
+`createPermission` can be typed against your generated endpoints. Call it with the type of `allConfigs` from the [config registry](/docs/cli/commands/create-registry) and no arguments. It returns a builder with the same parameters. The data source, catalog, schema and tables are then limited to your endpoints, and the editor completes them:
+
+```ts
+import { createPermission } from "@lakeql/api/helpers"
+import type { allConfigs } from "./config-registry"
+
+const permission = createPermission<typeof allConfigs>()
+
+permission("warehouse", (rule) => [
+  rule({ schema: "sales", tables: ["orders", "customers"] }),
+  rule({ schema: "*", tables: ["*"] }),
+])
+```
+
+- A rule names a schema of that data source, and only that schema's tables. An optional `catalog` must hold the schema.
+- `schema: "*"` allows any of the data source's tables. `"*"` is always allowed in `tables`.
+- While the registry is empty, before the first `pull` or `create-endpoint`, the builder accepts any string.
+
+<Warning>
+  Import the registry with `import type` only. `permissions.ts` is loaded with
+  `lakeql.config.ts`, also by the CLI. A value import makes config loading fail
+  while `config-registry.ts` is missing or still lists a deleted endpoint, and
+  then `pull` cannot run to fix it. A type-only import is erased at runtime; a
+  missing or stale registry only shows up as a type error.
+</Warning>
+
 ### Wildcards and Scope Matching
 
 Rules support wildcards: `schema` accepts `"*"` to match any schema, `tables` accepts `["*"]` to match any table, and omitting `catalog` matches any catalog.

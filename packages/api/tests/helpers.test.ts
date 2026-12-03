@@ -186,4 +186,39 @@ describe(createPermission, () => {
 
     expect(result).toStrictEqual({ dataSource: "empty", rules: [] })
   })
+
+  describe("typed form", () => {
+    const allConfigs = [
+      {
+        dataSource: "warehouse",
+        catalog: "hive",
+        schema: "sales",
+        tableName: "orders",
+      },
+    ] as const
+
+    it("returns a builder that produces the same entry as the string form", () => {
+      const permission = createPermission<typeof allConfigs>()
+
+      expect(
+        permission("warehouse", (rule) => [
+          rule({ catalog: "hive", schema: "sales", tables: ["orders"] }),
+        ])
+      ).toStrictEqual(
+        createPermission("warehouse", (rule) => [
+          rule({ catalog: "hive", schema: "sales", tables: ["orders"] }),
+        ])
+      )
+    })
+
+    it("needs no registry value at runtime", () => {
+      // Only the type is passed, so a type-only import of the registry works.
+      const permission = createPermission<readonly []>()
+
+      expect(permission("any", () => [])).toStrictEqual({
+        dataSource: "any",
+        rules: [],
+      })
+    })
+  })
 })

@@ -5,7 +5,7 @@ description: Regenerate the config registry of all generated endpoints.
 cliCommand: create-registry
 ---
 
-`create-registry` regenerates the config registry. The registry is the aggregated list of every generated endpoint config in your project. It exports the `allConfigs` list and the types `AvailableDataSources`, `AvailableAdapters`, `AvailableTables` and `TablesForDataSource`. You can use them in your own code. LakeQL itself does not read the registry, and `createPermission` takes plain strings, so the registry does not type-check permissions.
+`create-registry` regenerates the config registry. The registry is the aggregated list of every generated endpoint config in your project. It exports the `allConfigs` list and the types `AvailableDataSources`, `AvailableAdapters`, `AvailableTables` and `TablesForDataSource`. You can use them in your own code. LakeQL itself does not read the registry at runtime. Pass its type to `createPermission` to get permission rules that are checked against your endpoints, see [Typed Rules](/docs/api/authentication/permissions#typed-rules).
 
 <Command variant="exec">lakeql-cli create-registry</Command>
 

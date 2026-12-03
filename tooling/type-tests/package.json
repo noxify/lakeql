@@ -11,6 +11,7 @@
   "devDependencies": {
     "@lakeql/adapter-fabric": "workspace:*",
     "@lakeql/adapter-trino": "workspace:*",
+    "@lakeql/api": "workspace:*",
     "@lakeql/config": "workspace:*",
     "@lakeql/tsconfig": "workspace:*",
     "typescript": "6.0.3",
