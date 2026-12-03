@@ -12,7 +12,11 @@
  * @module
  */
 
-import { isPlainObject, jsonSchemaToColumns } from "@lakeql/datasource"
+import {
+  DataSourceValidationError,
+  isPlainObject,
+  jsonSchemaToColumns,
+} from "@lakeql/datasource"
 import type {
   ColumnDefinition,
   ColumnSchema,
@@ -259,7 +263,8 @@ function statementPrefix(
  * Rejects the write when a single rendered row does not fit into one
  * statement for the longest target prefix.
  *
- * @throws {Error} Naming the row (1-based), its length and the limit.
+ * @throws {DataSourceValidationError} Naming the row (1-based), its length
+ *   and the limit. The caller can shorten the row, so the API sends a 400.
  */
 function assertRowsFit(
   prepared: PreparedRows,
@@ -268,7 +273,7 @@ function assertRowsFit(
 ): void {
   for (const [index, row] of prepared.rows.entries()) {
     if (prefixLength + row.length > maxStatementLength) {
-      throw new Error(
+      throw new DataSourceValidationError(
         `Row ${index + 1} renders to ${row.length} characters; with the INSERT prefix it exceeds maxStatementLength (${maxStatementLength})`
       )
     }

@@ -15,6 +15,7 @@ import type {
   ColumnTypeNode,
   ScalarColumnType,
 } from "@lakeql/datasource"
+import { DataSourceValidationError } from "@lakeql/datasource"
 
 import { renderColumnType } from "./column-type"
 import { escapeLiteral, isPlainObject } from "./sql-helpers"
@@ -104,8 +105,9 @@ function renderDate(value: Date, column: string): string {
  * @param type - The column's type tree.
  * @param path - Real column names from the top-level column down, for errors.
  * @returns The Trino SQL expression.
- * @throws {TypeError} When the value does not match its type or has no safe
- *   literal; the message names the dotted path.
+ * @throws {DataSourceValidationError} When the value does not match its
+ *   type; the message and `field` name the dotted path.
+ * @throws {TypeError} When the value has no safe literal.
  */
 export function renderTypedValue(
   value: unknown,
@@ -226,26 +228,31 @@ function coerceTimestamp(
   }
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) {
-    throw new TypeError(
-      `Cannot write "${value}" to timestamp column "${path.join(".")}": not a valid date-time`
+    throw new DataSourceValidationError(
+      `Cannot write "${value}" to timestamp column "${path.join(".")}": not a valid date-time`,
+      { field: path.join(".") }
     )
   }
   return date
 }
 
-/** Builds a shape error without echoing the value. */
+/**
+ * Builds a shape error without echoing the value. It is invalid caller input,
+ * so it is a DataSourceValidationError the API sends back as a 400.
+ */
 function shapeError(
   path: readonly string[],
   expected: string,
   value: unknown
-): TypeError {
+): DataSourceValidationError {
   const actual = Array.isArray(value)
     ? "an array"
     : value instanceof Date
       ? "a Date"
       : typeof value
-  return new TypeError(
-    `Cannot write ${path.join(".")}: expected ${expected}, got ${actual}`
+  return new DataSourceValidationError(
+    `Cannot write ${path.join(".")}: expected ${expected}, got ${actual}`,
+    { field: path.join(".") }
   )
 }
 
@@ -256,7 +263,8 @@ function shapeError(
  * @param record - The source record, keyed by real column.
  * @param columns - Ordered columns to emit, with their types.
  * @returns A `(v1, v2, ...)` tuple.
- * @throws {TypeError} When a value does not match its column type.
+ * @throws {DataSourceValidationError} When a value does not match its column
+ *   type.
  */
 export function renderRow(
   record: Record<string, unknown>,

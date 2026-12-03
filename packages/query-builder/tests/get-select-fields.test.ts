@@ -290,3 +290,33 @@ describe("getSelectFields - additional cases", () => {
     expect(result).toStrictEqual([])
   })
 })
+
+describe("getSelectFields without nodes", () => {
+  it("throws a 400 BAD_USER_INPUT error the API passes through", () => {
+    const info = {
+      fieldNodes: [
+        {
+          kind: "Field",
+          name: { kind: "Name", value: "orders" },
+          selectionSet: {
+            kind: "SelectionSet",
+            selections: [
+              { kind: "Field", name: { kind: "Name", value: "pageInfo" } },
+            ],
+          },
+        },
+      ],
+    } as unknown as GraphQLResolveInfo
+
+    let caught: unknown
+    try {
+      getSelectFields({ graphqlInfo: info, withNodes: true })
+    } catch (error) {
+      caught = error
+    }
+    expect((caught as GraphQLError).extensions).toStrictEqual({
+      code: "BAD_USER_INPUT",
+      http: { status: 400 },
+    })
+  })
+})

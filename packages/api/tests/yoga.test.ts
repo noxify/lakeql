@@ -151,3 +151,45 @@ describe(createYogaServer, () => {
     expect(options.graphqlEndpoint).toBe("/graphql")
   })
 })
+
+describe("createYogaServer with a failing token resolver", () => {
+  it("leaves the request without a user and logs the exact error", async () => {
+    const warn = vi.fn()
+    let metadata: Record<string, unknown> = {}
+    let loggedError: unknown
+    const chain = {
+      withMetadata: (m: Record<string, unknown>) => {
+        metadata = m
+        return chain
+      },
+      withError: (error: unknown) => {
+        loggedError = error
+        return chain
+      },
+      warn,
+    }
+    const failure = new Error("JWTExpired: token expired")
+    await createYogaServer(
+      chain as unknown as ReturnType<typeof createLogger>,
+      {
+        tokenResolver: async () => {
+          throw failure
+        },
+      } as never
+    )
+
+    const context = (await capturedOptions.context?.({
+      request: new Request("http://localhost"),
+    })) as { currentUser: unknown; identity: unknown }
+
+    expect(context.currentUser).toBeNull()
+    expect(context.identity).toBeNull()
+    expect(warn).toHaveBeenCalledWith("Token or identity resolution failed")
+    expect(loggedError).toBe(failure)
+    expect(metadata).toStrictEqual({
+      code: "UNAUTHENTICATED",
+      category: "auth",
+      reason: "token_resolution_failed",
+    })
+  })
+})

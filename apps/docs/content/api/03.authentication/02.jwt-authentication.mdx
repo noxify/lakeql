@@ -44,9 +44,11 @@ defineApiConfig({ runtime, tokenResolver })
 The `identityResolver` maps the decoded payload to a `ResolvedIdentity`. It defaults to the Entra ID resolver ([`entraIdIdentityResolver`](/docs/api/api-reference#entra-id-identity-resolver)). The resolved identity drives permission checks and tells LakeQL whether the caller is a service principal. Override `identityResolver` for other identity providers.
 
 <Note>
-  Returning `null` from the token resolver leaves the request unauthenticated.
-  Generated query and mutation fields require an authenticated user, so they
-  answer such a request with 401 `UNAUTHENTICATED`. Your own fields decide with
-  their own auth scopes. An unauthenticated request that reaches a data source
-  resolves to the system user with no request-scoped credentials.
+  Returning `null` from the token resolver leaves the request unauthenticated. A
+  resolver that throws is treated the same way: the request answers 401, and the
+  error goes to the server log. Generated query and mutation fields require an
+  authenticated user, so they answer such a request with 401 `UNAUTHENTICATED`.
+  Your own fields decide with their own auth scopes. An unauthenticated request
+  that reaches a data source resolves to the system user with no request-scoped
+  credentials.
 </Note>

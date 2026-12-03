@@ -3,6 +3,7 @@ import type {
   ColumnTypeNode,
   ScalarColumnType,
 } from "@lakeql/datasource"
+import { DataSourceValidationError } from "@lakeql/datasource"
 import { describe, expect, it } from "vitest"
 
 import { renderRow, renderTypedValue, renderValue } from "../src/value-render"
@@ -244,5 +245,23 @@ describe(renderTypedValue, () => {
     expect(() =>
       renderTypedValue([{ Price: Number.NaN }], items, ["Items"])
     ).toThrow('column "Items.Price"')
+  })
+})
+
+describe("renderTypedValue validation errors", () => {
+  const meta = {
+    kind: "row",
+    fields: [{ name: "Label", type: { kind: "scalar", name: "VARCHAR" } }],
+  } as const
+
+  it("throws a DataSourceValidationError with the path as field", () => {
+    let caught: unknown
+    try {
+      renderTypedValue({ Label: 1 }, meta as never, ["Meta"])
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(DataSourceValidationError)
+    expect((caught as DataSourceValidationError).field).toBe("Meta.Label")
   })
 })
