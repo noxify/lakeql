@@ -237,6 +237,7 @@ describe("pull command output", () => {
     expect(mockExecutePull).toHaveBeenCalledTimes(6)
     expect(maxInFlight).toBeLessThanOrEqual(3)
   })
+
   describe("skipped tables", () => {
     const baseArgs = [
       "--catalog",

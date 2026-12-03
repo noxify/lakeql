@@ -146,6 +146,7 @@ describe(columnsToDefinition, () => {
     const result = columnsToDefinition({ ...baseOptions, parsedColumns })
     expect(result.mutation).toBeFalsy()
   })
+
   describe("naming", () => {
     it.each([
       ["Order-Line", "Order_Line"],
