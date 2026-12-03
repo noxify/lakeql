@@ -68,3 +68,13 @@ The `oauth2` form accepts an optional `scope` field. It is validated but current
 ## Per-Request Identity
 
 The Fabric client supports an on-behalf-of flow. A per-query bearer token runs a statement as the calling identity rather than the service credential. A Fabric data source wires this through its `impersonationResolver`. See [authentication](/docs/api/authentication).
+
+The resolver that `lakeql-cli add fabric-obo` creates maps a failed token exchange by its OAuth2 error code. The client gets:
+
+| Error code | Meaning | Response |
+| --- | --- | --- |
+| `invalid_grant` | The user token is expired, invalid or revoked | 401 `UNAUTHENTICATED` |
+| `interaction_required`, `consent_required` | The user has not consented to the delegated permissions | 403 `PERMISSION_DENIED` |
+| any other | A server problem, such as a wrong client secret | 500, masked |
+
+The Azure error is always in the server log. Projects that ran `add fabric-obo` before this change keep their old resolver, which answers every failed exchange with a masked 500.

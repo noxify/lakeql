@@ -345,3 +345,31 @@ describe("createErrorLoggingPlugin with a BadUserInputError", () => {
     ])
   })
 })
+
+describe("createErrorLoggingPlugin with an AuthorizationError detail", () => {
+  it("logs the detail instead of the AuthorizationError", () => {
+    let logged: unknown
+    const chain = {
+      withMetadata: () => chain,
+      withError: (error: unknown) => {
+        logged = error
+        return chain
+      },
+      error: vi.fn<() => void>(),
+      warn: vi.fn<() => void>(),
+    }
+    const plugin = createErrorLoggingPlugin(chain as never)
+    const detail = new Error(
+      "AADSTS500133: Assertion is not within its valid time range."
+    )
+
+    runWithErrors(plugin, [
+      new AuthorizationError("unauthenticated", {
+        scope: "impersonation",
+        detail,
+      }),
+    ])
+
+    expect(logged).toBe(detail)
+  })
+})

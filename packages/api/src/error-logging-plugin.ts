@@ -211,7 +211,13 @@ export function createErrorLoggingPlugin(
                 metadataFor(error, dsError, authError, inputError, ids)
               )
               .withError(
-                authError ?? dsError ?? inputError?.validationError ?? error
+                // A denial with a detail (e.g. a rejected token exchange) logs
+                // the detail; it is the actionable part.
+                (authError?.detail as Error | undefined) ??
+                  authError ??
+                  dsError ??
+                  inputError?.validationError ??
+                  error
               )
 
             // Log the engine message: the client only got a fixed one.

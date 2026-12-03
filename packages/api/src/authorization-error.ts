@@ -30,6 +30,13 @@ export interface AuthorizationErrorOptions {
   scope?: string
   /** The table a `readPermission`/`writePermission` scope checked. */
   target?: PermissionFields
+  /**
+   * The underlying failure, for example a rejected token exchange. It is
+   * logged instead of the AuthorizationError itself and never sent to the
+   * client. It is not set as `cause`, because Yoga masks a GraphQL error with
+   * a non-GraphQL cause.
+   */
+  detail?: unknown
 }
 
 /**
@@ -52,6 +59,8 @@ export class AuthorizationError extends GraphQLError {
 
   /** The table a permission scope checked, when the failed scope had one. */
   readonly target: PermissionFields | undefined
+  /** The underlying failure, for logging only, when one was given. */
+  readonly detail: unknown
 
   /**
    * @param reason - Why the request was denied. `unauthenticated` maps to
@@ -81,6 +90,7 @@ export class AuthorizationError extends GraphQLError {
     this.reason = reason
     this.scope = options.scope
     this.target = options.target
+    this.detail = options.detail
   }
 }
 
