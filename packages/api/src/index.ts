@@ -42,6 +42,8 @@ export { REQUEST_ID_HEADER } from "./request-id"
 export type { RequestIds } from "./request-id"
 export { AuthorizationError } from "./authorization-error"
 export { DataSourceGraphQLError } from "./data-source-graphql-error"
+export { BadUserInputError } from "./bad-user-input-error"
+export type { BadUserInputErrorOptions } from "./bad-user-input-error"
 export type {
   AuthorizationErrorOptions,
   AuthorizationFailureReason,

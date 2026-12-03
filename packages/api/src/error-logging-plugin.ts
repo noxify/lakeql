@@ -24,6 +24,7 @@ import type { GraphQLError } from "graphql"
 import type { Plugin } from "graphql-yoga"
 
 import { AuthorizationError } from "./authorization-error"
+import { BadUserInputError } from "./bad-user-input-error"
 import { DataSourceGraphQLError } from "./data-source-graphql-error"
 
 /**
@@ -99,6 +100,20 @@ function authorizationErrorOf(
   return original instanceof AuthorizationError ? original : undefined
 }
 
+/**
+ * Extract the BadUserInputError behind a GraphQL error, if any. GraphQL wraps
+ * an error thrown during execution, so it can be the error or its original.
+ */
+function badUserInputErrorOf(
+  error: GraphQLError
+): BadUserInputError | undefined {
+  if (error instanceof BadUserInputError) {
+    return error
+  }
+  const original = error.originalError
+  return original instanceof BadUserInputError ? original : undefined
+}
+
 /** The request ids the request-id plugin put into the GraphQL context. */
 interface RequestIdsInContext {
   requestId?: string
@@ -124,6 +139,7 @@ function metadataFor(
   error: GraphQLError,
   dsError: DataSourceError | undefined,
   authError: AuthorizationError | undefined,
+  inputError: BadUserInputError | undefined,
   ids: RequestIdsInContext
 ): Record<string, string | undefined> {
   const base = {
@@ -132,23 +148,25 @@ function metadataFor(
     requestId: ids.requestId,
     clientRequestId: ids.clientRequestId,
   }
-  const metadata = authError
-    ? {
-        ...base,
-        category: "auth",
-        reason: authError.reason,
-        scope: authError.scope,
-        dataSource: authError.target?.dataSource,
-        catalog: authError.target?.catalog,
-        schema: authError.target?.schema,
-        tableName: authError.target?.tableName,
-      }
-    : {
-        ...base,
-        category: dsError?.category,
-        dataSource: dsError?.dataSource,
-        adapter: dsError?.adapter,
-      }
+  const metadata = inputError
+    ? { ...base, category: "validation", field: inputError.field }
+    : authError
+      ? {
+          ...base,
+          category: "auth",
+          reason: authError.reason,
+          scope: authError.scope,
+          dataSource: authError.target?.dataSource,
+          catalog: authError.target?.catalog,
+          schema: authError.target?.schema,
+          tableName: authError.target?.tableName,
+        }
+      : {
+          ...base,
+          category: dsError?.category,
+          dataSource: dsError?.dataSource,
+          adapter: dsError?.adapter,
+        }
   return Object.fromEntries(
     Object.entries(metadata).filter(([, value]) => value !== undefined)
   )
@@ -179,15 +197,22 @@ export function createErrorLoggingPlugin(
           for (const error of result.errors) {
             const dsError = dataSourceErrorOf(error)
             const authError = authorizationErrorOf(error)
-            const level = authError
-              ? "warn"
-              : dsError
-                ? levelForCategory(dsError.category)
-                : "error"
+            // Invalid input is the caller's to fix: a warning, not an alert.
+            const inputError = badUserInputErrorOf(error)
+            const level =
+              authError || inputError
+                ? "warn"
+                : dsError
+                  ? levelForCategory(dsError.category)
+                  : "error"
 
             const entry = logger
-              .withMetadata(metadataFor(error, dsError, authError, ids))
-              .withError(authError ?? dsError ?? error)
+              .withMetadata(
+                metadataFor(error, dsError, authError, inputError, ids)
+              )
+              .withError(
+                authError ?? dsError ?? inputError?.validationError ?? error
+              )
 
             // Log the engine message: the client only got a fixed one.
             const message = dsError?.message ?? error.message

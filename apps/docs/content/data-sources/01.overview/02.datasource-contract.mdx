@@ -38,7 +38,7 @@ An adapter delivers nested values as objects. A value of a nested `Object` field
 
 Adapters translate engine errors into a common hierarchy rooted at [`DataSourceError`](/docs/data-sources/overview/api-reference#data-source-error). Each error carries a `category`: `auth`, `query`, `network`, `timeout`, `cancelled`, or `unsupported`. The API layer maps those categories to GraphQL error codes and HTTP statuses, so clients see consistent errors regardless of the engine.
 
-`DataSourceValidationError` is a separate `Error` subclass, not a `DataSourceError`. It carries `field`/`value` rather than a category and falls through to the generic 500 mapping. See [error handling](/docs/api/customization/error-handling).
+`DataSourceValidationError` is a separate `Error` subclass, not a `DataSourceError`. It carries `field`/`value` rather than a category. It marks input the caller can fix, so the API sends its message with status 400. Throw it only for caller input, never for server configuration. See [Invalid Input](/docs/api/customization/error-handling#invalid-input).
 
 ## Capabilities
 

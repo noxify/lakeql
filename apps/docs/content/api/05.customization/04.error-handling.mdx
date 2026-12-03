@@ -21,7 +21,16 @@ LakeQL normalizes errors end to end. Adapters throw typed [`DataSourceError`](/d
 
 The client gets only this fixed message and code. Engine messages can name catalogs, tables and columns, or contain generated SQL, so they never reach the client. The `DataSourceError` with the engine message, data source and adapter stays on the error as `dataSourceError`. The server log and the `onError` hook receive it. Use the [request ID](#request-id) to find the details for an error a user reports.
 
-Errors that are not a `DataSourceError` become a 500 error. This includes `DataSourceValidationError`, which is a plain `Error` subclass. With masked errors, the default, the client sees only `Unexpected error.` with code `INTERNAL_SERVER_ERROR`. The original error stays available for logging and telemetry.
+Any other error becomes a 500 error. With masked errors, the default, the client sees only `Unexpected error.` with code `INTERNAL_SERVER_ERROR`. The original error stays available for logging and telemetry.
+
+## Invalid Input
+
+Some errors are the caller's to fix. LakeQL sends them as a [`BadUserInputError`](/docs/api/api-reference#bad-user-input-error) with code `BAD_USER_INPUT` and HTTP status 400, and keeps their message:
+
+- A failed argument validation. The message comes from the argument's schema.
+- A `DataSourceValidationError`, for example a `perPage` above the limit. Its `field`, such as `perPage`, is in `extensions.field`.
+
+LakeQL writes these messages for the caller, so they do not contain engine details.
 
 ## Denied Fields
 
@@ -36,7 +45,7 @@ The client gets only the message (`Not authenticated` or `Permission denied`) an
 
 ## Server-Side Logging
 
-A built-in Yoga plugin logs every execution error with a severity matched to its category. Network and timeout errors log at `error` level, auth and query errors at `warn`, and anything that is not a `DataSourceError` at `error`. This runs regardless of what the client sees, so operational issues stay visible in your logs. For a data-source error, the entry has the engine message, plus the `category`, `dataSource` and `adapter`.
+A built-in Yoga plugin logs every execution error with a severity matched to its category. Network and timeout errors log at `error` level, auth and query errors at `warn`, invalid input at `warn` with category `validation` and the `field`, and anything else at `error`. This runs regardless of what the client sees, so operational issues stay visible in your logs. For a data-source error, the entry has the engine message, plus the `category`, `dataSource` and `adapter`.
 
 A denied field logs at `warn` with category `auth`, the `reason` (`unauthenticated` or `forbidden`), the failed `scope` and, for a permission scope, the `dataSource`, `catalog`, `schema` and `tableName` it checked. Keys without a value are left out.
 
