@@ -2,6 +2,7 @@ import { QueryExecutionError, TimeoutError } from "@lakeql/datasource"
 import { GraphQLError } from "graphql"
 import { describe, expect, it, vi } from "vitest"
 
+import { AuthorizationError } from "../src/authorization-error"
 import { createErrorLoggingPlugin } from "../src/error-logging-plugin"
 
 /** A logger stub capturing the level used and the final message. */
@@ -109,5 +110,113 @@ describe(createErrorLoggingPlugin, () => {
     runWithErrors(plugin, [])
 
     expect(calls).toStrictEqual([])
+  })
+})
+
+/** A logger stub that also records the metadata of each entry. */
+function recordingLogger() {
+  const calls: {
+    level: string
+    message: string
+    metadata: Record<string, unknown>
+  }[] = []
+  let metadata: Record<string, unknown> = {}
+  const chain = {
+    withMetadata: (m: Record<string, unknown>) => {
+      metadata = m
+      return chain
+    },
+    withError: () => chain,
+    error: (message: string) =>
+      calls.push({ level: "error", message, metadata }),
+    warn: (message: string) => calls.push({ level: "warn", message, metadata }),
+  }
+  return { logger: chain as never, calls }
+}
+
+describe("createErrorLoggingPlugin with an AuthorizationError", () => {
+  const target = {
+    dataSource: "warehouse",
+    catalog: "hive",
+    schema: "sales",
+    tableName: "orders",
+  }
+
+  it("logs a denied permission at warn level with the scope and the table", () => {
+    const { logger, calls } = recordingLogger()
+    const plugin = createErrorLoggingPlugin(logger)
+    // GraphQL wraps the thrown error and adds the path.
+    const authError = new AuthorizationError("forbidden", {
+      scope: "readPermission",
+      target,
+    })
+    const err = new GraphQLError(authError.message, {
+      originalError: authError,
+      path: ["salesOrders"],
+    })
+
+    runWithErrors(plugin, [err])
+
+    expect(calls).toStrictEqual([
+      {
+        level: "warn",
+        message: "Permission denied",
+        metadata: {
+          code: "PERMISSION_DENIED",
+          path: "salesOrders",
+          category: "auth",
+          reason: "forbidden",
+          scope: "readPermission",
+          ...target,
+        },
+      },
+    ])
+  })
+
+  it("logs a missing user at warn level without empty keys", () => {
+    const { logger, calls } = recordingLogger()
+    const plugin = createErrorLoggingPlugin(logger)
+
+    runWithErrors(plugin, [
+      new AuthorizationError("unauthenticated", { scope: "authorized" }),
+    ])
+
+    expect(calls).toStrictEqual([
+      {
+        level: "warn",
+        message: "Not authenticated",
+        metadata: {
+          code: "UNAUTHENTICATED",
+          category: "auth",
+          reason: "unauthenticated",
+          scope: "authorized",
+        },
+      },
+    ])
+  })
+
+  it("passes the AuthorizationError to the onError hook", () => {
+    const { logger } = recordingLogger()
+    const onError = vi.fn<(context: unknown) => void>()
+    const plugin = createErrorLoggingPlugin(logger, onError)
+    const authError = new AuthorizationError("forbidden", { target })
+    const err = new GraphQLError(authError.message, {
+      originalError: authError,
+    })
+
+    runWithErrors(plugin, [err])
+
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ error: err, authorizationError: authError })
+    )
+  })
+
+  it("leaves out empty keys for a data-source error", () => {
+    const { logger, calls } = recordingLogger()
+    const plugin = createErrorLoggingPlugin(logger)
+
+    runWithErrors(plugin, [new GraphQLError("boom")])
+
+    expect(calls[0]?.metadata).toStrictEqual({ code: "UNKNOWN" })
   })
 })

@@ -57,6 +57,8 @@ Two names change. Queries and fragments that use the old names fail.
 - A custom field keeps the name you wrote. `_id`, `value_` and `order__line` were exposed as `id`, `value` and `order_line` in 1.x. They are exposed as written in 2.0. Only `pull` sanitizes names, and the names of pulled tables do not change.
 - Nested types below the first level are named by path. A type that was `<Root>_Geo` is `<Root>_Shipping_Geo` when `geo` sits inside `shipping`. See [Nested Type Names](/docs/lakeql/endpoints/nested-fields#nested-type-names).
 
+A request without an authenticated user now gets HTTP 401 with the code `UNAUTHENTICATED` and a `WWW-Authenticate: Bearer` header. In 1.x it got 403 `PERMISSION_DENIED`, like a missing permission. A client that redirects to a login on 403 or `PERMISSION_DENIED` should check for 401 or `UNAUTHENTICATED` instead. See [Denied Fields](/docs/api/customization/error-handling#denied-fields).
+
 <Step>Review permission rules</Step>
 
 Generated fields now enforce the documented [authorization model](/docs/api/authentication/authorization-model). A query needs a signed-in user and a passing read check, so a `Query` rule that does not match denies the read. A mutation needs a signed-in user and a matching `Mutation` rule, so writes without one are denied. Add `Mutation` rules for every user that writes. See [Permissions](/docs/api/authentication/permissions).

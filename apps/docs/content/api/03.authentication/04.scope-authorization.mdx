@@ -18,7 +18,7 @@ The schema builder defines three auth scopes:
 
 ## Evaluation
 
-The default strategy is `any`. Errors during scope evaluation count as unauthorized. When authorization fails, LakeQL surfaces the first underlying error rather than a generic message. That includes a permission-denied (403) from the data source. See [error handling](/docs/api/customization/error-handling).
+The default strategy is `any`. Errors during scope evaluation count as unauthorized. When authorization fails, LakeQL re-throws an error a scope function threw. Otherwise it throws an `AuthorizationError`: 401 `UNAUTHENTICATED` without a current user, 403 `PERMISSION_DENIED` when a permission check failed. See [Denied Fields](/docs/api/customization/error-handling#denied-fields).
 
 ## Default Behavior
 

@@ -24,9 +24,22 @@ Errors that are not a `DataSourceError` fall through to the `UNKNOWN` / 500 bran
 
 The original error is preserved on the GraphQL error so server-side logging and telemetry keep the full context.
 
+## Denied Fields
+
+When a field's [auth scopes](/docs/api/authentication/scope-authorization) deny a request, the field throws an [`AuthorizationError`](/docs/api/api-reference#authorization-error):
+
+| Situation | Code | HTTP status |
+| --- | --- | --- |
+| No authenticated user: no token, or one the token resolver rejects | `UNAUTHENTICATED` | 401, with `WWW-Authenticate: Bearer` |
+| Authenticated, but no permission rule matches | `PERMISSION_DENIED` | 403 |
+
+The client gets only the message (`Not authenticated` or `Permission denied`) and the code. The failed scope and the checked data source, catalog, schema and table stay on the error for logging and the `onError` hook.
+
 ## Server-Side Logging
 
 A built-in Yoga plugin logs every execution error with a severity matched to its category. Network and timeout errors log at `error` level, auth and query errors at `warn`, and anything that is not a `DataSourceError` at `error`. This runs regardless of what the client sees, so operational issues stay visible in your logs.
+
+A denied field logs at `warn` with category `auth`, the `reason` (`unauthenticated` or `forbidden`), the failed `scope` and, for a permission scope, the `dataSource`, `catalog`, `schema` and `tableName` it checked. Keys without a value are left out.
 
 ## The onError Hook
 
@@ -42,4 +55,4 @@ const server = defineApiConfig({
 })
 ```
 
-The hook runs for every execution error after it is logged. Errors thrown by the hook itself are swallowed, so a telemetry failure never breaks a response. See [`ApiErrorHook`](/docs/api/api-reference#api-error-hook) and [`createErrorLoggingPlugin`](/docs/api/api-reference#create-error-logging-plugin).
+The hook runs for every execution error after it is logged. For a denied field it also receives `authorizationError` with the reason, scope and target. Errors thrown by the hook itself are swallowed, so a telemetry failure never breaks a response. See [`ApiErrorHook`](/docs/api/api-reference#api-error-hook) and [`createErrorLoggingPlugin`](/docs/api/api-reference#create-error-logging-plugin).

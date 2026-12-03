@@ -1,9 +1,10 @@
 import type { PermissionRule } from "@lakeql/config"
 import type { DataSourceErrorCategory } from "@lakeql/datasource"
 import { DataSourceError } from "@lakeql/datasource"
-import { AuthScopeFailureType } from "@pothos/plugin-scope-auth"
 import type { AuthFailure } from "@pothos/plugin-scope-auth"
 import { GraphQLError } from "graphql"
+
+import { authorizationErrorFor } from "./authorization-error"
 
 export type { PermissionFields } from "./types"
 
@@ -69,26 +70,29 @@ export const handleErrorResponse = (error: unknown): never => {
   })
 }
 
-export const throwFirstError = (failure: AuthFailure) => {
+/**
+ * Throws the error for a field that its auth scopes denied.
+ *
+ * An error a scope function threw is re-thrown unchanged. Otherwise it throws
+ * an {@link AuthorizationError}: 401 `UNAUTHENTICATED` without a current user,
+ * 403 `PERMISSION_DENIED` for an authenticated user whose permission check
+ * failed.
+ *
+ * @param failure - The failure Pothos reports for the denied field.
+ * @param context - The request context. Without it, a failed `authorized`
+ *   scope counts as unauthenticated.
+ * @throws {AuthorizationError} For every denied field without its own error.
+ */
+export const throwFirstError = (
+  failure: AuthFailure,
+  context?: { currentUser?: unknown }
+): never => {
   // Check if the failure has an error attached to it and re-throw it
   if ("error" in failure && failure.error) {
     throw failure.error
   }
 
-  // Loop over any/all scopes and see if one of their children has an error to throw
-  if (
-    failure.kind === AuthScopeFailureType.AnyAuthScopes ||
-    failure.kind === AuthScopeFailureType.AllAuthScopes
-  ) {
-    throw new GraphQLError("Permission denied", {
-      extensions: {
-        code: "PERMISSION_DENIED",
-        http: {
-          status: 403,
-        },
-      },
-    })
-  }
+  throw authorizationErrorFor(failure, context)
 }
 
 /** Identity helper — returns the permission rule as-is. */

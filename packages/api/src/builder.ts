@@ -55,13 +55,10 @@ export const builder = new SchemaBuilder<{
     }),
     defaultStrategy: "any",
     treatErrorsAsUnauthorized: true,
-    unauthorizedError: (_parent, _context, _info, result) => {
-      // throw an error if it's found
-      // this handles also 403 errors ( aka Permission denied)
-      throwFirstError(result.failure)
-      // throw a fallback error if no error was found
-      return new Error(`Not authorized`)
-    },
+    // Throws 401 UNAUTHENTICATED without a current user, 403 PERMISSION_DENIED
+    // for a failed permission check, or the error a scope function threw.
+    unauthorizedError: (_parent, context, _info, result) =>
+      throwFirstError(result.failure, context),
   },
 
   validation: {
