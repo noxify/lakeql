@@ -68,7 +68,12 @@ export interface PermissionRule {
  * Permission rule for a technical user, defining which dataSources/tables they can read and write.
  */
 export interface Permission {
-  /** Username to match against `currentUser.userName`. */
+  /**
+   * User name this entry applies to, compared case-insensitively with the
+   * resolved identity's `userName` (or `currentUser.userName` without an
+   * identity). For Entra ID tokens that is `onpremsamaccountname`, else
+   * `preferred_username`, as the token spells it.
+   */
   name: string
   /** Whether this user's queries run via a system user (no impersonation). */
   useSystemUser: boolean
