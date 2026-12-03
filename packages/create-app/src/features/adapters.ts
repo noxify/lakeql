@@ -5,7 +5,27 @@
  */
 
 import type { Op, TsValue } from "@lakeql/scaffold"
-import { expr } from "@lakeql/scaffold"
+import { comment, expr } from "@lakeql/scaffold"
+
+/**
+ * Commented-out `impersonationResolver` for a Trino data source, written into
+ * the generated `lakeql.config.ts` next to the connection.
+ */
+const TRINO_IMPERSONATION_HINT = [
+  "Run queries as the signed-in user instead of TRINO_USERNAME. Trino must",
+  "allow TRINO_USERNAME to impersonate users. With Entra ID tokens, add",
+  "this import at the top of the file:",
+  'import { trinoUserImpersonation } from "@lakeql/api/trino-user-impersonation"',
+  "and uncomment:",
+  "impersonationResolver: trinoUserImpersonation({",
+  '  nameField: "onpremsamaccountname",',
+  '  transform: "lower",',
+  "}),",
+  "",
+  "With another token resolver, set nameField to the claim that holds the",
+  "Trino user name. See",
+  "https://lakeql.dev/docs/api/authentication/trino-user-impersonation",
+]
 
 export interface AdapterDefinition {
   id: string
@@ -54,6 +74,10 @@ export const ADAPTERS: AdapterDefinition[] = [
         port: expr("env.TRINO_PORT"),
         source: expr("env.TRINO_SOURCE"),
       },
+      // Without impersonation every query runs as TRINO_USERNAME, so Trino's
+      // own access rules cannot tell users apart. Point to the option here,
+      // commented out: Trino must first allow TRINO_USERNAME to impersonate.
+      impersonationResolver: comment(TRINO_IMPERSONATION_HINT),
     }),
   },
   {

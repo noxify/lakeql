@@ -26,7 +26,7 @@ create-app generates a complete, runnable project. The exact files depend on the
 
 ## How the Pieces Connect
 
-- **`lakeql.config.ts`** declares the adapters and data sources. See [config file](/docs/lakeql/configuration/config-file).
+- **`lakeql.config.ts`** declares the adapters and data sources. See [config file](/docs/lakeql/configuration/config-file). A Trino data source comes with a commented-out `impersonationResolver`. Without it, every query runs as `TRINO_USERNAME`. See [Trino user impersonation](/docs/api/authentication/trino-user-impersonation).
 - **`src/index.ts`** calls [`createLakeQLApp`](/docs/api/server-setup/create-lakeql-app), which loads the config, composes the runtime, and starts the API server. See [server setup](/docs/api/server-setup).
 - **`src/auth.ts`** / **`src/permissions.ts`** wire [authentication](/docs/api/authentication) and [permissions](/docs/api/authentication/permissions).
 - **`src/schemas/`** is where [`pull`](/docs/cli/commands/pull) writes generated endpoint files.

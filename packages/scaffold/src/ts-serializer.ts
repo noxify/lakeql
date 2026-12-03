@@ -13,7 +13,27 @@ export function expr(code: string): TsExpr {
   return { __type: "expr", code }
 }
 
-type Primitive = string | number | boolean | null | TsExpr
+/**
+ * Line comments emitted in place of an object property or array item, for
+ * example a commented-out option with a short explanation.
+ */
+export interface TsComment {
+  __type: "comment"
+  lines: string[]
+}
+
+/**
+ * Emits `lines` as `//` comments instead of a value. In an object, the key is
+ * not printed: the comment takes the property's place, sorted by its key.
+ *
+ * @param lines - Comment text, one entry per line, without `//`.
+ * @returns A value that serializes to the comment lines.
+ */
+export function comment(lines: string[]): TsComment {
+  return { __type: "comment", lines }
+}
+
+type Primitive = string | number | boolean | null | TsExpr | TsComment
 export type TsValue = Primitive | TsValue[] | { [k: string]: TsValue }
 
 function isExpr(value: unknown): value is TsExpr {
@@ -23,6 +43,22 @@ function isExpr(value: unknown): value is TsExpr {
     "__type" in value &&
     (value as TsExpr).__type === "expr"
   )
+}
+
+function isComment(value: unknown): value is TsComment {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    "__type" in value &&
+    (value as TsComment).__type === "comment"
+  )
+}
+
+/** Renders comment lines at the given indentation, without a trailing comma. */
+function printComment(value: TsComment, padding: string): string {
+  return value.lines
+    .map((line) => (line === "" ? `${padding}//` : `${padding}// ${line}`))
+    .join("\n")
 }
 
 function isValidIdentifier(key: string): boolean {
@@ -65,6 +101,10 @@ export function serializeTs(
     return value.code
   }
 
+  if (isComment(value)) {
+    return printComment(value, "")
+  }
+
   if (
     value === null ||
     typeof value === "number" ||
@@ -81,8 +121,12 @@ export function serializeTs(
     if (value.length === 0) {
       return "[]"
     }
-    const items = value.map((v) => serializeTs(v, indent + 1, indentStr))
-    return `[\n${items.map((s) => `${pad(indent + 1)}${s},`).join("\n")}\n${pad(indent)}]`
+    const items = value.map((v) =>
+      isComment(v)
+        ? printComment(v, pad(indent + 1))
+        : `${pad(indent + 1)}${serializeTs(v, indent + 1, indentStr)},`
+    )
+    return `[\n${items.join("\n")}\n${pad(indent)}]`
   }
 
   const entries = sortEntries(Object.entries(value))
@@ -91,9 +135,10 @@ export function serializeTs(
   }
 
   const body = entries
-    .map(
-      ([k, v]) =>
-        `${pad(indent + 1)}${printKey(k)}: ${serializeTs(v, indent + 1, indentStr)},`
+    .map(([k, v]) =>
+      isComment(v)
+        ? printComment(v, pad(indent + 1))
+        : `${pad(indent + 1)}${printKey(k)}: ${serializeTs(v, indent + 1, indentStr)},`
     )
     .join("\n")
 
