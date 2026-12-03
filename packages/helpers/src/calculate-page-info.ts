@@ -21,8 +21,11 @@ export const calculatePageInfo = ({
   const maxPages = Math.ceil(totalCount / perPage)
   const currentPage = page ?? 1
 
-  const hasPrevious = currentPage - 1 > 0
-  const previousPage = hasPrevious ? currentPage - 1 : null
+  // A page past the end links back to the last page that exists, and there is
+  // no previous page when there is no page at all.
+  const previousPage =
+    currentPage > 1 && maxPages > 0 ? Math.min(currentPage - 1, maxPages) : null
+  const hasPrevious = previousPage !== null
 
   const hasNext = currentPage < maxPages
   const nextPage = hasNext ? currentPage + 1 : null
