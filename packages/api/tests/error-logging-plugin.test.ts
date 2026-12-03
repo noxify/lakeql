@@ -3,6 +3,7 @@ import { GraphQLError } from "graphql"
 import { describe, expect, it, vi } from "vitest"
 
 import { AuthorizationError } from "../src/authorization-error"
+import { DataSourceGraphQLError } from "../src/data-source-graphql-error"
 import { createErrorLoggingPlugin } from "../src/error-logging-plugin"
 
 /** A logger stub capturing the level used and the final message. */
@@ -256,5 +257,53 @@ describe("createErrorLoggingPlugin with request ids", () => {
       code: "UNKNOWN",
       requestId: "req-1",
     })
+  })
+})
+
+describe("createErrorLoggingPlugin with a DataSourceGraphQLError", () => {
+  it("logs the engine message, the category and the data source", () => {
+    const { logger, calls } = recordingLogger()
+    const plugin = createErrorLoggingPlugin(logger)
+    const dsError = new QueryExecutionError(
+      "Table 'hive.sales.orders' does not exist",
+      "trino",
+      "warehouse"
+    )
+    const clientError = new DataSourceGraphQLError(dsError)
+    // GraphQL wraps the thrown error and adds the path.
+    const err = new GraphQLError(clientError.message, {
+      originalError: clientError,
+      path: ["salesOrders"],
+      extensions: clientError.extensions,
+    })
+
+    runWithErrors(plugin, [err])
+
+    expect(calls).toStrictEqual([
+      {
+        level: "warn",
+        message: "Table 'hive.sales.orders' does not exist",
+        metadata: {
+          code: "QUERY_ERROR",
+          path: "salesOrders",
+          category: "query",
+          dataSource: "warehouse",
+          adapter: "trino",
+        },
+      },
+    ])
+  })
+
+  it("passes the DataSourceError to the onError hook", () => {
+    const { logger } = recordingLogger()
+    const onError = vi.fn<(context: unknown) => void>()
+    const plugin = createErrorLoggingPlugin(logger, onError)
+    const dsError = new TimeoutError("timed out", "trino", "warehouse")
+
+    runWithErrors(plugin, [new DataSourceGraphQLError(dsError)])
+
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ dataSourceError: dsError })
+    )
   })
 })

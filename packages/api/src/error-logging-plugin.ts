@@ -24,6 +24,7 @@ import type { GraphQLError } from "graphql"
 import type { Plugin } from "graphql-yoga"
 
 import { AuthorizationError } from "./authorization-error"
+import { DataSourceGraphQLError } from "./data-source-graphql-error"
 
 /**
  * Context passed to an {@link ApiErrorHook} for each logged GraphQL error.
@@ -68,9 +69,19 @@ function levelForCategory(
   return "warn"
 }
 
-/** Extract the underlying DataSourceError from a GraphQL error, if any. */
+/**
+ * Extract the DataSourceError behind a GraphQL error, if any. It sits on a
+ * {@link DataSourceGraphQLError} (the error or, after GraphQL wrapped it, its
+ * original), or is the original itself when a resolver threw it unhandled.
+ */
 function dataSourceErrorOf(error: GraphQLError): DataSourceError | undefined {
+  if (error instanceof DataSourceGraphQLError) {
+    return error.dataSourceError
+  }
   const original = error.originalError
+  if (original instanceof DataSourceGraphQLError) {
+    return original.dataSourceError
+  }
   return original instanceof DataSourceError ? original : undefined
 }
 
@@ -178,10 +189,12 @@ export function createErrorLoggingPlugin(
               .withMetadata(metadataFor(error, dsError, authError, ids))
               .withError(authError ?? dsError ?? error)
 
+            // Log the engine message: the client only got a fixed one.
+            const message = dsError?.message ?? error.message
             if (level === "error") {
-              entry.error(error.message)
+              entry.error(message)
             } else {
-              entry.warn(error.message)
+              entry.warn(message)
             }
 
             if (onError) {

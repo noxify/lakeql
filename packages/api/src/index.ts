@@ -41,6 +41,7 @@ export type { ApiErrorContext, ApiErrorHook } from "./error-logging-plugin"
 export { REQUEST_ID_HEADER } from "./request-id"
 export type { RequestIds } from "./request-id"
 export { AuthorizationError } from "./authorization-error"
+export { DataSourceGraphQLError } from "./data-source-graphql-error"
 export type {
   AuthorizationErrorOptions,
   AuthorizationFailureReason,

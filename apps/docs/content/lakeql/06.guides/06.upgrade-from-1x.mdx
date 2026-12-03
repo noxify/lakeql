@@ -96,4 +96,5 @@ These changes affect code that imports package exports directly. A generated pro
 - `generateJsonSchemaFromFields` keys its properties by the effective column.
 - `@lakeql/schema-generator/hive-table` is removed.
 - `@lakeql/endpoint` exports `endpointFieldMap`, `endpointJsonSchema` and `toColumns`. See [Helpers](/docs/lakeql/endpoints/code-first#helpers).
+- `handleErrorResponse` throws a `DataSourceGraphQLError` with a fixed message per category, see [Error Mapping](/docs/api/customization/error-handling#error-mapping). Its extensions no longer carry `dataSource` and `adapter`. Read them from `dataSourceError` in the `onError` hook.
 - In `@lakeql/trino-client`, `ClientTypeSignatureParameter` has the wire shape. `kind` is `TYPE`, `NAMED_TYPE` or `LONG`, and the payload is in `value`. `ClientNamedTypeSignature` describes a named row field.
