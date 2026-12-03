@@ -24,6 +24,14 @@ import { permissions } from "./src/permissions"
  *            catalog: env.TRINO_CATALOG,
  *            auth: { type: "basic", username: env.TRINO_USERNAME, password: env.TRINO_PASSWORD },
  *          },
+ *          // Optional: run queries as the signed-in user instead of
+ *          // TRINO_USERNAME (Trino must allow the impersonation). With Entra
+ *          // ID tokens, import `trinoUserImpersonation` from
+ *          // "@lakeql/api/trino-user-impersonation" and add:
+ *          // impersonationResolver: trinoUserImpersonation({
+ *          //   nameField: "onpremsamaccountname",
+ *          //   transform: "lower",
+ *          // }),
  *        },
  *      },
  *    })

@@ -19,8 +19,8 @@ export type {
 } from "./ops"
 export { applyOp, buildPlan, createPlan } from "./ops"
 
-export type { TsExpr, TsValue } from "./ts-serializer"
-export { expr, serializeTs } from "./ts-serializer"
+export type { TsComment, TsExpr, TsValue } from "./ts-serializer"
+export { comment, expr, serializeTs } from "./ts-serializer"
 
 export {
   generateEnvExample,

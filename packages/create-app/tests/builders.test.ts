@@ -41,6 +41,28 @@ describe(generateLakeqlConfig, () => {
     expect(out).toMatch(/connection: \{[\s\S]*host: env\.TRINO_HOST/u)
   })
 
+  it("adds a commented-out impersonationResolver hint to a Trino data source", () => {
+    const plan = buildPlan(
+      opsForAdapters([adapter("trino"), adapter("fabric")], {
+        trino: "warehouse",
+        fabric: "lakehouse",
+      })
+    )
+    const out = generateLakeqlConfig(plan)
+
+    // The hint sits inside the Trino data source, after its connection, and
+    // stays commented out: no live impersonation and no extra import.
+    expect(out).toMatch(
+      /warehouse: \{[\s\S]*connection: \{[\s\S]*\n {6}\/\/ impersonationResolver: trinoUserImpersonation\(\{[\s\S]*lakehouse: \{/u
+    )
+    expect(out).toContain('//   nameField: "onpremsamaccountname",')
+    expect(out).not.toMatch(/^import \{ trinoUserImpersonation \}/mu)
+    // Fabric gets no Trino hint.
+    expect(out.slice(out.indexOf("lakehouse:"))).not.toContain(
+      "trinoUserImpersonation"
+    )
+  })
+
   it("registers multiple adapters with one import and entry each", () => {
     const plan = buildPlan(
       opsForAdapters([adapter("trino"), adapter("fabric")], {
