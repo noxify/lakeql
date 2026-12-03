@@ -1559,6 +1559,9 @@ importers:
       '@lakeql/adapter-trino':
         specifier: workspace:*
         version: link:../../packages/adapter-trino
+      '@lakeql/api':
+        specifier: workspace:*
+        version: link:../../packages/api
       '@lakeql/config':
         specifier: workspace:*
         version: link:../../packages/config
