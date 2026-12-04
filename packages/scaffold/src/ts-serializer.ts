@@ -65,7 +65,19 @@ function isValidIdentifier(key: string): boolean {
   return /^[A-Za-z_$][\w$]*$/u.test(key)
 }
 
-function printKey(key: string): string {
+/**
+ * Renders an object key as source text. `__proto__` is printed as a computed
+ * key, so it defines an own property.
+ *
+ * @param key - The property name.
+ * @returns The key as written in an object literal.
+ */
+export function printKey(key: string): string {
+  if (key === "__proto__") {
+    // A bare or quoted `__proto__:` sets the prototype; a computed key defines
+    // an own property.
+    return `[${JSON.stringify(key)}]`
+  }
   return isValidIdentifier(key) ? key : JSON.stringify(key)
 }
 

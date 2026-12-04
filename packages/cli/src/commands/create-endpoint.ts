@@ -151,7 +151,9 @@ export function resolveEndpointAdapter(options: {
         }
   }
 
-  const source = dataSources[dataSourceName]
+  const source = Object.hasOwn(dataSources, dataSourceName)
+    ? dataSources[dataSourceName]
+    : undefined
   if (source === undefined) {
     const configured = Object.keys(dataSources)
     throw new CliError(

@@ -4,7 +4,7 @@
 
 import type { Plan } from "./ops"
 import type { TsValue } from "./ts-serializer"
-import { serializeTs } from "./ts-serializer"
+import { printKey, serializeTs } from "./ts-serializer"
 
 /** Renders a `# ===`-style section header for the `.env.example`. */
 function envSection(title: string): string {
@@ -107,8 +107,7 @@ export function generateLakeqlConfig(plan: Plan): string {
         adapter: ds.adapter,
         ...ds.config,
       }
-      const key = /^[A-Za-z_$][\w$]*$/u.test(name) ? name : JSON.stringify(name)
-      return `    ${key}: ${serializeTs(value, 2)},`
+      return `    ${printKey(name)}: ${serializeTs(value, 2)},`
     })
     .join("\n")
 

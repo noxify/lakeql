@@ -204,3 +204,19 @@ describe(generateEnvExample, () => {
     expect(out).toContain('API_LOGGER="warn"')
   })
 })
+
+describe("data source names that match prototype members", () => {
+  it.each(["constructor", "toString", "__proto__"])(
+    "scaffolds a data source named %s",
+    (name) => {
+      const plan = buildPlan(
+        opsForAdapters([adapter("trino")], { trino: name })
+      )
+      const out = generateLakeqlConfig(plan)
+      expect(Object.keys(plan.dataSources)).toStrictEqual([name])
+      expect(out).toContain(
+        name === "__proto__" ? '["__proto__"]:' : `${name}:`
+      )
+    }
+  )
+})

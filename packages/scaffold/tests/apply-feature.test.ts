@@ -77,6 +77,26 @@ describe("applying a feature into an existing project", () => {
       expect(outcome.applied).toStrictEqual([])
     })
 
+    it.each(["constructor", "toString", "__proto__"])(
+      "adds a dependency named %s that is not an own key",
+      (name) => {
+        writePackageJson({ zod: "3.0.0" })
+
+        const outcome = applyFeature(
+          result([
+            { type: "addDeps", deps: JSON.parse(`{"${name}":"1.0.0"}`) },
+          ]),
+          { projectDir }
+        )
+
+        const deps = readJson("package.json").dependencies as object
+        expect(Object.hasOwn(deps, name)).toBeTruthy()
+        expect(outcome.applied).toStrictEqual([
+          `added dependencies ${name}@1.0.0`,
+        ])
+      }
+    )
+
     it("throws InvalidProjectError when package.json is missing", () => {
       expect(() =>
         applyFeature(
