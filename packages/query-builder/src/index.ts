@@ -634,19 +634,10 @@ export function generateQuery<TableDefinition>({
 
   // Sort columns resolved once; the `records` CTE and the outer select both
   // order by them, because the order inside a CTE does not survive the join.
-  const requestedSort = sorting.map((sort) => ({
+  const sortColumns = sorting.map((sort) => ({
     column: resolveField(sort.field as unknown as string).column,
     direction: sort.direction.toLowerCase() as "asc" | "desc",
   }))
-  // A backend that rejects paging without ORDER BY gets every selected column
-  // as the order when the request has none, so the pages are still defined.
-  const sortColumns =
-    requestedSort.length === 0 && dialect.requiresOrderBy === true
-      ? selectFields.map((apiName) => ({
-          column: resolveField(apiName).column,
-          direction: "asc" as const,
-        }))
-      : requestedSort
   // A sort field that is not selected is still selected in `records`, so the
   // outer select can order by it.
   const recordFields = [

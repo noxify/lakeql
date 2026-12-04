@@ -128,31 +128,3 @@ describe("fabricDialect paging", () => {
     expect(query.parameters).toStrictEqual([20])
   })
 })
-
-describe("fabricDialect paging without sorting", () => {
-  // T-SQL rejects OFFSET ... FETCH without ORDER BY. With `sorting: []` the
-  // dialect asks for a fallback order over the selected columns.
-  it("orders the first page before OFFSET 0 ROWS", () => {
-    const query = compilePage({ limit: 2 }, [])
-    expect(query.sql).toMatch(
-      /order by "Name" asc OFFSET 0 ROWS FETCH NEXT 2 ROWS ONLY/u
-    )
-  })
-
-  it("orders a later page before the bound OFFSET", () => {
-    const query = compilePage({ limit: 2, offset: 2 }, [])
-    expect(countOffsets(query.sql)).toBe(1)
-    expect(query.sql).toMatch(
-      /order by "Name" asc offset @1 rows FETCH NEXT 2 ROWS ONLY/u
-    )
-    expect(query.parameters).toStrictEqual([2])
-  })
-
-  it("keeps a requested sort and adds no second ORDER BY", () => {
-    const query = compilePage({ limit: 2 }, [
-      { direction: "desc", field: "name" },
-    ])
-    expect(query.sql).toContain('order by "Name" desc OFFSET 0 ROWS')
-    expect(query.sql).not.toContain('"Name" asc')
-  })
-})

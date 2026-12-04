@@ -87,7 +87,7 @@ function validInput(adapter = ADAPTER): DataSourceReadInput {
     selectFields: ["id"],
     filter: {},
     paging: { page: 1, perPage: 10 },
-    sorting: [],
+    sorting: [{ field: "id", direction: "asc" }],
     fields: [
       { column: "id", name: "id", type: "Integer" },
       { column: "name", name: "name", type: "String" },
@@ -151,6 +151,29 @@ describe(createSqlReadStrategy, () => {
 // Read-time adapter mismatch
 // ---------------------------------------------------------------------------
 
+function strategyWithQuerySpy() {
+  const queries: string[] = []
+  const ds = fakeDataSource(ADAPTER)
+  ds.query = (props) => {
+    queries.push((props as { sql: string }).sql)
+    return Promise.resolve([])
+  }
+  const strategy = createSqlReadStrategy({
+    dataSource: ds,
+    resolveAuth: noopResolveAuth,
+    dialect: createMockDialect(ADAPTER),
+    normalizer: fakeNormalizer(ADAPTER),
+  })
+  return { queries, strategy }
+}
+
+async function rejection(input: DataSourceReadInput) {
+  const { queries, strategy } = strategyWithQuerySpy()
+  const error = await strategy.read(input).catch((error_: unknown) => error_)
+  expect(queries).toHaveLength(0)
+  return error as DataSourceValidationError
+}
+
 describe("read-time validation", () => {
   it("rejects when sourceConfig.adapter differs from bound adapter", async () => {
     const strategy = createSqlReadStrategy({
@@ -191,6 +214,45 @@ describe("read-time validation", () => {
       DataSourceValidationError
     )
     expect(queryCalled).toBeFalsy()
+  })
+
+  describe("sorting is required", () => {
+    it("rejects an empty sorting with a field error", async () => {
+      const input = { ...validInput(), sorting: [] }
+      const error = await rejection(input)
+      expect(error).toBeInstanceOf(DataSourceValidationError)
+      expect(error.field).toBe("sorting")
+      expect(error.message).toMatch(/sorting/u)
+    })
+
+    it("rejects an undefined sorting with a field error", async () => {
+      const input = {
+        ...validInput(),
+        sorting: undefined,
+      } as unknown as DataSourceReadInput
+      const error = await rejection(input)
+      expect(error).toBeInstanceOf(DataSourceValidationError)
+      expect(error.field).toBe("sorting")
+    })
+
+    it("still reports a bad page before the missing sorting", async () => {
+      const input = { ...validInput(), paging: { page: 0, perPage: 10 } }
+      const error = await rejection(input)
+      expect(error.field).toBe("page")
+    })
+
+    it("runs the query for a non-empty sorting, on page 1 and later", async () => {
+      const { queries, strategy } = strategyWithQuerySpy()
+      await strategy.read(validInput())
+      await strategy.read({
+        ...validInput(),
+        paging: { page: 3, perPage: 10 },
+      })
+      expect(queries).toHaveLength(2)
+      for (const text of queries) {
+        expect(text).toMatch(/order by "id" asc/iu)
+      }
+    })
   })
 
   it("rejects perPage above the default maxPerPage", async () => {
