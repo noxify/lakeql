@@ -47,7 +47,7 @@ function resolveRetryConfig(config: RetryConfig): Required<RetryConfig> {
       resolved[key] = value
     }
   }
-  const { maxRetries, initialDelay, maxDelay, backoffMultiplier } = resolved
+  const { maxRetries, initialDelay, maxDelay } = resolved
   if (!Number.isInteger(maxRetries) || maxRetries < 0) {
     throw new TrinoClientError(
       `Invalid retry config: maxRetries must be a non-negative integer, got ${maxRetries}`
@@ -66,11 +66,6 @@ function resolveRetryConfig(config: RetryConfig): Required<RetryConfig> {
   if (initialDelay > maxDelay) {
     throw new TrinoClientError(
       `Invalid retry config: initialDelay (${initialDelay}) must not exceed maxDelay (${maxDelay})`
-    )
-  }
-  if (!Number.isFinite(backoffMultiplier) || backoffMultiplier < 1) {
-    throw new TrinoClientError(
-      `Invalid retry config: backoffMultiplier must be a number of at least 1, got ${backoffMultiplier}`
     )
   }
   return resolved

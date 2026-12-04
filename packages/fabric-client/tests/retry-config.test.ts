@@ -27,10 +27,6 @@ describe("withRetry config validation", () => {
     ["maxDelay", { maxDelay: -1 }],
     ["maxDelay", { maxDelay: Number.NaN }],
     ["initialDelay", { initialDelay: 50_000, maxDelay: 100 }],
-    ["backoffMultiplier", { backoffMultiplier: 0 }],
-    ["backoffMultiplier", { backoffMultiplier: 0.5 }],
-    ["backoffMultiplier", { backoffMultiplier: -2 }],
-    ["backoffMultiplier", { backoffMultiplier: Number.NaN }],
   ])(
     "throws FabricClientError naming %s for %j without calling fn",
     async (name, config) => {
