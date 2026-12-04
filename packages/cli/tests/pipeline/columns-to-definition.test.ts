@@ -235,6 +235,60 @@ describe(columnsToDefinition, () => {
       ])
     })
 
+    it.each(["or", "and", "OR", "And", "oR"])(
+      "renames the top-level column %j, which is a filter group key",
+      (column) => {
+        const result = columnsToDefinition({
+          ...baseOptions,
+          parsedColumns: { [column]: "varchar" },
+        })
+        expect(result.fields).toStrictEqual([
+          { name: `${column}_`, column, type: "String" },
+        ])
+      }
+    )
+
+    it("renames a column that sanitizes to a group key", () => {
+      const result = columnsToDefinition({
+        ...baseOptions,
+        parsedColumns: { "-or-": "varchar" },
+      })
+      expect(result.fields).toStrictEqual([
+        { name: "or_", column: "-or-", type: "String" },
+      ])
+    })
+
+    it("keeps group keys as names below the top level", () => {
+      const result = columnsToDefinition({
+        ...baseOptions,
+        parsedColumns: {
+          parent: { or: "varchar" },
+          list: [{ and: "varchar" }],
+        },
+      })
+      expect(result.fields).toStrictEqual([
+        {
+          name: "parent",
+          type: "Object",
+          fields: [{ name: "or", type: "String" }],
+        },
+        {
+          name: "list",
+          type: "Array",
+          items: { type: "Object", fields: [{ name: "and", type: "String" }] },
+        },
+      ])
+    })
+
+    it("fails when a renamed group key collides with another column", () => {
+      expect(() =>
+        columnsToDefinition({
+          ...baseOptions,
+          parsedColumns: { or: "varchar", or_: "varchar" },
+        })
+      ).toThrow(/"or_" collides with "or".*both become "or_"/u)
+    })
+
     it.each([
       ["root", { "a-b": "varchar", "a b": "varchar" }],
       ["nested", { parent: { "a-b": "varchar", "a b": "varchar" } }],

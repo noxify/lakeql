@@ -29,7 +29,8 @@ const TRINO_TO_FIELD_TYPE: Record<string, string> = {
 /**
  * Generate a column name that `pull` keeps as the API name: lowercase
  * segments joined by single underscores, starting with a letter, so
- * `sanitizeFieldName` returns it unchanged and no two columns collide.
+ * `sanitizeFieldName` returns it unchanged and no two columns collide. The
+ * group keys `and` and `or` can come up; `pull` renames those.
  */
 const columnNameArb = fc
   .tuple(

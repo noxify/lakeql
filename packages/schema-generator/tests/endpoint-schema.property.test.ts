@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 import {
   endpointDefinitionSchema,
   fieldNamePattern,
+  isReservedFieldName,
   loadStrategies,
   metadataFieldPattern,
   primitiveTypes,
@@ -14,7 +15,11 @@ import {
 
 // --- Arbitraries ---
 
-/** Generate a valid field name matching /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/ */
+/**
+ * Generate a valid field name matching /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/. It is
+ * used at the top level too, so it leaves out the group keys that a top-level
+ * field must not have; those are tested on their own.
+ */
 const fieldNameArb = fc
   .tuple(
     fc.string({
@@ -33,7 +38,7 @@ const fieldNameArb = fc
     })
   )
   .map(([first, rest]) => first + rest)
-  .filter((name) => fieldNamePattern.test(name))
+  .filter((name) => fieldNamePattern.test(name) && !isReservedFieldName(name))
 
 /** Generate a valid metadata name matching /^[a-zA-Z_][a-zA-Z0-9_]{0,127}$/ */
 const metadataNameArb = fc

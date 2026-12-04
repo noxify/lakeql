@@ -78,6 +78,25 @@ export const RESERVED_COLUMN_ALIASES = [
 ] as const
 
 /**
+ * API names that a top-level field must not have, compared
+ * case-insensitively: the generated filter input of the endpoint adds the group
+ * keys `and` and `or` next to the filterable fields, and the query builder
+ * reads a filter key with one of these names, in any case, as a group.
+ */
+export const RESERVED_FIELD_NAMES = ["and", "or"] as const
+
+/**
+ * Whether a field name is a reserved group key, compared case-insensitively.
+ *
+ * @param name - The field (API) name to check.
+ * @returns `true` when `name` is one of {@link RESERVED_FIELD_NAMES}.
+ */
+export function isReservedFieldName(name: string): boolean {
+  const lower = name.toLowerCase()
+  return RESERVED_FIELD_NAMES.some((reserved) => reserved === lower)
+}
+
+/**
  * Whether a string contains a control character: C0 (U+0000 to U+001F, which
  * includes NUL) or DEL (U+007F).
  *
@@ -820,6 +839,18 @@ export const endpointDefinitionSchema = z
           ["fields", index, "items", "fields"],
           ctx
         )
+      }
+    }
+
+    // (d) A top-level field must not be named like a filter group key. Nested
+    // fields never reach the filter input, so they may use the names.
+    for (const [index, field] of definition.fields.entries()) {
+      if (isReservedFieldName(field.name)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `A top-level field name must not be one of ${RESERVED_FIELD_NAMES.map((name) => `"${name}"`).join(", ")} (compared case-insensitively): the filter input uses them to group conditions.`,
+          path: ["fields", index, "name"],
+        })
       }
     }
 

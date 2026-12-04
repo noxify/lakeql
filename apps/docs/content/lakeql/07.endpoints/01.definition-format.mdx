@@ -30,7 +30,7 @@ Field names (covered on the next page) are API names. They are GraphQL-compatibl
 /^(?!__)[a-zA-Z_][a-zA-Z0-9_]{0,127}$/u
 ```
 
-Names starting with `__` are reserved by GraphQL introspection. A field that carries an auto-fill option is limited to 122 characters, so its derived `_year` and `_month` columns stay within 128.
+Names starting with `__` are reserved by GraphQL introspection. A top-level field must not be named `and` or `or`, in any case: the generated filter input uses these keys to group conditions. A nested field may use them, and a column named `and` or `or` keeps working through a different `name` and `column`. A field that carries an auto-fill option is limited to 122 characters, so its derived `_year` and `_month` columns stay within 128.
 
 ## Name and column
 
