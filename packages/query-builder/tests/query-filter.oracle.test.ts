@@ -14,6 +14,10 @@
  *   // → WHERE "name" LIKE $1 ESCAPE '\' with $1 = '%50\%%': a % in the value is literal
  * generateQuery({ userQuery: { name: { eq: null } }, … })
  *   // → WHERE "name" IS NULL
+ * generateQuery({ userQuery: { or: [{ a: …, b: … }] }, … })
+ *   // → WHERE a OR b: the same as or: [{ a: … }, { b: … }]
+ * generateQuery({ userQuery: { total: { typo: "1" } }, … })
+ *   // → throws Error: Unknown filter operator "typo"
  * normalizeFilter(normalizeUserQuery({ AND: [{ a: …, b: … }] }))
  *   // → { and: [{ and: [{ a: … }, { b: … }] }] }: lower case keys, one field per entry
  * ```
@@ -26,6 +30,11 @@
  * alone would miss that, and would miss that a field's second operator is
  * not in the text at all.
  *
+ * A group key combines everything directly below it, so the number of
+ * entries it spreads its keys over cannot matter: `or: [{ a, b }]` is `a` OR
+ * `b`, and an AND inside an OR has to be written as an `and` group. A reader
+ * who knows GraphQL filter inputs expects `a` AND `b` there.
+ *
  * Three parts decide the result. The field map renames API names to quoted
  * columns. The normalizers split a multi-key object into one entry per field,
  * and lower-case the group keys. The condition builder turns each entry into
@@ -34,16 +43,20 @@
  *
  * - meaning: for every filter, with each group key in any case, any number of
  *   operators per field, and every row, the `WHERE` of both CTEs accepts the
- *   row exactly when the filter does. All keys of an object hold, all
- *   operators of a field hold, a field with no operator is no condition, an
+ *   row exactly when the filter does. The operators of a field all hold,
+ *   also inside an `or`. An object without a group, such as the root, holds
+ *   when all its keys do. A group key `and` or `or` combines everything
+ *   directly below it. A field with no operator is no condition, an
  *   empty `and` accepts every row and an empty `or` none. `like` and `notLike`
  *   mean "contains the value as written", so `%`, `_` and `\` in the value
  *   are literal. `eq` with null means `IS NULL` and `neq` with null
- *   means `IS NOT NULL`. Authority: `filtering.mdx` ("Field Operators",
+ *   means `IS NOT NULL`. An operator that is not known is rejected with an
+ *   `Error` that names it. Authority: `filtering.mdx` ("Field Operators",
  *   "Combining Conditions"). Decision by Marcus Reinhardt (GitHub noxify),
  *   2026-12-03: all operators of a field hold; group keys are case
- *   insensitive; `like` escapes its wildcards; null comparisons are
- *   `IS NULL`.
+ *   insensitive; a group key combines everything directly below it;
+ *   `like` escapes its wildcards; null comparisons are `IS NULL`; an
+ *   unknown operator throws.
  * - binding: for every filter, no value appears in the statement text, every
  *   parameter is one of the values, and the statement binds two parameters
  *   per operand (one per CTE), none for a null. Authority: `filtering.mdx`
@@ -53,9 +66,11 @@
  *   and each field alone in its entry. Authority: `normalizeFilter` JSDoc;
  *   `filtering.mdx` "Combining Conditions". The group keys decision is
  *   Marcus Reinhardt's (GitHub noxify), 2026-12-03.
- * - meaning after normalizing: for every filter and row, the normalized
- *   filter accepts the row exactly when the filter does. Authority:
- *   `filtering.mdx`, "Equivalent at runtime".
+ * - equivalent forms: for every filter and row, the filter, the form with
+ *   every key of every group in an entry of its own, and the normalized
+ *   filter accept the same rows. Authority: `filtering.mdx`, "Equivalent at
+ *   runtime". Decision by Marcus Reinhardt (GitHub noxify), 2026-12-03:
+ *   `or: [{ a, b }]` is `or: [{ a }, { b }]`.
  * - purity: for every filter, `generateQuery`, `normalizeUserQuery` and
  *   `normalizeFilter` return without throwing and leave the filter
  *   unchanged. Decision by Marcus Reinhardt (GitHub noxify), 2026-12-03:
@@ -68,10 +83,7 @@
  * value starts with `~`, a character that no generated SQL contains, so the
  * binding law can look for it.
  *
- * Limits. An object inside an `or` group has one key: the tests make
- * `or: [{ a, b }]` mean `a` OR `b`, and nothing says whether it should mean
- * `a` AND `b`. Two group keys that differ only in case do not share one
- * object. `in` and `notIn` lists are not empty. Rows have no null cells.
+ * Limits. Two group keys that differ only in case do not share one object. `in` and `notIn` lists are not empty. Rows have no null cells.
  * The ordering operators compare by JavaScript string order, not by the
  * engine's collation, and `[` in a value is not escaped for T-SQL. Sorting,
  * paging and the selected columns belong to another oracle.
@@ -103,6 +115,7 @@ type OpName =
   | "isNull"
   | "notNull"
   | "ltNull"
+  | "unknown"
 interface Op {
   op: OpName
   v: string[]
@@ -135,6 +148,7 @@ interface Plan {
 interface Expected {
   accepted: boolean[]
   operands: number
+  rejected: string | null
   rootKey: "and" | "or"
   states: string[]
 }
@@ -181,7 +195,8 @@ const opArb: fc.Arbitrary<Op> = fc.record({
     "notLike" as const,
     "isNull" as const,
     "notNull" as const,
-    "ltNull" as const
+    "ltNull" as const,
+    "unknown" as const
   ),
   v: fc.array(valueArb, { maxLength: 3, minLength: 1 }),
 })
@@ -225,14 +240,17 @@ function emittedKey(op: OpName): string {
   if (op === "notNull") {
     return "neq"
   }
-  return op === "ltNull" ? "lt" : op
+  if (op === "ltNull") {
+    return "lt"
+  }
+  return op === "unknown" ? "typo" : op
 }
 
 /**
  * Makes a legal filter: one entry per field and per group kind in an object,
- * one operator per written key, and one key in an object inside an `or`.
+ * and one operator per written key.
  */
-function resolveNode(entries: readonly Entry[], inOr: boolean): Entry[] {
+function resolveNode(entries: readonly Entry[]): Entry[] {
   const fields = new Set<string>()
   const groups = new Set<string>()
   const out: Entry[] = []
@@ -259,15 +277,15 @@ function resolveNode(entries: readonly Entry[], inOr: boolean): Entry[] {
       groups.add(entry.k)
       out.push({
         ...entry,
-        items: entry.items.map((item) => resolveNode(item, entry.k === "or")),
+        items: entry.items.map((item) => resolveNode(item)),
       })
     }
   }
-  return inOr ? out.slice(0, 1) : out
+  return out
 }
 
 function resolve(history: History): Plan {
-  return { rows: history.rows, where: resolveNode(history.where, false) }
+  return { rows: history.rows, where: resolveNode(history.where) }
 }
 
 // ---------------------------------------------------------------------------
@@ -353,26 +371,38 @@ function holds(op: Op, cell: string): boolean {
   }
 }
 
-/** The condition of a node: undefined when it carries none. */
-function evalNode(entries: readonly Entry[], row: Row): boolean | undefined {
-  const conditions: boolean[] = []
-  for (const entry of entries) {
-    if (entry.t === "field") {
-      // A null with an operator other than eq and neq is no condition.
-      const counted = entry.ops.filter((op) => op.op !== "ltNull")
-      if (counted.length > 0) {
-        conditions.push(counted.every((op) => holds(op, row[entry.f])))
-      }
-    } else {
-      const items = entry.items
-        .map((item) => evalNode(item, row))
-        .filter((value): value is boolean => value !== undefined)
-      conditions.push(
-        entry.k === "and" ? items.every(Boolean) : items.some(Boolean)
-      )
-    }
+/** The condition of one entry: undefined when it carries none. */
+function evalEntry(entry: Entry, row: Row): boolean | undefined {
+  if (entry.t === "field") {
+    // A null with an operator other than eq and neq is no condition.
+    const counted = entry.ops.filter((op) => op.op !== "ltNull")
+    return counted.length === 0
+      ? undefined
+      : counted.every((op) => holds(op, row[entry.f]))
   }
+  // A group combines everything directly below it, whether the keys sit in
+  // one object or in separate ones: `or: [{ a, b }]` is `or: [{ a }, { b }]`.
+  const members = entry.items
+    .flat()
+    .map((member) => evalEntry(member, row))
+    .filter((value): value is boolean => value !== undefined)
+  return entry.k === "and" ? members.every(Boolean) : members.some(Boolean)
+}
+
+/** The condition of an object: its keys hold together. */
+function evalNode(entries: readonly Entry[], row: Row): boolean | undefined {
+  const conditions = entries
+    .map((entry) => evalEntry(entry, row))
+    .filter((value): value is boolean => value !== undefined)
   return conditions.length === 0 ? undefined : conditions.every(Boolean)
+}
+
+function hasUnknownOperator(entries: readonly Entry[]): boolean {
+  return entries.some((entry) =>
+    entry.t === "field"
+      ? entry.ops.some((op) => op.op === "unknown")
+      : entry.items.some((item) => hasUnknownOperator(item))
+  )
 }
 
 function countOperands(entries: readonly Entry[]): number {
@@ -416,6 +446,9 @@ function collectFieldStates(entry: FieldEntry, states: Set<string>): void {
     if (operator.op === "ltNull") {
       states.add("null with a comparison operator")
     }
+    if (operator.op === "unknown") {
+      states.add("unknown operator")
+    }
     if (operator.op === "in" || operator.op === "notIn") {
       states.add("in list")
     }
@@ -452,6 +485,9 @@ function collectStates(
     if (entry.items.length === 0) {
       states.add("empty group")
     }
+    if (entry.k === "or" && entry.items.some((item) => item.length >= 2)) {
+      states.add("several keys in an or entry")
+    }
     if (depth >= 1) {
       states.add("nested groups")
     }
@@ -474,6 +510,9 @@ function model(plan: Plan): Expected {
   return {
     accepted: plan.rows.map((row) => evalNode(plan.where, row) ?? true),
     operands: countOperands(plan.where),
+    rejected: hasUnknownOperator(plan.where)
+      ? 'Error: Unknown filter operator "typo"'
+      : null,
     // A root that is a single group stays that group; anything else is
     // wrapped in an and.
     rootKey: plan.where.length === 1 && only?.t === "group" ? only.k : "and",
@@ -748,47 +787,90 @@ function whereClauses(sql: string): [string | null, string | null] {
   return [clauseOf(total), clauseOf(records)]
 }
 
+/** The same filter with every key of every group in an entry of its own. */
+function splitEntry(entry: Entry): Entry {
+  return entry.t === "field"
+    ? entry
+    : {
+        ...entry,
+        items: entry.items.flatMap((item) =>
+          item.map((member) => [splitEntry(member)])
+        ),
+      }
+}
+
+interface Accepted {
+  sql: string
+  params: unknown[]
+  total: boolean[]
+  records: boolean[]
+}
+
+/** Compiles a filter, and reads the `WHERE` of both CTEs back on the rows. */
+function compileAccepted(filter: Where, rows: readonly Row[]): Accepted {
+  const compiled = generateQuery<Record<string, unknown>>({
+    catalog: "c",
+    dialect: testTrinoDialect,
+    fields: FIELDS,
+    schema: "s",
+    selectFields: ["alpha"],
+    sorting: [],
+    table: "t",
+    userQuery: filter,
+  })
+  return readAccepted(compiled, rows)
+}
+
+function readAccepted(
+  compiled: { sql: string; parameters: readonly unknown[] },
+  rows: readonly Row[]
+): Accepted {
+  const columns = new Map(FIELD_NAMES.map((name) => [COLUMNS[name], name]))
+  const [total, records] = whereClauses(compiled.sql)
+  const accepted = (clause: string | null) => {
+    if (clause === null) {
+      return rows.map(() => true)
+    }
+    const predicate = parseWhere(clause, compiled.parameters, columns)
+    return rows.map((row) => predicate({ ...row }) === true)
+  }
+  return {
+    params: [...compiled.parameters],
+    records: accepted(records),
+    sql: compiled.sql,
+    total: accepted(total),
+  }
+}
+
 function driver(
   plan: Plan,
   observe: (checkpoint: string, value: unknown) => void
 ): void {
   const filter = buildNode(plan.where)
   observe("inputBefore", structuredClone(filter))
+  // A filter with an operator that is not known is rejected, by an Error.
+  let accepted: Accepted | undefined
   try {
-    const compiled = generateQuery<Record<string, unknown>>({
-      catalog: "c",
-      dialect: testTrinoDialect,
-      fields: FIELDS,
-      schema: "s",
-      selectFields: ["alpha"],
-      sorting: [],
-      table: "t",
-      userQuery: filter as Where,
-    })
-    observe("sql", compiled.sql)
-    observe("params", [...compiled.parameters])
-    const columns = new Map(FIELD_NAMES.map((name) => [COLUMNS[name], name]))
-    const [total, records] = whereClauses(compiled.sql)
-    for (const [checkpoint, clause] of [
-      ["acceptedTotal", total],
-      ["acceptedRecords", records],
-    ] as const) {
-      if (clause === null) {
-        observe(
-          checkpoint,
-          plan.rows.map(() => true)
-        )
-      } else {
-        const predicate = parseWhere(clause, compiled.parameters, columns)
-        observe(
-          checkpoint,
-          plan.rows.map((row) => predicate({ ...row }) === true)
-        )
-      }
-    }
+    accepted = compileAccepted(filter as Where, plan.rows)
+    observe("rejected", null)
   } catch (error) {
-    observe("threw", `generateQuery: ${String(error)}`)
-    return
+    observe("rejected", String(error))
+  }
+  if (accepted !== undefined) {
+    observe("sql", accepted.sql)
+    observe("params", accepted.params)
+    observe("acceptedTotal", accepted.total)
+    observe("acceptedRecords", accepted.records)
+    try {
+      const split = compileAccepted(
+        buildNode(plan.where.map((entry) => splitEntry(entry))) as Where,
+        plan.rows
+      )
+      observe("acceptedSplit", split.total)
+    } catch (error) {
+      observe("threw", `split form: ${String(error)}`)
+      return
+    }
   }
   try {
     observe(
@@ -827,49 +909,72 @@ function threwVerdict(
   )
 }
 
+const KNOWN_OPERATORS = new Set([
+  "eq",
+  "neq",
+  "lt",
+  "lte",
+  "gt",
+  "gte",
+  "in",
+  "notIn",
+  "like",
+  "notLike",
+])
+
+/** The condition of one key of a raw filter object. */
+function evalRawEntry(
+  key: string,
+  value: unknown,
+  row: Row
+): boolean | undefined {
+  const lower = key.toLowerCase()
+  if (lower === "and" || lower === "or") {
+    const members = (Array.isArray(value) ? value : [])
+      .flatMap((item: unknown) =>
+        typeof item === "object" && item !== null ? Object.entries(item) : []
+      )
+      .map(([name, member]) => evalRawEntry(name, member, row))
+      .filter((member): member is boolean => member !== undefined)
+    return lower === "and" ? members.every(Boolean) : members.some(Boolean)
+  }
+  if (typeof value !== "object" || value === null) {
+    return undefined
+  }
+  const ops: boolean[] = []
+  for (const [name, operand] of Object.entries(value)) {
+    const cell = row[key as FieldName]
+    if (operand === null) {
+      if (name === "eq") {
+        ops.push(false)
+      } else if (name === "neq") {
+        ops.push(true)
+      }
+    } else if (operand !== undefined && KNOWN_OPERATORS.has(name)) {
+      ops.push(
+        holds(
+          {
+            op: name as OpName,
+            v: Array.isArray(operand)
+              ? (operand as string[])
+              : [String(operand)],
+          },
+          cell
+        )
+      )
+    }
+  }
+  return ops.length === 0 ? undefined : ops.every(Boolean)
+}
+
 /** The same filter, read straight from the normalized object. */
 function evalRaw(node: unknown, row: Row): boolean | undefined {
   if (typeof node !== "object" || node === null) {
     return undefined
   }
-  const conditions: boolean[] = []
-  for (const [key, value] of Object.entries(node)) {
-    const lower = key.toLowerCase()
-    if (lower === "and" || lower === "or") {
-      const items = (Array.isArray(value) ? value : [])
-        .map((item: unknown) => evalRaw(item, row))
-        .filter((item): item is boolean => item !== undefined)
-      conditions.push(
-        lower === "and" ? items.every(Boolean) : items.some(Boolean)
-      )
-    } else if (typeof value === "object" && value !== null) {
-      const ops: boolean[] = []
-      for (const [name, operand] of Object.entries(value)) {
-        const cell = row[key as FieldName]
-        if (operand === null) {
-          if (name === "eq") {
-            ops.push(false)
-          } else if (name === "neq") {
-            ops.push(true)
-          }
-        } else if (operand !== undefined) {
-          const list = Array.isArray(operand) ? (operand as string[]) : []
-          ops.push(
-            holds(
-              {
-                op: name as OpName,
-                v: Array.isArray(operand) ? list : [String(operand)],
-              },
-              cell
-            )
-          )
-        }
-      }
-      if (ops.length > 0) {
-        conditions.push(ops.every(Boolean))
-      }
-    }
-  }
+  const conditions = Object.entries(node)
+    .map(([key, value]) => evalRawEntry(key, value, row))
+    .filter((value): value is boolean => value !== undefined)
   return conditions.length === 0 ? undefined : conditions.every(Boolean)
 }
 
@@ -910,28 +1015,42 @@ function shapeProblem(
   return null
 }
 
+/** A filter that is rejected is judged by the meaning law alone. */
+function isRejected(expected: Expected): boolean {
+  return expected.rejected !== null
+}
+
 function checkMeaning(
   _plan: Plan,
   observations: readonly Observation[],
   expected: Expected
 ): Verdict {
   return (
-    threwVerdict("meaning", observations) ??
     differs(
-      "acceptedTotal",
+      "rejected",
       "meaning",
-      observed(observations, "acceptedTotal"),
-      expected.accepted,
-      "the WHERE of the total_count CTE accepts other rows than the filter"
+      observed(observations, "rejected") ?? null,
+      expected.rejected,
+      "an operator that is not known is not rejected with an Error naming it"
     ) ??
-    differs(
-      "acceptedRecords",
-      "meaning",
-      observed(observations, "acceptedRecords"),
-      expected.accepted,
-      "the WHERE of the records CTE accepts other rows than the filter"
-    ) ??
-    pass
+    (isRejected(expected)
+      ? pass
+      : (threwVerdict("meaning", observations) ??
+        differs(
+          "acceptedTotal",
+          "meaning",
+          observed(observations, "acceptedTotal"),
+          expected.accepted,
+          "the WHERE of the total_count CTE accepts other rows than the filter"
+        ) ??
+        differs(
+          "acceptedRecords",
+          "meaning",
+          observed(observations, "acceptedRecords"),
+          expected.accepted,
+          "the WHERE of the records CTE accepts other rows than the filter"
+        ) ??
+        pass))
   )
 }
 
@@ -940,6 +1059,9 @@ function checkBinding(
   observations: readonly Observation[],
   expected: Expected
 ): Verdict {
+  if (isRejected(expected)) {
+    return pass
+  }
   const sql = observed(observations, "sql")
   const params = observed(observations, "params")
   return (
@@ -1000,17 +1122,27 @@ function checkShape(
   )
 }
 
-function checkNormalizedMeaning(
+function checkEquivalentForms(
   plan: Plan,
   observations: readonly Observation[],
   expected: Expected
 ): Verdict {
+  if (isRejected(expected)) {
+    return pass
+  }
   const normalized = observed(observations, "normalized")
   return (
-    threwVerdict("meaning after normalizing", observations) ??
+    threwVerdict("equivalent forms", observations) ??
+    differs(
+      "acceptedSplit",
+      "equivalent forms",
+      observed(observations, "acceptedSplit"),
+      expected.accepted,
+      "the form with every key in an entry of its own accepts other rows"
+    ) ??
     differs(
       "normalized",
-      "meaning after normalizing",
+      "equivalent forms",
       plan.rows.map((row) => evalRaw(normalized, row) ?? true),
       expected.accepted,
       "the normalized filter accepts other rows than the filter"
@@ -1079,6 +1211,14 @@ const constructed = [
       ],
     }),
     name: "like with wildcard characters",
+  },
+  {
+    enters: ["like value with wildcard characters"],
+    history: (): History => ({
+      rows: ROWS,
+      where: [field("gamma", [op("like", "~\\")])],
+    }),
+    name: "like with the escape character",
   },
   {
     enters: ["null comparison"],
@@ -1164,6 +1304,45 @@ const constructed = [
     name: "empty options and a null in an or item",
   },
   {
+    enters: ["several keys in an or entry"],
+    history: (): History => ({
+      rows: ROWS,
+      where: [
+        group(
+          "or",
+          "lower",
+          [field("alpha", [op("eq", "~a")]), field("beta", [op("eq", "~a%")])],
+          [field("gamma", [op("eq", "~\\")])]
+        ),
+      ],
+    }),
+    name: "several fields in an or entry",
+  },
+  {
+    enters: ["several keys in an or entry", "nested groups"],
+    history: (): History => ({
+      rows: ROWS,
+      where: [
+        group("or", "lower", [
+          group("and", "lower", [
+            field("alpha", [op("eq", "~ab")]),
+            field("beta", [op("eq", "~a%")]),
+          ]),
+          group("or", "upper", [field("gamma", [op("eq", "~a")])]),
+        ]),
+      ],
+    }),
+    name: "several groups in an or entry",
+  },
+  {
+    enters: ["unknown operator"],
+    history: (): History => ({
+      rows: ROWS,
+      where: [field("alpha", [op("unknown", "~a"), op("eq", "~a")])],
+    }),
+    name: "an unknown operator",
+  },
+  {
     enters: ["no filter"],
     history: (): History => ({ rows: ROWS, where: [] }),
     name: "no filter",
@@ -1197,6 +1376,8 @@ const states = [
   "quoted column",
   "no filter",
   "root with several keys",
+  "several keys in an or entry",
+  "unknown operator",
 ]
 
 const shared = {
@@ -1231,7 +1412,7 @@ function withValue(
 }
 
 const lawLimits =
-  "An object inside an or group has one key. Two group keys that differ only in case do not share an object. in lists are not empty. Rows have no null cells. Ordering compares by JavaScript string order. A [ in a value is not escaped for T-SQL."
+  "Two group keys that differ only in case do not share an object. in lists are not empty. Rows have no null cells. Ordering compares by JavaScript string order. A [ in a value is not escaped for T-SQL."
 
 oracleProperty<History, Expected, Plan>({
   ...shared,
@@ -1267,10 +1448,10 @@ oracleProperty<History, Expected, Plan>({
   id: "query-filter meaning",
   law: {
     authority:
-      "apps/docs/content/packages/02.query-builder/01.filtering.mdx: Field Operators and Combining Conditions. Decision by Marcus Reinhardt (GitHub noxify), 2026-12-03: all operators of a field hold, group keys are case insensitive, like escapes its wildcards, eq and neq with null are IS NULL and IS NOT NULL.",
+      "apps/docs/content/packages/02.query-builder/01.filtering.mdx: Field Operators and Combining Conditions. Decision by Marcus Reinhardt (GitHub noxify), 2026-12-03: all operators of a field hold, group keys are case insensitive, a group key combines everything directly below it, like escapes its wildcards, eq and neq with null are IS NULL and IS NOT NULL, and an unknown operator throws an Error.",
     limits: lawLimits,
     statement:
-      "For every filter, row and number of operators per field, the WHERE of both CTEs accepts the row exactly when the filter does: all keys of an object and all operators of a field hold, a field with no operator is no condition, an empty and accepts everything and an empty or nothing, like means contains the value as written, and a null with eq or neq means IS NULL or IS NOT NULL.",
+      "For every filter, row and number of operators per field, the WHERE of both CTEs accepts the row exactly when the filter does: the operators of a field all hold, an object without a group holds when all its keys do, a group key and or or combines everything directly below it, a field with no operator is no condition, an empty and accepts everything and an empty or nothing, like means contains the value as written, and a null with eq or neq means IS NULL or IS NOT NULL. An operator that is not known is rejected with an Error that names it.",
   },
   owns: ["src/index.ts#createWhereBuilder"],
 })
@@ -1342,18 +1523,31 @@ oracleProperty<History, Expected, Plan>({
     {
       corrupt: (trace) => withValue(trace, "normalized", () => ({ or: [] })),
       history: { constructed: "root with several keys" },
-      law: "meaning after normalizing",
+      law: "equivalent forms",
       name: "the normalized filter accepts nothing",
     },
+    {
+      corrupt: (trace, plan) =>
+        plan.rows.length === 0
+          ? undefined
+          : withValue(trace, "acceptedSplit", (old) =>
+              (old as boolean[]).map((flag, index) =>
+                index === 0 ? !flag : flag
+              )
+            ),
+      history: { constructed: "several fields in an or entry" },
+      law: "equivalent forms",
+      name: "the split form decides a row differently",
+    },
   ],
-  check: checkNormalizedMeaning,
-  id: "query-filter normalized meaning",
+  check: checkEquivalentForms,
+  id: "query-filter equivalent forms",
   law: {
     authority:
-      "apps/docs/content/packages/02.query-builder/01.filtering.mdx: Combining Conditions, the two forms are equivalent at runtime.",
+      "apps/docs/content/packages/02.query-builder/01.filtering.mdx: Combining Conditions, the two forms are equivalent at runtime. Decision by Marcus Reinhardt (GitHub noxify), 2026-12-03: a group key combines everything directly below it, whether the keys sit in one entry or in separate entries, so or: [{ a, b }] is or: [{ a }, { b }].",
     limits: lawLimits,
     statement:
-      "For every filter and row, the normalized filter accepts the row exactly when the filter does.",
+      "For every filter and row, the filter, the form with every key of every group in an entry of its own, and the normalized filter accept the same rows: a group key combines everything below it, so or: [{ a, b }] is or: [{ a }, { b }].",
   },
   owns: ["src/index.ts#normalizeUserQuery", "src/index.ts#normalizeFilter"],
 })

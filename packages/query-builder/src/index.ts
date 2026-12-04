@@ -316,18 +316,22 @@ export function getFieldQuery<TableDefinition>({
       >
     }
     default: {
-      return eb(sql.id(transformedFieldName), "=", value)
+      throw new Error(`Unknown filter operator "${operator}"`)
     }
   }
 }
 
 function conditionBuilder<TableDefinition>({
   eb,
-  query,
+  key,
+  definition,
   resolveField,
 }: {
   eb: ExpressionBuilder<KyselyDatabase<TableDefinition>, "tablename">
-  query: Where
+  /** The key of one entry: a group key or an API field name. */
+  key: string
+  /** The entries of the group, or the options of the field. */
+  definition: unknown
   resolveField: (apiName: string) => EndpointFieldNode
 }):
   | ExpressionWrapper<KyselyDatabase<TableDefinition>, "tablename", SqlBool>
@@ -337,62 +341,50 @@ function conditionBuilder<TableDefinition>({
     "tablename",
     SqlBool
   >
+  const groupKey = groupKeyOf(key)
 
-  // Every key of the object holds, so the conditions of its keys are ANDed.
-  const conditions: Condition[] = []
+  if (groupKey === undefined) {
+    const fieldName = resolveField(key).column
 
-  for (const [key, definition] of Object.entries(query)) {
-    const groupKey = groupKeyOf(key)
-
-    if (groupKey === undefined) {
-      const fieldName = resolveField(key).column
-
-      // Every operator of the field holds. An operator without a value is
-      // not a condition, so a field without operators is no condition.
-      const comparisons = Object.entries(
-        definition as unknown as Record<string, unknown>
+    // Every operator of the field holds. An operator without a value is not a
+    // condition, so a field without operators is no condition.
+    const comparisons = Object.entries(definition as Record<string, unknown>)
+      .filter(
+        ([operator, value]) =>
+          value !== undefined &&
+          (value !== null || ["eq", "neq"].includes(operator.toLowerCase()))
       )
-        .filter(
-          ([operator, value]) =>
-            value !== undefined &&
-            (value !== null || ["eq", "neq"].includes(operator.toLowerCase()))
-        )
-        .map(([operator, value]) =>
-          getFieldQuery({ eb, fieldName, operator, value })
-        )
+      .map(([operator, value]) =>
+        getFieldQuery({ eb, fieldName, operator, value })
+      )
 
-      if (comparisons.length > 0) {
-        conditions.push(
-          comparisons.length === 1
-            ? (comparisons[0] as Condition)
-            : eb.and(comparisons)
-        )
-      }
-      continue
+    if (comparisons.length === 0) {
+      return undefined
     }
+    return comparisons.length === 1
+      ? (comparisons[0] as Condition)
+      : eb.and(comparisons)
+  }
 
-    // A group always is a condition: an empty `and` holds, an empty `or` does
-    // not. Entries that carry no condition are left out of it.
-    const members: Condition[] = []
-    for (const ele of definition as Where[]) {
+  // A group combines everything directly below it, whether the keys sit in
+  // one entry or in separate ones: `or: [{ a, b }]` is `or: [{ a }, { b }]`.
+  // It always is a condition: an empty `and` holds, an empty `or` does not.
+  // Keys that carry no condition are left out of it.
+  const members: Condition[] = []
+  for (const entry of definition as Record<string, unknown>[]) {
+    for (const [memberKey, memberDefinition] of Object.entries(entry)) {
       const condition = conditionBuilder<TableDefinition>({
+        definition: memberDefinition,
         eb,
-        query: ele,
+        key: memberKey,
         resolveField,
       })
       if (condition !== undefined) {
         members.push(condition)
       }
     }
-    conditions.push(groupKey === "and" ? eb.and(members) : eb.or(members))
   }
-
-  if (conditions.length === 0) {
-    return undefined
-  }
-  return conditions.length === 1
-    ? (conditions[0] as Condition)
-    : eb.and(conditions)
+  return groupKey === "and" ? eb.and(members) : eb.or(members)
 }
 
 /**
@@ -455,11 +447,6 @@ function normalizeGroup(entries: unknown): unknown {
  * @returns A normalized filter with individual field entries.
  */
 export function normalizeFilter(filter: Where): Where {
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  if (!filter) {
-    return filter
-  }
-
   const result: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(filter)) {
     const groupKey = groupKeyOf(key)
@@ -516,11 +503,16 @@ function createWhereBuilder<TableDefinition>(
   if (Object.keys(userQuery).length === 0) {
     return undefined
   }
-  const query = normalizeFilter(normalizeUserQuery(userQuery))
+  // The root of a normalized filter is one group key, and a group always is a
+  // condition.
+  const [[key, definition]] = Object.entries(
+    normalizeFilter(normalizeUserQuery(userQuery))
+  ) as [[string, unknown]]
   return (eb) =>
     conditionBuilder<TableDefinition>({
+      definition,
       eb,
-      query,
+      key,
       resolveField,
     }) as ExpressionWrapper<
       KyselyDatabase<TableDefinition>,
