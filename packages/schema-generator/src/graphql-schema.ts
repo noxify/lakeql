@@ -165,12 +165,19 @@ export const generateModel = ({
     )
   }
 
-  nestedModels[modelKey] = {
-    fields: currentModel,
-    interfaceName: `${modelKey}Interface`,
-    modelName: modelKey,
-    root: isRoot,
-  }
+  // Own-property definition: a root named `__proto__` must not hit the
+  // prototype setter.
+  Object.defineProperty(nestedModels, modelKey, {
+    configurable: true,
+    enumerable: true,
+    value: {
+      fields: currentModel,
+      interfaceName: `${modelKey}Interface`,
+      modelName: modelKey,
+      root: isRoot,
+    },
+    writable: true,
+  })
 
   return nestedModels
 }
