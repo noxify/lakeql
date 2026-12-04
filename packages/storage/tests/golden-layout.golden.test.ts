@@ -93,7 +93,7 @@ describe("DDL column types and order (1.x baseline)", () => {
 
   async function columnsFor(schema: JsonSchema) {
     await executeWritePipeline({
-      records: [],
+      records: [{}],
       jsonSchema: schema,
       config: {
         loadStrategy: "full_load",

@@ -123,21 +123,30 @@ function handleObject(columns: Record<string, JSONType>): JSONSchema7 {
     type: "object",
   }
 
+  // Own-property definition: a column named `__proto__` must not hit the
+  // prototype setter.
+  const setProperty = (name: string, value: JSONSchema7Definition) => {
+    Object.defineProperty(schema.properties, name, {
+      configurable: true,
+      enumerable: true,
+      value,
+      writable: true,
+    })
+  }
+
   for (const [columnName, columnType] of Object.entries(columns)) {
     if (typeof columnType === "string") {
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      schema.properties![columnName] = handlePrimitive(columnType)
+      setProperty(columnName, handlePrimitive(columnType))
     }
 
     if (Array.isArray(columnType)) {
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      schema.properties![columnName] = handleArray(columnType)
+      setProperty(columnName, handleArray(columnType))
     }
 
     if (isObject(columnType)) {
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      schema.properties![columnName] = handleObject(
-        columnType as Record<string, JSONType>
+      setProperty(
+        columnName,
+        handleObject(columnType as Record<string, JSONType>)
       )
     }
   }
