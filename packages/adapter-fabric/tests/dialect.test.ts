@@ -89,7 +89,12 @@ describe("fabricDialect with an empty list", () => {
   })
 })
 
-function compilePage(paging: { limit: number; offset?: number }) {
+function compilePage(
+  paging: { limit: number; offset?: number },
+  sorting: { direction: "asc" | "desc"; field: string }[] = [
+    { direction: "asc", field: "name" },
+  ]
+) {
   return generateQuery<Record<string, unknown>>({
     catalog: "lake",
     dialect: fabricDialect,
@@ -97,7 +102,7 @@ function compilePage(paging: { limit: number; offset?: number }) {
     paging,
     schema: "dbo",
     selectFields: ["name"],
-    sorting: [{ direction: "asc", field: "name" }],
+    sorting,
     table: "t",
     userQuery: {},
   })
