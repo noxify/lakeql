@@ -29,7 +29,8 @@ const TRINO_TO_FIELD_TYPE: Record<string, string> = {
 /**
  * Generate a column name that `pull` keeps as the API name: lowercase
  * segments joined by single underscores, starting with a letter, so
- * `sanitizeFieldName` returns it unchanged and no two columns collide.
+ * `sanitizeFieldName` returns it unchanged and no two columns collide. The
+ * group keys `and` and `or` can come up; `pull` renames those.
  */
 const columnNameArb = fc
   .tuple(
@@ -40,8 +41,6 @@ const columnNameArb = fc
     })
   )
   .map(([first, rest]) => [first, ...rest].join("_"))
-  // A top-level field must not be named like a filter group key.
-  .filter((name) => !["and", "or"].includes(name))
 /** Known Trino primitive type strings (including parameterized ones) */
 const trinoPrimitiveTypes = [
   "varchar",

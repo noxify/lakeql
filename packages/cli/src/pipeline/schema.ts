@@ -7,6 +7,7 @@ export {
   primitiveTypes,
   findDuplicateFieldNames,
   findReservedNameCollisions,
+  isReservedFieldName,
   deriveAutoFillColumns,
   effectiveWriteMethod,
   flattenEndpointIssues,
