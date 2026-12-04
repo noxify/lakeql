@@ -100,7 +100,7 @@ function transformObjectRecord(
 ): Record<string, unknown> {
   const properties = schema.properties ?? {}
   const byColumn = indexByColumn(nodes)
-  const result: Record<string, unknown> = {}
+  const entries: [string, unknown][] = []
   // Iterate schema properties: fields present on the record but absent from
   // the schema are skipped (unknown fields); fields declared in the schema
   // are transformed, with missing scalar values normalized to null.
@@ -110,13 +110,18 @@ function transformObjectRecord(
     if (fieldSchema === undefined || node === undefined) {
       continue
     }
-    result[node.name] = transformValue(
-      readColumn(record, column),
-      fieldSchema,
-      node.children ?? []
-    )
+    entries.push([
+      node.name,
+      transformValue(
+        readColumn(record, column),
+        fieldSchema,
+        node.children ?? []
+      ),
+    ])
   }
-  return result
+  // fromEntries defines own properties, so an API name such as `__proto__` is
+  // kept as a key instead of setting the prototype of the result.
+  return Object.fromEntries(entries)
 }
 
 /**
