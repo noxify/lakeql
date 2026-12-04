@@ -68,3 +68,23 @@ describe("fabricDialect.likePatternCharacters", () => {
     expect(query.parameters[0]).toBe(String.raw`%\[a]\_50\%%`)
   })
 })
+
+function compileList(options: Record<string, unknown>) {
+  return generateQuery<Record<string, unknown>>({
+    catalog: "lake",
+    dialect: fabricDialect,
+    fields: [{ column: "Status", name: "status", type: "String" as const }],
+    schema: "dbo",
+    selectFields: ["status"],
+    sorting: [],
+    table: "t",
+    userQuery: { status: options } as unknown as Where,
+  })
+}
+
+describe("fabricDialect with an empty list", () => {
+  it("compiles in [] and notIn [] to comparisons that T-SQL reads", () => {
+    expect(compileList({ in: [] }).sql).toContain("where 1 = 0")
+    expect(compileList({ notIn: [] }).sql).toContain("where 1 = 1")
+  })
+})

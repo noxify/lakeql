@@ -256,10 +256,11 @@ const likeOperators: Record<
 }
 
 /**
- * Builds the condition of a `LIKE` operator, or `undefined` when the operator
- * is not one of them.
+ * Builds the condition of an operator that Kysely has no direct form for: a
+ * `LIKE` operator, or a list operator with an empty list. Returns `undefined`
+ * for every other operator.
  */
-function likeFieldQuery<TableDefinition>({
+function derivedFieldQuery<TableDefinition>({
   dialect,
   eb,
   fieldName,
@@ -268,6 +269,16 @@ function likeFieldQuery<TableDefinition>({
 }: GetFieldQueryProps<TableDefinition>):
   | ExpressionWrapper<KyselyDatabase<TableDefinition>, "tablename", SqlBool>
   | undefined {
+  // `in ()` is not valid SQL. An empty list holds for no row with `in` and for
+  // every row with `notIn`: `1 = 0` and `1 = 1`, which Trino and T-SQL both
+  // read, unlike a boolean literal.
+  if (
+    (operator === "in" || operator === "notin") &&
+    Array.isArray(value) &&
+    value.length === 0
+  ) {
+    return operator === "in" ? eb.or([]) : eb.and([])
+  }
   const likeOperator = likeOperators[operator]
   if (likeOperator === undefined) {
     return undefined
@@ -318,15 +329,15 @@ export function getFieldQuery<TableDefinition>({
     >
   }
 
-  const likeQuery = likeFieldQuery({
+  const derivedQuery = derivedFieldQuery({
     dialect,
     eb,
     fieldName: transformedFieldName,
     operator: op,
     value,
   })
-  if (likeQuery !== undefined) {
-    return likeQuery
+  if (derivedQuery !== undefined) {
+    return derivedQuery
   }
 
   switch (op) {
