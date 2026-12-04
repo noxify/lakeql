@@ -15,11 +15,10 @@ export async function tokenResolver(
 ): Promise<JWTPayload | null | undefined> {
   const authHeader = req.headers.get("authorization")
 
-  if (
-    authHeader &&
-    env.AUTH_MOCK === true &&
-    authHeader === env.AUTH_MOCK_TOKEN
-  ) {
+  // Compare explicitly: with CI set, createEnv skips validation and hands over
+  // the raw string, so only the trimmed, case-insensitive "true" may enable it.
+  const mockEnabled = String(env.AUTH_MOCK).trim().toLowerCase() === "true"
+  if (authHeader && mockEnabled && authHeader === env.AUTH_MOCK_TOKEN) {
     const userName = req.headers.get("x-username") ?? "###FALLBACK_MOCK_USER###"
     // Entra ID-shaped human claims, so the default identity resolver keeps the
     // user name and does not classify the mock user as a service principal.

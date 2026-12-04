@@ -18,7 +18,10 @@ export const tokenResolver: TokenResolver = (request) => {
     return null
   }
 
-  if (env.AUTH_MOCK && authHeader === env.AUTH_MOCK_TOKEN) {
+  // Compare explicitly: with CI set, createEnv skips validation and hands over
+  // the raw string, so only the trimmed, case-insensitive "true" may enable it.
+  const mockEnabled = String(env.AUTH_MOCK).trim().toLowerCase() === "true"
+  if (mockEnabled && authHeader === env.AUTH_MOCK_TOKEN) {
     // Entra ID-shaped human claims: the default identity resolver reads the
     // user name from `preferred_username` and treats `idtyp: "user"` as a
     // human, not a service principal.
