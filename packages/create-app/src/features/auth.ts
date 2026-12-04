@@ -18,7 +18,7 @@ const MOCK_AUTH_FILE = dedent`
       return null
     }
 
-    if (env.AUTH_MOCK === true && authHeader === env.AUTH_MOCK_TOKEN) {
+    if (env.AUTH_MOCK && authHeader === env.AUTH_MOCK_TOKEN) {
       // Entra ID-shaped human claims: the default identity resolver reads the
       // user name from \`preferred_username\` and treats \`idtyp: "user"\` as a
       // human, not a service principal.

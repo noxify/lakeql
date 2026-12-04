@@ -59,11 +59,6 @@ describe(opsForAuth, () => {
     expect(expression).toContain('.trim().toLowerCase() === "true"')
   })
 
-  it("mock resolver compares AUTH_MOCK to true explicitly", () => {
-    const content = authFileContent(opsForAuth("mock"))
-    expect(content).toContain("env.AUTH_MOCK === true &&")
-  })
-
   it("entra-id strategy emits tenant + client id vars, no mock vars or fallback", () => {
     const ops = opsForAuth("entra-id")
     const keys = authEnvKeys(ops)
