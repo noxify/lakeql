@@ -215,7 +215,7 @@ const opArb: fc.Arbitrary<Op> = fc.record({
     "ltNull" as const,
     "unknown" as const
   ),
-  v: fc.array(valueArb, { maxLength: 3, minLength: 1 }),
+  v: fc.array(valueArb, { maxLength: 3 }),
 })
 const fieldEntryArb: fc.Arbitrary<FieldEntry> = fc.record({
   f: fc.constantFrom(...FIELD_NAMES),
@@ -279,14 +279,21 @@ function resolveNode(entries: readonly Entry[]): Entry[] {
       }
       fields.add(entry.f)
       const keys = new Set<string>()
-      const ops = entry.ops.filter((op) => {
-        const key = emittedKey(op.op)
-        if (keys.has(key)) {
-          return false
-        }
-        keys.add(key)
-        return true
-      })
+      const ops = entry.ops
+        .filter((op) => {
+          const key = emittedKey(op.op)
+          if (keys.has(key)) {
+            return false
+          }
+          keys.add(key)
+          return true
+        })
+        // Only a list operator can have no value.
+        .map((op) =>
+          op.v.length === 0 && op.op !== "in" && op.op !== "notIn"
+            ? { ...op, v: ["~"] }
+            : op
+        )
       out.push({ ...entry, ops })
     } else {
       if (groups.has(entry.k)) {
@@ -486,7 +493,7 @@ function collectFieldStates(entry: FieldEntry, states: Set<string>): void {
       states.add("unknown operator")
     }
     if (operator.op === "in" || operator.op === "notIn") {
-      states.add("in list")
+      states.add(operator.v.length === 0 ? "empty in list" : "in list")
     }
     if (
       (operator.op === "like" || operator.op === "notLike") &&
@@ -881,13 +888,9 @@ interface Accepted {
   records: boolean[]
 }
 
-/** Compiles a filter, and reads the `WHERE` of both CTEs back on the rows. */
-function compileAccepted(
-  filter: Where,
-  rows: readonly Row[],
-  engine: Engine
-): Accepted {
-  const compiled = generateQuery<Record<string, unknown>>({
+/** Compiles a filter. */
+function compileFilter(filter: Where, engine: Engine) {
+  return generateQuery<Record<string, unknown>>({
     catalog: "c",
     dialect: engine === "tsql" ? testTsqlDialect : testTrinoDialect,
     fields: FIELDS,
@@ -897,7 +900,15 @@ function compileAccepted(
     table: "t",
     userQuery: filter,
   })
-  return readAccepted(compiled, rows, engine)
+}
+
+/** Compiles a filter, and reads the `WHERE` of both CTEs back on the rows. */
+function compileAccepted(
+  filter: Where,
+  rows: readonly Row[],
+  engine: Engine
+): Accepted {
+  return readAccepted(compileFilter(filter, engine), rows, engine)
 }
 
 function readAccepted(
@@ -930,11 +941,20 @@ function driver(
   observe("inputBefore", structuredClone(filter))
   // A filter with an operator that is not known is rejected, by an Error.
   let accepted: Accepted | undefined
+  let compiled: ReturnType<typeof compileFilter> | undefined
   try {
-    accepted = compileAccepted(filter as Where, plan.rows, plan.dialect)
+    compiled = compileFilter(filter as Where, plan.dialect)
     observe("rejected", null)
   } catch (error) {
     observe("rejected", String(error))
+  }
+  if (compiled !== undefined) {
+    try {
+      accepted = readAccepted(compiled, plan.rows, plan.dialect)
+    } catch (error) {
+      observe("threw", `the statement cannot be read: ${String(error)}`)
+      return
+    }
   }
   if (accepted !== undefined) {
     observe("sql", accepted.sql)
@@ -1293,6 +1313,8 @@ const op = (name: OpName, ...v: string[]): Op => ({
   op: name,
   v: v.length === 0 ? ["~"] : v,
 })
+/** A list operator without a value. */
+const emptyList = (name: "in" | "notIn"): Op => ({ op: name, v: [] })
 const group = (
   k: "and" | "or",
   c: "lower" | "upper" | "mixed",
@@ -1414,6 +1436,35 @@ const constructed = [
     name: "empty groups",
   },
   {
+    enters: ["empty in list"],
+    history: (): History => ({
+      dialect: "trino",
+      rows: ROWS,
+      where: [
+        field("alpha", [emptyList("in")]),
+        field("beta", [emptyList("notIn")]),
+      ],
+    }),
+    name: "empty in and notIn lists",
+  },
+  {
+    enters: ["empty in list"],
+    history: (): History => ({
+      dialect: "tsql",
+      rows: ROWS,
+      where: [
+        group(
+          "or",
+          "lower",
+          [field("alpha", [emptyList("in")])],
+          [field("gamma", [op("eq", "~a")])]
+        ),
+        group("and", "lower", [field("beta", [emptyList("notIn")])]),
+      ],
+    }),
+    name: "empty lists in groups",
+  },
+  {
     enters: ["in list", "quoted column"],
     history: (): History => ({
       dialect: "trino",
@@ -1516,6 +1567,7 @@ const states = [
   "and item with a field and a group",
   "empty group",
   "in list",
+  "empty in list",
   "quoted column",
   "no filter",
   "root with several keys",
@@ -1555,7 +1607,7 @@ function withValue(
 }
 
 const lawLimits =
-  "Two group keys that differ only in case do not share an object. in lists are not empty. Rows have no null cells. Ordering compares by JavaScript string order. The two engines are test doubles that differ only in how they read a LIKE pattern."
+  "Two group keys that differ only in case do not share an object. Rows have no null cells. Ordering compares by JavaScript string order. The two engines are test doubles that differ only in how they read a LIKE pattern."
 
 oracleProperty<History, Expected, Plan>({
   ...shared,
