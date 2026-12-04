@@ -1,4 +1,9 @@
-import type { AddDepsOp, AddEnvVarsOp, AddFileOp } from "@lakeql/scaffold"
+import type {
+  AddDepsOp,
+  AddEnvSchemaOp,
+  AddEnvVarsOp,
+  AddFileOp,
+} from "@lakeql/scaffold"
 import { describe, expect, it } from "vitest"
 
 import { opsForAuth } from "../src/features/auth"
@@ -42,6 +47,21 @@ describe(opsForAuth, () => {
 
     expect(keys).toStrictEqual(["AUTH_MOCK", "AUTH_MOCK_TOKEN"])
     expect(keys).not.toContain("AUTH_TENANT_ID")
+  })
+
+  it("mock strategy parses AUTH_MOCK as true only for the string true", () => {
+    const schemaOp = opsForAuth("mock").find(
+      (op): op is AddEnvSchemaOp => op.type === "addEnvSchema"
+    )
+    const expression = schemaOp?.schema.AUTH_MOCK ?? ""
+    expect(expression).not.toContain("coerce.boolean")
+    expect(expression).toContain('.default("false")')
+    expect(expression).toContain('.trim().toLowerCase() === "true"')
+  })
+
+  it("mock resolver compares AUTH_MOCK to true explicitly", () => {
+    const content = authFileContent(opsForAuth("mock"))
+    expect(content).toContain("env.AUTH_MOCK === true &&")
   })
 
   it("entra-id strategy emits tenant + client id vars, no mock vars or fallback", () => {

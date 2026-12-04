@@ -18,7 +18,7 @@ const MOCK_AUTH_FILE = dedent`
       return null
     }
 
-    if (env.AUTH_MOCK && authHeader === env.AUTH_MOCK_TOKEN) {
+    if (env.AUTH_MOCK === true && authHeader === env.AUTH_MOCK_TOKEN) {
       // Entra ID-shaped human claims: the default identity resolver reads the
       // user name from \`preferred_username\` and treats \`idtyp: "user"\` as a
       // human, not a service principal.
@@ -157,7 +157,8 @@ export function opsForAuth(strategyId: string): Op[] {
       {
         type: "addEnvSchema",
         schema: {
-          AUTH_MOCK: "coerce.boolean().default(false)",
+          AUTH_MOCK:
+            'string().default("false").transform((value) => value.trim().toLowerCase() === "true")',
           AUTH_MOCK_TOKEN: "string().optional()",
         },
       },
