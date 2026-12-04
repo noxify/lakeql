@@ -66,6 +66,19 @@ describe(trinoUserImpersonation, () => {
     expect(result).toBeNull()
   })
 
+  it('keeps non-ASCII characters as they are with transform "lower"', async () => {
+    const resolver = trinoUserImpersonation({ transform: "lower" })
+
+    const result = await resolver({
+      ...impersonationContext,
+      currentUser: { userName: "Mar\u212AUS \u00DCser" },
+    })
+
+    expect(result).toStrictEqual({
+      options: { impersonateAs: "mar\u212Aus \u00DCser" },
+    })
+  })
+
   it('lowercases the claim with transform "lower"', async () => {
     const resolver = trinoUserImpersonation({
       nameField: "onpremsamaccountname",

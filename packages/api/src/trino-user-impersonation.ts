@@ -11,12 +11,16 @@
 
 import type { ImpersonationResolver } from "@lakeql/config"
 
+import { asciiLowerCase } from "./ascii-case"
+
 /**
  * How to map the claim value to the Trino username before it is sent as
  * `X-Trino-User`.
  *
  * - `"lower"` / `"upper"`: declarative case normalization for the common case
  *   where the IdP claim differs from the Trino username only in case.
+ *   `"lower"` maps only the ASCII letters `A-Z` and leaves every other
+ *   character unchanged.
  * - a function: any custom mapping, e.g. stripping a domain
  *   (`(v) => v.split("@")[0]`).
  */
@@ -53,7 +57,7 @@ function toTransformFn(
   transform: TrinoUsernameTransform | undefined
 ): (value: string) => string {
   if (transform === "lower") {
-    return (value) => value.toLowerCase()
+    return asciiLowerCase
   }
   if (transform === "upper") {
     return (value) => value.toUpperCase()
