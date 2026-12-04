@@ -415,4 +415,63 @@ describe(transformRecords, () => {
       expect(result).toStrictEqual([])
     })
   })
+
+  describe("values that are not plain objects", () => {
+    it("keeps a Date, a Map and a class instance where the schema expects an object", () => {
+      class Point {
+        x = 1
+      }
+      const created = new Date(0)
+      const tags = new Map([["a", 1]])
+      const point = new Point()
+      const schema: TransformSchema = {
+        type: "object",
+        properties: {
+          created: { type: "object", properties: { a: { type: "string" } } },
+          tags: { type: "object", properties: { a: { type: "string" } } },
+          point: { type: "object", properties: { a: { type: "string" } } },
+        },
+      }
+
+      const result = transformRecords({
+        records: [{ created, tags, point }],
+        schema,
+        fields: [
+          { column: "created", name: "created", type: "Object", children: [] },
+          { column: "tags", name: "tags", type: "Object", children: [] },
+          { column: "point", name: "point", type: "Object", children: [] },
+        ],
+      })
+
+      expect(result[0]?.["created"]).toBe(created)
+      expect(result[0]?.["tags"]).toBe(tags)
+      expect(result[0]?.["point"]).toBe(point)
+    })
+  })
+
+  describe("keys that differ only in case", () => {
+    const schema: TransformSchema = {
+      type: "object",
+      properties: { name: { type: "string" } },
+    }
+    const fields = [{ column: "name", name: "n", type: "String" as const }]
+
+    it("throws when no key matches exactly and several differ only in case", () => {
+      expect(() =>
+        transformRecords({ records: [{ NAME: 1, Name: 2 }], schema, fields })
+      ).toThrow(
+        'Malformed adapter response: column "name" matches several keys that differ only in case: "NAME", "Name"'
+      )
+    })
+
+    it("prefers the exact key over keys that differ only in case", () => {
+      expect(
+        transformRecords({
+          records: [{ NAME: 1, name: 2, Name: 3 }],
+          schema,
+          fields,
+        })
+      ).toStrictEqual([{ n: 2 }])
+    })
+  })
 })
