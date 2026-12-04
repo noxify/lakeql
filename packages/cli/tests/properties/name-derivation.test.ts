@@ -1,6 +1,7 @@
 // oxlint-disable eslint/no-template-curly-in-string
 
 import { toCamelCase, toUpperFirst } from "@lakeql/helpers/string-case"
+import { sanitizeFieldName } from "@lakeql/schema-generator/field-name"
 import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 
@@ -23,14 +24,14 @@ describe("Name derivation produces correct transformations", () => {
     )
     .map(([first, rest]) => first + rest.join(""))
 
-  it("baseClassName equals ${toUpperFirst(toCamelCase(schema))}_${toUpperFirst(toCamelCase(tableName))}", () => {
+  it("baseClassName equals ${toUpperFirst(sanitizeFieldName(toCamelCase(schema)))}_${toUpperFirst(sanitizeFieldName(toCamelCase(tableName)))}", () => {
     fc.assert(
       fc.property(
         validMetadataField,
         validMetadataField,
         (schema, tableName) => {
           const result = deriveNames(schema, tableName)
-          const expected = `${toUpperFirst(toCamelCase(schema))}_${toUpperFirst(toCamelCase(tableName))}`
+          const expected = `${toUpperFirst(sanitizeFieldName(toCamelCase(schema)))}_${toUpperFirst(sanitizeFieldName(toCamelCase(tableName)))}`
           expect(result.baseClassName).toBe(expected)
         }
       ),
@@ -38,14 +39,14 @@ describe("Name derivation produces correct transformations", () => {
     )
   })
 
-  it("queryName equals ${toCamelCase(schema)}${toUpperFirst(toCamelCase(tableName))}", () => {
+  it("queryName equals ${sanitizeFieldName(toCamelCase(schema))}${toUpperFirst(sanitizeFieldName(toCamelCase(tableName)))}", () => {
     fc.assert(
       fc.property(
         validMetadataField,
         validMetadataField,
         (schema, tableName) => {
           const result = deriveNames(schema, tableName)
-          const expected = `${toCamelCase(schema)}${toUpperFirst(toCamelCase(tableName))}`
+          const expected = `${sanitizeFieldName(toCamelCase(schema))}${toUpperFirst(sanitizeFieldName(toCamelCase(tableName)))}`
           expect(result.queryName).toBe(expected)
         }
       ),
@@ -53,15 +54,31 @@ describe("Name derivation produces correct transformations", () => {
     )
   })
 
-  it("mutationName equals create${toCamelCase(schema)}${toUpperFirst(toCamelCase(tableName))}", () => {
+  it("mutationName equals create${sanitizeFieldName(toCamelCase(schema))}${toUpperFirst(sanitizeFieldName(toCamelCase(tableName)))}", () => {
     fc.assert(
       fc.property(
         validMetadataField,
         validMetadataField,
         (schema, tableName) => {
           const result = deriveNames(schema, tableName)
-          const expected = `create${toCamelCase(schema)}${toUpperFirst(toCamelCase(tableName))}`
+          const expected = `create${sanitizeFieldName(toCamelCase(schema))}${toUpperFirst(sanitizeFieldName(toCamelCase(tableName)))}`
           expect(result.mutationName).toBe(expected)
+        }
+      ),
+      { numRuns: 100 }
+    )
+  })
+
+  it("every derived name is a valid GraphQL name", () => {
+    fc.assert(
+      fc.property(
+        validMetadataField,
+        validMetadataField,
+        (schema, tableName) => {
+          const result = deriveNames(schema, tableName)
+          for (const name of Object.values(result)) {
+            expect(name).toMatch(/^[_A-Za-z][_0-9A-Za-z]*$/u)
+          }
         }
       ),
       { numRuns: 100 }

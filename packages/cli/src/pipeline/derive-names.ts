@@ -1,4 +1,5 @@
 import { toCamelCase, toUpperFirst } from "@lakeql/helpers/string-case"
+import { sanitizeFieldName } from "@lakeql/schema-generator/field-name"
 
 import { CliError } from "@/errors"
 
@@ -20,6 +21,17 @@ export interface DerivedNames {
  * ASCII letter, followed by any run of underscores, ASCII letters, and digits.
  */
 const GRAPHQL_NAME = /^[_A-Za-z][_0-9A-Za-z]*$/u
+
+/**
+ * Camel-cases a schema or table name and makes the result a valid GraphQL
+ * name with the same `sanitizeFieldName` that names pulled fields: characters
+ * outside `[A-Za-z0-9_]` are replaced, an empty result becomes `"field"` and a
+ * leading digit gets a `_` prefix. A name that is already valid after
+ * camel-casing is unchanged.
+ */
+function toGraphQLSegment(name: string): string {
+  return sanitizeFieldName(toCamelCase(name))
+}
 
 /**
  * Validates that a per-data-source `namePrefix` yields a valid GraphQL name once
@@ -125,6 +137,11 @@ export function assertValidNamePrefix(
  * - **Mutation name**: the `create` verb stays leading, then
  *   `toUpperFirst(toCamelCase(prefix))`, then the rest (`createTrinoAnalyticsSales…`).
  *
+ * Schema and table names are camel-cased and then sanitized like pulled field
+ * names, so the derived names are always valid GraphQL names (`_1` becomes
+ * `_1`, `_` becomes `field`, `日本` becomes `field`). Different tables can still
+ * derive the same names; callers that generate several tables detect that.
+ *
  * The prefix is trimmed; an empty or whitespace-only value is treated as unset.
  * When unset, the returned names are byte-for-byte identical to the output
  * without a prefix.
@@ -151,14 +168,15 @@ export function deriveNames(
   const raw = namePrefix?.trim()
   const hasPrefix = Boolean(raw)
 
-  const schemaSegment = toUpperFirst(toCamelCase(schema))
-  const tableSegment = toUpperFirst(toCamelCase(tableName))
+  const schemaCamel = toGraphQLSegment(schema)
+  const schemaSegment = toUpperFirst(schemaCamel)
+  const tableSegment = toUpperFirst(toGraphQLSegment(tableName))
 
   if (!hasPrefix) {
     return {
       baseClassName: `${schemaSegment}_${tableSegment}`,
-      queryName: `${toCamelCase(schema)}${tableSegment}`,
-      mutationName: `create${toCamelCase(schema)}${tableSegment}`,
+      queryName: `${schemaCamel}${tableSegment}`,
+      mutationName: `create${schemaCamel}${tableSegment}`,
     }
   }
 

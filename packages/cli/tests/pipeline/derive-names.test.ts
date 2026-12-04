@@ -105,3 +105,67 @@ describe("deriveNames name prefixing", () => {
     })
   })
 })
+
+describe("deriveNames schema and table sanitizing", () => {
+  it.each([
+    [
+      "_1",
+      "orders",
+      {
+        baseClassName: "_1_Orders",
+        queryName: "_1Orders",
+        mutationName: "create_1Orders",
+      },
+    ],
+    [
+      "public",
+      "_2024",
+      {
+        baseClassName: "Public__2024",
+        queryName: "public_2024",
+        mutationName: "createpublic_2024",
+      },
+    ],
+    [
+      "_",
+      "_",
+      {
+        baseClassName: "Field_Field",
+        queryName: "fieldField",
+        mutationName: "createfieldField",
+      },
+    ],
+    [
+      "public",
+      "日本",
+      {
+        baseClassName: "Public_Field",
+        queryName: "publicField",
+        mutationName: "createpublicField",
+      },
+    ],
+    [
+      "1x",
+      "my€",
+      {
+        baseClassName: "_1X_My",
+        queryName: "_1XMy",
+        mutationName: "create_1XMy",
+      },
+    ],
+  ])("names %j.%j with valid GraphQL names", (schema, table, expected) => {
+    const result = deriveNames(schema, table)
+    expect(result).toStrictEqual(expected)
+    for (const name of Object.values(result)) {
+      expect(name).toMatch(/^[_A-Za-z][_0-9A-Za-z]*$/u)
+    }
+  })
+
+  it("keeps the sanitized names valid with a prefix", () => {
+    expect(deriveNames("_1", "_", "trino")).toStrictEqual({
+      baseClassName: "Trino__1_Field",
+      queryName: "trino_1Field",
+      mutationName: "createTrino_1Field",
+    })
+  })
+})
