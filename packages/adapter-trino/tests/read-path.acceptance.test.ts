@@ -1,6 +1,7 @@
 // oxlint-disable vitest/require-mock-type-parameters
 // oxlint-disable vitest/max-expects
 import type { DataSourceReadInput } from "@lakeql/datasource"
+import { DataSourceValidationError } from "@lakeql/datasource"
 import { createSqlReadStrategy } from "@lakeql/sql-read-strategy"
 import type { Column, TrinoClient } from "@lakeql/trino-client"
 import { describe, expect, it, vi } from "vitest"
@@ -172,7 +173,13 @@ function harness(columns: Column[], values: unknown[]): Harness {
         selectFields: [],
         filter: {},
         paging: { page: 1, perPage: 10 },
-        sorting: [],
+        sorting: [
+          {
+            field: ((input.fields as FieldNode[] | undefined) ?? fields)[0]
+              ?.name,
+            direction: "asc",
+          },
+        ],
         schema,
         context: {},
         fields,
@@ -269,6 +276,15 @@ describe("read path with date columns", () => {
 })
 
 describe("read path sorting", () => {
+  it("rejects an empty sorting with a 400 validation error on sorting", async () => {
+    const h = harness([column("Region Code", "varchar")], ["EU"])
+    const error = await h
+      .read({ selectFields: ["region"], sorting: [] })
+      .catch((error_: unknown) => error_)
+    expect(error).toBeInstanceOf(DataSourceValidationError)
+    expect((error as DataSourceValidationError).field).toBe("sorting")
+  })
+
   it("sorts on a column containing a dot as one quoted identifier", async () => {
     const h = harness([column("Order.Date", "date")], ["2026-01-02"])
 

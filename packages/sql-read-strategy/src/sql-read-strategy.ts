@@ -6,7 +6,7 @@ import type {
   ReadValidationConfig,
   ResolveAuth,
 } from "@lakeql/datasource"
-import { validatePaging } from "@lakeql/datasource"
+import { DataSourceValidationError, validatePaging } from "@lakeql/datasource"
 import { calculatePageInfo } from "@lakeql/helpers/calculate-page-info"
 import type { QueryDialect } from "@lakeql/query-builder"
 import { generateQuery } from "@lakeql/query-builder"
@@ -103,6 +103,15 @@ export function createSqlReadStrategy(
 
       // 1. Validate paging (and sorting shape) before any query construction
       validatePaging({ page, perPage, sorting: input.sorting }, readValidation)
+      // 1a. Require a sort order. T-SQL rejects OFFSET ... FETCH without
+      //     ORDER BY, and unsorted pages are not stable on any backend, so a
+      //     missing or empty `sorting` is a client error for every SQL read.
+      if (!Array.isArray(input.sorting) || input.sorting.length === 0) {
+        throw new DataSourceValidationError(
+          "Invalid sorting value: at least one sort entry is required.",
+          { field: "sorting", value: input.sorting }
+        )
+      }
 
       // 1b. Warn (do not fail) on unexpected filter shapes; filter structures
       //     are adapter- and API-specific and may legitimately vary.
