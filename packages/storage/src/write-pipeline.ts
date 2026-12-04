@@ -477,6 +477,9 @@ export function groupRecordsByCustomPartition(
  *
  * Defaults to full_load when loadStrategy is not specified.
  *
+ * An empty `records` array is a no-op for `full_load` and `full_load_append`:
+ * nothing is uploaded, and the existing table and files stay untouched.
+ *
  * @throws {Error} if any step fails (pipeline stops at first error)
  */
 export async function executeWritePipeline(
@@ -485,6 +488,14 @@ export async function executeWritePipeline(
   const { records, jsonSchema, config } = input
   const loadStrategy: LoadStrategy = config.loadStrategy ?? "full_load"
   const { basePath, table, storage, serializer } = config
+
+  // An empty batch must not delete or recreate an existing table.
+  if (
+    records.length === 0 &&
+    (loadStrategy === "full_load" || loadStrategy === "full_load_append")
+  ) {
+    return
+  }
 
   // Use injected table manager
   const hiveManager = config.tableManager

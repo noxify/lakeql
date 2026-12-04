@@ -355,6 +355,26 @@ describe(executeWritePipeline, () => {
     })
   })
 
+  describe("empty batch", () => {
+    it.each(["full_load", "full_load_append", undefined] as const)(
+      "is a no-op for loadStrategy %s",
+      async (loadStrategy) => {
+        const input = createInput({ loadStrategy })
+        input.records = []
+        await executeWritePipeline(input)
+        const calls = [
+          mockSerialize,
+          mockListPrefix,
+          mockUpload,
+          mockDeletePrefix,
+          mockDeleteKeys,
+          mockRecreateTable,
+          mockRecreateTablePair,
+        ].map((mock) => mock.mock.calls.length)
+        expect(calls).toStrictEqual([0, 0, 0, 0, 0, 0, 0])
+      }
+    )
+  })
   describe("default load strategy", () => {
     it("defaults to full_load when loadStrategy is undefined", async () => {
       const callOrder: string[] = []
