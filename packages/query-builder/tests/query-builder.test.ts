@@ -799,3 +799,45 @@ describe("Query Builder column references", () => {
     ).toThrow('Unknown field "missing"')
   })
 })
+describe("generateQuery with a dialect that requires ORDER BY", () => {
+  const base = {
+    catalog: "c",
+    fields: [
+      { column: "id", name: "id", type: "Integer" as const },
+      { column: "name", name: "name", type: "String" as const },
+    ],
+    schema: "s",
+    selectFields: ["id", "name"],
+    table: "t",
+    userQuery: {},
+  }
+  const required = { ...testTrinoDialect, requiresOrderBy: true }
+
+  it("orders by the selected columns when sorting is empty", () => {
+    const query = generateQuery<Record<string, unknown>>({
+      ...base,
+      dialect: required,
+      sorting: [],
+    })
+    expect(query.sql).toContain('order by "id" asc, "name" asc')
+  })
+
+  it("leaves the order alone for a dialect that does not ask for it", () => {
+    const query = generateQuery<Record<string, unknown>>({
+      ...base,
+      dialect: testTrinoDialect,
+      sorting: [],
+    })
+    expect(query.sql).not.toContain("order by")
+  })
+
+  it("keeps a requested sort", () => {
+    const query = generateQuery<Record<string, unknown>>({
+      ...base,
+      dialect: required,
+      sorting: [{ direction: "desc", field: "name" }],
+    })
+    expect(query.sql).toContain('order by "name" desc')
+    expect(query.sql).not.toContain('"id" asc')
+  })
+})

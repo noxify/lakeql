@@ -41,6 +41,9 @@ export const fabricDialect: QueryDialect = {
     offset && offset > 0
       ? sql.raw(`FETCH NEXT ${limit} ROWS ONLY`)
       : sql.raw(`OFFSET 0 ROWS FETCH NEXT ${limit} ROWS ONLY`),
+  // T-SQL rejects OFFSET ... FETCH without ORDER BY. For `sorting: []`
+  // `generateQuery` then orders by the selected columns.
+  requiresOrderBy: true,
   // T-SQL has no boolean literal; use 1 for the record-present sentinel.
   trueLiteral: () => sql.raw("1"),
   qualifiedTable: (config) =>

@@ -39,6 +39,12 @@ export interface QueryDialect {
    */
   pagination: (limit: number, offset?: number) => RawBuilder<unknown>
   /**
+   * Set to `true` when the backend rejects paging without an `ORDER BY`
+   * (T-SQL `OFFSET ... FETCH`). With an empty `sorting`, `generateQuery` then
+   * orders by every selected column so each page has a defined order.
+   */
+  requiresOrderBy?: boolean
+  /**
    * Backend-specific boolean "true" literal used for the record-present
    * sentinel column in the `records` CTE. Trino uses `TRUE`; T-SQL backends
    * (e.g. Fabric) have no boolean literal and use `1`.
