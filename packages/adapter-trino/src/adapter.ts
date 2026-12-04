@@ -160,14 +160,14 @@ function zipRow(row: unknown[], columns: Column[]): Record<string, unknown> {
     seen.add(col.name)
   }
 
-  const record: Record<string, unknown> = {}
-  for (let i = 0; i < columns.length; i += 1) {
-    // Safety: bounds are guarded by the length-match check above.
-    const col = columns[i] as Column
-    record[col.name] = normalizeRowValue(row[i], col.typeSignature)
-  }
-
-  return record
+  // `Object.fromEntries` defines own properties, so a column named
+  // `__proto__` stays a column instead of replacing the prototype.
+  return Object.fromEntries(
+    columns.map((col, i) => [
+      col.name,
+      normalizeRowValue(row[i], col.typeSignature),
+    ])
+  )
 }
 
 /**

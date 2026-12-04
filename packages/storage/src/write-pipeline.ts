@@ -137,6 +137,22 @@ export interface AutoFillField {
 }
 
 /**
+ * Defines `name` as an own data property of `target`. Plain assignment would
+ * hit the prototype setter for a column named `__proto__`.
+ */
+function defineOwn(
+  target: Record<string, unknown>,
+  name: string,
+  value: unknown
+): void {
+  Object.defineProperty(target, name, {
+    configurable: true,
+    enumerable: true,
+    value,
+    writable: true,
+  })
+}
+/**
  * Enriches a JSON Schema with the columns derived from the given auto-fill
  * fields: for each field `<name>` it adds a `date-time` string column `<name>`
  * and the integer companions `<name>_year` / `<name>_month` (NFR1 — companion
@@ -153,13 +169,17 @@ export function enrichJsonSchemaWithAutoFill(
 ): JsonSchema {
   const properties = { ...jsonSchema.properties }
   for (const field of autoFillFields) {
-    properties[field.name] = { type: "string", format: "date-time" }
-    properties[`${field.name}${AUTO_FILL_WRITE_TIMESTAMP.yearSuffix}`] = {
-      type: "integer",
-    }
-    properties[`${field.name}${AUTO_FILL_WRITE_TIMESTAMP.monthSuffix}`] = {
-      type: "integer",
-    }
+    defineOwn(properties, field.name, { type: "string", format: "date-time" })
+    defineOwn(
+      properties,
+      `${field.name}${AUTO_FILL_WRITE_TIMESTAMP.yearSuffix}`,
+      { type: "integer" }
+    )
+    defineOwn(
+      properties,
+      `${field.name}${AUTO_FILL_WRITE_TIMESTAMP.monthSuffix}`,
+      { type: "integer" }
+    )
   }
   return { ...jsonSchema, properties }
 }
@@ -187,9 +207,17 @@ export function injectAutoFillValues(
   return records.map((record) => {
     const next = { ...record }
     for (const field of autoFillFields) {
-      next[field.name] = isoValue
-      next[`${field.name}${AUTO_FILL_WRITE_TIMESTAMP.yearSuffix}`] = year
-      next[`${field.name}${AUTO_FILL_WRITE_TIMESTAMP.monthSuffix}`] = month
+      defineOwn(next, field.name, isoValue)
+      defineOwn(
+        next,
+        `${field.name}${AUTO_FILL_WRITE_TIMESTAMP.yearSuffix}`,
+        year
+      )
+      defineOwn(
+        next,
+        `${field.name}${AUTO_FILL_WRITE_TIMESTAMP.monthSuffix}`,
+        month
+      )
     }
     return next
   })
@@ -370,7 +398,7 @@ export function generateCustomPartitionPath(
   const pathParts: string[] = []
 
   for (const segment of segments) {
-    if (!(segment.column in record)) {
+    if (!Object.hasOwn(record, segment.column)) {
       throw new PartitionFieldError(segment.column, "missing", recordIndex)
     }
 
@@ -421,7 +449,7 @@ export function groupRecordsByCustomPartition(
     const keyParts: string[] = []
 
     for (const segment of segments) {
-      if (!(segment.column in record)) {
+      if (!Object.hasOwn(record, segment.column)) {
         throw new PartitionFieldError(segment.column, "missing", i)
       }
 
