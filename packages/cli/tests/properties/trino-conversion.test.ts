@@ -40,6 +40,8 @@ const columnNameArb = fc
     })
   )
   .map(([first, rest]) => [first, ...rest].join("_"))
+  // A top-level field must not be named like a filter group key.
+  .filter((name) => !["and", "or"].includes(name))
 /** Known Trino primitive type strings (including parameterized ones) */
 const trinoPrimitiveTypes = [
   "varchar",

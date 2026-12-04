@@ -22,7 +22,11 @@ const primitiveTypes = [
   "DateTime",
 ] as const
 
-/** Generate a valid field name matching /^(?!__)[a-zA-Z_][a-zA-Z0-9_]{0,127}$/ */
+/**
+ * Generate a valid field name matching /^(?!__)[a-zA-Z_][a-zA-Z0-9_]{0,127}$/.
+ * It is used at the top level too, so it leaves out the group keys `and` and
+ * `or` (any case), which a top-level field must not have.
+ */
 const fieldNameArb = fc
   .tuple(
     fc.string({
@@ -41,7 +45,10 @@ const fieldNameArb = fc
     })
   )
   .map(([first, rest]: [string, string]) => first + rest)
-  .filter((name) => !name.startsWith("__"))
+  .filter(
+    (name) =>
+      !name.startsWith("__") && !["and", "or"].includes(name.toLowerCase())
+  )
 
 /** Generate a valid metadata field matching /^[a-zA-Z_][a-zA-Z0-9_]{0,127}$/ */
 const metadataFieldArb = fc
