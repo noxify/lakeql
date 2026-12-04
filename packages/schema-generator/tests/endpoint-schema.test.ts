@@ -814,3 +814,66 @@ describe(flattenEndpointIssues, () => {
     ).toBeTruthy()
   })
 })
+
+describe("endpointDefinitionSchema - reserved top-level field names", () => {
+  it.each(["and", "or", "AND", "Or", "oR"])(
+    "rejects a top-level field named %s, in any case",
+    (name) => {
+      const result = endpointDefinitionSchema.safeParse(
+        validDefinition({
+          fields: [
+            { name: "id", type: "String" },
+            { name, type: "String" },
+          ],
+        })
+      )
+      const issues = result.success ? [] : flattenEndpointIssues(result.error)
+
+      expect(result.success).toBeFalsy()
+      expect(issues.map((issue) => issue.path)).toStrictEqual([
+        ["fields", 1, "name"],
+      ])
+      expect(issues[0]?.message).toBe(
+        'A top-level field name must not be one of "and", "or" (compared case-insensitively): the filter input uses them to group conditions.'
+      )
+    }
+  )
+
+  it("rejects a reserved name whatever the type of the field is", () => {
+    const result = endpointDefinitionSchema.safeParse(
+      validDefinition({
+        fields: [
+          {
+            name: "or",
+            type: "Object",
+            fields: [{ name: "id", type: "String" }],
+          },
+        ],
+      })
+    )
+
+    expect(result.success).toBeFalsy()
+  })
+
+  it("accepts the names inside nested objects and similar names", () => {
+    const result = endpointDefinitionSchema.safeParse(
+      validDefinition({
+        fields: [
+          { name: "android", type: "String" },
+          { name: "order", type: "String" },
+          { name: "and_", type: "String" },
+          {
+            name: "nested",
+            type: "Object",
+            fields: [
+              { name: "and", type: "String" },
+              { name: "or", type: "String" },
+            ],
+          },
+        ],
+      })
+    )
+
+    expect(result.success).toBeTruthy()
+  })
+})

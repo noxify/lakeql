@@ -297,6 +297,18 @@ describe("create-endpoint with code-first definition files", () => {
       expect(detailsOf(error)).toContain("  - tableName: ")
     })
 
+    it("reports a top-level field named like a filter group key as a schema issue", async () => {
+      const filePath = await writeJson("endpoint.json", {
+        ...jsonDefinition,
+        fields: [...jsonDefinition.fields, { name: "Or", type: "String" }],
+      })
+      const error = await runCreate(filePath)
+      expect(error).toMatchObject({ code: "ENDPOINT_VALIDATION_FAILED" })
+      expect(detailsOf(error)).toContain(
+        '  - fields.2.name: A top-level field name must not be one of "and", "or" (compared case-insensitively): the filter input uses them to group conditions.'
+      )
+    })
+
     it("reports ENDPOINT_DUPLICATE_FIELDS with the existing line format", async () => {
       const filePath = await writeJson("endpoint.json", {
         ...jsonDefinition,
