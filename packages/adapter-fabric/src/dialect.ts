@@ -34,8 +34,13 @@ export const fabricDialect: QueryDialect = {
   createIntrospector: (db) => new MssqlIntrospector(db),
   toUnixTimestamp: (column) =>
     sql`DATEDIFF(SECOND, '1970-01-01', ${sql.id(column)})`,
+  // T-SQL allows one OFFSET clause and FETCH needs it. From the second page
+  // on, `generateQuery` already adds the bound `offset @n rows`, so only the
+  // first page writes `OFFSET 0 ROWS` here.
   pagination: (limit, offset) =>
-    sql.raw(`OFFSET ${offset ?? 0} ROWS FETCH NEXT ${limit} ROWS ONLY`),
+    offset && offset > 0
+      ? sql.raw(`FETCH NEXT ${limit} ROWS ONLY`)
+      : sql.raw(`OFFSET 0 ROWS FETCH NEXT ${limit} ROWS ONLY`),
   // T-SQL has no boolean literal; use 1 for the record-present sentinel.
   trueLiteral: () => sql.raw("1"),
   qualifiedTable: (config) =>
