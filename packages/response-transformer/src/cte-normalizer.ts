@@ -214,9 +214,16 @@ export function createCteResponseNormalizer(
             continue
           }
 
-          output[key] = dateColumns.has(key)
-            ? convertDateValue(row[key], key)
-            : row[key]
+          // Own-property definition: a column named `__proto__` must not hit
+          // the prototype setter.
+          Object.defineProperty(output, key, {
+            configurable: true,
+            enumerable: true,
+            value: dateColumns.has(key)
+              ? convertDateValue(row[key], key)
+              : row[key],
+            writable: true,
+          })
         }
 
         data.push(output as T)

@@ -34,7 +34,14 @@ export const parseColumns = (elements: ParseFieldsProps[]) => {
   })
 
   for (const fieldDef of parsed) {
-    fields[fieldDef.name] = fieldDef.type
+    // Own-property definition: a column named `__proto__` must not hit the
+    // prototype setter.
+    Object.defineProperty(fields, fieldDef.name, {
+      configurable: true,
+      enumerable: true,
+      value: fieldDef.type,
+      writable: true,
+    })
   }
 
   return fields
