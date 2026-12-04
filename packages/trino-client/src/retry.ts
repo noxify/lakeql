@@ -34,13 +34,62 @@ const DEFAULT_RETRY_CONFIG: Required<RetryConfig> = {
 }
 
 /**
+ * Merges the config over the defaults (undefined fields keep the default) and
+ * rejects values that would skip the call or produce invalid sleeps.
+ */
+function resolveRetryConfig(config: RetryConfig): Required<RetryConfig> {
+  const resolved = { ...DEFAULT_RETRY_CONFIG }
+  for (const key of Object.keys(
+    DEFAULT_RETRY_CONFIG
+  ) as (keyof RetryConfig)[]) {
+    const value = config[key]
+    if (value !== undefined) {
+      resolved[key] = value
+    }
+  }
+  const { maxRetries, initialDelay, maxDelay, backoffMultiplier } = resolved
+  if (!Number.isInteger(maxRetries) || maxRetries < 0) {
+    throw new TrinoClientError(
+      `Invalid retry config: maxRetries must be a non-negative integer, got ${maxRetries}`
+    )
+  }
+  if (!Number.isFinite(initialDelay) || initialDelay < 0) {
+    throw new TrinoClientError(
+      `Invalid retry config: initialDelay must be a non-negative number, got ${initialDelay}`
+    )
+  }
+  if (Number.isNaN(maxDelay) || maxDelay < 0) {
+    throw new TrinoClientError(
+      `Invalid retry config: maxDelay must be a non-negative number, got ${maxDelay}`
+    )
+  }
+  if (initialDelay > maxDelay) {
+    throw new TrinoClientError(
+      `Invalid retry config: initialDelay (${initialDelay}) must not exceed maxDelay (${maxDelay})`
+    )
+  }
+  if (!Number.isFinite(backoffMultiplier) || backoffMultiplier < 1) {
+    throw new TrinoClientError(
+      `Invalid retry config: backoffMultiplier must be a number of at least 1, got ${backoffMultiplier}`
+    )
+  }
+  return resolved
+}
+
+/**
  * Executes a function with automatic retry on retryable failures.
+ *
+ * @template T - The resolved value type of the wrapped function.
+ * @param fn - The operation to execute; invoked once per attempt.
+ * @param config - Optional retry tuning; undefined fields use the defaults.
+ * @returns The value resolved by `fn` on the first successful attempt.
+ * @throws {TrinoClientError} If a config value is invalid; `fn` is not called.
  */
 export async function withRetry<T>(
   fn: () => Promise<T>,
   config: RetryConfig = {}
 ): Promise<T> {
-  const resolved = { ...DEFAULT_RETRY_CONFIG, ...config }
+  const resolved = resolveRetryConfig(config)
   let lastError: Error | undefined
   let delay = resolved.initialDelay
 
