@@ -66,8 +66,12 @@ function indexByColumn(
 }
 
 /**
- * Reads the value stored for a column: the exact key first, then a
- * case-insensitive match.
+ * Reads the value stored for a column: the exact key first, then the one key
+ * that differs from it only in case.
+ *
+ * @throws {Error} When no key matches exactly and several keys differ from
+ *   the column only in case. The endpoint validator rejects columns that
+ *   differ only in case, so such a record is a malformed adapter response.
  */
 function readColumn(
   record: Readonly<Record<string, unknown>>,
@@ -77,12 +81,26 @@ function readColumn(
     return record[column]
   }
   const lowered = column.toLowerCase()
-  for (const key of Object.keys(record)) {
-    if (key.toLowerCase() === lowered) {
-      return record[key]
-    }
+  const matches = Object.keys(record).filter(
+    (key) => key.toLowerCase() === lowered
+  )
+  if (matches.length > 1) {
+    throw new Error(
+      `Malformed adapter response: column "${column}" matches several keys that differ only in case: ${matches.map((key) => `"${key}"`).join(", ")}`
+    )
   }
-  return undefined
+  const [match] = matches
+  return match === undefined ? undefined : record[match]
+}
+
+/**
+ * Returns `true` for a plain object: one made by an object literal, by
+ * `Object.create(null)` or by JSON parsing. A Date, a Map or a class instance
+ * is not.
+ */
+function isPlainObject(value: object): boolean {
+  const proto: unknown = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
 }
 
 /**
@@ -141,8 +159,13 @@ function transformValue(
     if (value === null || value === undefined) {
       return null
     }
-    if (typeof value !== "object" || Array.isArray(value)) {
-      // Schema expects an object but the value is not one: preserve as-is.
+    if (
+      typeof value !== "object" ||
+      Array.isArray(value) ||
+      !isPlainObject(value)
+    ) {
+      // Schema expects an object but the value is not a plain one: preserve
+      // as-is.
       return value
     }
     return transformObjectRecord(

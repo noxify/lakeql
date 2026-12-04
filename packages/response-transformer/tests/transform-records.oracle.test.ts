@@ -12,6 +12,10 @@
  *   // → [{ n: null }]: the exact key wins, even when its value is null
  * transformRecords({ records: [{ a: { z: 1 } }], schema, fields })
  *   // → [{ __proto__: { z: 1 } }] with `__proto__` as an own key, when a node is named `__proto__`
+ * transformRecords({ records: [{ a: new Date(0) }], schema, fields })
+ *   // → [{ a: Date }] when `a` is an object property: only a plain object is rebuilt
+ * transformRecords({ records: [{ NAME: 1, Name: 2 }], schema, fields })
+ *   // → throws Error: Malformed adapter response: column "name" matches several keys that differ only in case: "NAME", "Name"
  * ```
  *
  * A field map names a node `__proto__` in only one way: by hand. The endpoint
@@ -24,10 +28,14 @@
  * Three moving parts decide the result. The schema's properties drive the
  * output: only a property with a node in the field map is emitted, in schema
  * order, named by the node. The record is read by the property's key, the
- * exact key first, otherwise the key that differs only in case, because Trino
- * and Hive lowercase nested names. The schema type then decides the value: a
- * scalar is copied (missing becomes null), an object or array recurses, and a
- * value of the wrong shape is kept as it is.
+ * exact key first, otherwise the one key that differs only in case, because
+ * Trino and Hive lowercase nested names. The endpoint validator rejects
+ * columns that differ only in case, so a record with several such keys and
+ * no exact one is a malformed adapter response and is rejected. The schema
+ * type then decides the value: a scalar is copied (missing becomes null), a
+ * plain object or an array recurses, and a value of the wrong shape is kept
+ * as it is. A Date, a Map or a class instance is an object, but it is not a
+ * plain one, and it is not rebuilt.
  *
  * - keys: for every record, schema and valid field map, an object that
  *   `transformRecords` builds has exactly one own key per schema property
@@ -35,10 +43,13 @@
  *   a node named `__proto__`. Nothing else is emitted. Authority:
  *   `transform-records.ts` `fields` doc and the "unknown fields" comment.
  * - lookup: for every such property, a value present under the exact key, or
- *   else under a key that differs only in case, is the value read, and an
- *   exact key wins even when its value is null or undefined. Authority:
- *   `readColumn` doc; Decision by Marcus Reinhardt (GitHub noxify),
- *   2026-12-03: the exact key wins, even when empty.
+ *   else under the one key that differs only in case, is the value read, and
+ *   an exact key wins even when its value is null or undefined. When no key
+ *   matches exactly and several differ only in case, the call throws an
+ *   `Error` that names the column and the keys. Authority: `readColumn` doc;
+ *   `cte-normalizer.ts`, the "Malformed adapter response" errors. Decision by
+ *   Marcus Reinhardt (GitHub noxify), 2026-12-03: the exact key wins, even
+ *   when empty, and ambiguous keys throw.
  * - scalars: a scalar property that is missing, null or undefined is null, and
  *   any other value is returned as it is, whether it is 0, false, "" or an
  *   object. Authority: `transformValue` doc, "Scalar values are copied through".
@@ -47,18 +58,24 @@
  *   property with an array value, recurse with the property's children, array
  *   element by element and array of arrays level by level, and an element
  *   that is not an object is null or kept as it is. A value of the wrong
- *   shape is kept as it is. Authority: `transformValue` doc and its
- *   "preserve as-is" comments.
- * - purity: for every input, the call returns without throwing, leaves its
- *   input unchanged, returns a new array of the same length, and gives the
+ *   shape is kept as it is, and so is a value that is an object but not a
+ *   plain one (a Date, a Map, a class instance). Authority: `transformValue`
+ *   doc and its "preserve as-is" comments. Decision by Marcus Reinhardt
+ *   (GitHub noxify), 2026-12-03: the rule for a value that is not an object
+ *   applies to anything that is not a plain object.
+ * - purity: for every input that is not a malformed adapter response, the call
+ *   returns without throwing; it leaves its input unchanged, also when it
+ *   rejects a record, returns a new array of the same length, and gives the
  *   same record whether it runs on its own or inside a batch. Authority:
  *   `transformRecords` doc, "A new array of transformed records".
  *
  * The model does not read the records the driver builds. It reads the
  * generated plan (the field specs and the cells that the records were built
  * from) and computes the answer from the cell rules above. The grammar
- * builds each record from cells and field specs, in four styles per key:
- * exact, other case only, exact with an other-case decoy, and absent. It
+ * builds each record from cells and field specs, in five styles per key:
+ * exact, other case only, exact with an other-case decoy, absent, and two
+ * other-case keys with no exact one. A cell can hold a Date, a Map or a class
+ * instance, which the driver reads as tagged data. It
  * generates nodes without properties and properties without nodes, shape
  * mismatches, and three levels of nesting. The driver calls
  * `transformRecords` on a fresh copy of the input, observes the result, a
@@ -67,12 +84,10 @@
  *
  * Limits. The grammar generates field maps whose columns, compared in lower
  * case, and API names are unique at each level, because the endpoint
- * validator rejects the others. It never gives a record two keys that match a
- * column only in different cases: the result depends on key order, and nothing
- * decides it. It generates plain objects and arrays only: a Date or Map under
- * an object schema is rebuilt as an object, and nothing decides whether it
- * should be. Identity of returned values is not observed, only their data.
- * Date and timezone decoding stays with the adapter normalizers.
+ * validator rejects the others. A kept value is compared by its data, not by
+ * its identity. A key with a single cased letter has no second other-case
+ * spelling, so it cannot be ambiguous. Date and timezone decoding stays with
+ * the adapter normalizers.
  */
 import type { EndpointFieldNode } from "@lakeql/datasource"
 import { differs, oracleProperty, pass } from "@tanstack/oracles"
@@ -92,11 +107,14 @@ type CellValue =
   | { t: "null" }
   | { t: "undef" }
   | { t: "prim"; v: Prim }
-  | { t: "obj"; cells: Cell[]; extras: number }
+  | { t: "obj"; cells: Cell[]; extras: number; bare: boolean }
   | { t: "arr"; items: Cell[] }
+  | { t: "date" }
+  | { t: "map" }
+  | { t: "instance" }
 /** One value of a record: how its key is spelled, and what it holds. */
 interface Cell {
-  s: "exact" | "swap" | "both" | "decoyFirst"
+  s: "exact" | "swap" | "both" | "decoyFirst" | "collide"
   v: CellValue
 }
 type Kind =
@@ -142,6 +160,7 @@ interface Entry {
 }
 interface Expected {
   count: number
+  rejected: string | null
   entries: Entry[]
   states: string[]
 }
@@ -180,7 +199,8 @@ const { cell: cellArb } = fc.letrec<{ cell: Cell; cellValue: CellValue }>(
         "exact" as const,
         "swap" as const,
         "both" as const,
-        "decoyFirst" as const
+        "decoyFirst" as const,
+        "collide" as const
       ),
       v: tie("cellValue"),
     }),
@@ -192,13 +212,17 @@ const { cell: cellArb } = fc.letrec<{ cell: Cell; cellValue: CellValue }>(
       fc.record({ t: fc.constant("prim" as const), v: primArb }),
       fc.record({
         t: fc.constant("obj" as const),
+        bare: fc.boolean(),
         cells: fc.array(tie("cell"), { maxLength: 3 }),
         extras: fc.integer({ min: 0, max: 2 }),
       }),
       fc.record({
         t: fc.constant("arr" as const),
         items: fc.array(tie("cell"), { maxLength: 4 }),
-      })
+      }),
+      fc.record({ t: fc.constant("date" as const) }),
+      fc.record({ t: fc.constant("map" as const) }),
+      fc.record({ t: fc.constant("instance" as const) })
     ),
   })
 )
@@ -324,8 +348,39 @@ function variant(key: string): string {
 }
 
 /** The plain value of a cell, whatever the schema says about it. */
+/** A class instance, which is not a plain object. */
+class Opaque {
+  readonly a = "x"
+}
+
+/**
+ * The spellings of a key that differ from it only in case. Two of them make a
+ * record ambiguous; a key with fewer cannot be made ambiguous.
+ */
+function caseVariants(key: string): string[] {
+  const capitalized = key.charAt(0).toUpperCase() + key.slice(1).toLowerCase()
+  const inverted = key.charAt(0).toLowerCase() + key.slice(1).toUpperCase()
+  return [
+    ...new Set([key.toUpperCase(), key.toLowerCase(), capitalized, inverted]),
+  ].filter((spelling) => spelling !== key)
+}
+
+/** The style of a cell: a key that cannot collide is spelled in the other case. */
+function styleOf(cell: Cell, key: string): Cell["s"] {
+  return cell.s === "collide" && caseVariants(key).length < 2 ? "swap" : cell.s
+}
+
 function rawOf(value: CellValue): unknown {
   switch (value.t) {
+    case "date": {
+      return new Date(86_400_000)
+    }
+    case "map": {
+      return new Map([["a", 1]])
+    }
+    case "instance": {
+      return new Opaque()
+    }
     case "missing":
     case "undef": {
       return undefined
@@ -337,7 +392,8 @@ function rawOf(value: CellValue): unknown {
       return value.v
     }
     case "obj": {
-      const out = {}
+      // An object without a prototype is a plain object too.
+      const out = value.bare ? Object.create(null) : {}
       for (const [index, child] of value.cells.entries()) {
         if (child.v.t !== "missing") {
           put(out, `k${index}`, rawOf(child.v))
@@ -357,23 +413,36 @@ function rawOf(value: CellValue): unknown {
 function buildRecord(
   fields: readonly ResolvedField[],
   cells: readonly Cell[],
-  extras: number
+  extras: number,
+  bare = false
 ): Record<string, unknown> {
-  const record = {}
+  const record: Record<string, unknown> = bare ? Object.create(null) : {}
   for (const [index, field] of fields.entries()) {
     const cell = cells[index] ?? MISSING
+    const style = styleOf(cell, field.key)
+    if (style === "collide") {
+      // Two keys that differ from the column only in case, and no exact key.
+      const [first = "", second = ""] = caseVariants(field.key)
+      put(
+        record,
+        first,
+        cell.v.t === "missing" ? "decoy" : buildValue(field, cell.v)
+      )
+      put(record, second, "decoy")
+      continue
+    }
     if (cell.v.t === "missing") {
-      if (cell.s === "both" || cell.s === "decoyFirst") {
+      if (style === "both" || style === "decoyFirst") {
         put(record, variant(field.key), "decoy")
       }
       continue
     }
     const value = buildValue(field, cell.v)
-    if (cell.s === "exact") {
+    if (style === "exact") {
       put(record, field.key, value)
-    } else if (cell.s === "swap") {
+    } else if (style === "swap") {
       put(record, variant(field.key), value)
-    } else if (cell.s === "both") {
+    } else if (style === "both") {
       put(record, field.key, value)
       put(record, variant(field.key), "decoy")
     } else {
@@ -389,7 +458,7 @@ function buildRecord(
 
 function buildElement(field: ResolvedField, value: CellValue): unknown {
   return value.t === "obj"
-    ? buildRecord(field.children, value.cells, value.extras)
+    ? buildRecord(field.children, value.cells, value.extras, value.bare)
     : rawOf(value)
 }
 
@@ -478,16 +547,22 @@ function buildNodes(fields: readonly ResolvedField[]): EndpointFieldNode[] {
 
 const prototypeKeys = new Set(["constructor", "toString", "__proto__"])
 
+/** A Date, a Map or a class instance: an object that is not a plain one. */
+function isNonPlain(value: CellValue): boolean {
+  return value.t === "date" || value.t === "map" || value.t === "instance"
+}
+
 function isNullish(value: CellValue): boolean {
   return value.t === "missing" || value.t === "null" || value.t === "undef"
 }
 
 /** The value that a lookup reads for a cell: an exact key wins over a decoy. */
-function source(cell: Cell | undefined): CellValue {
+function source(cell: Cell | undefined, key: string): CellValue {
   if (cell === undefined) {
     return MISSING.v
   }
-  return cell.s !== "exact" && cell.s !== "swap" && cell.v.t === "missing"
+  const style = styleOf(cell, key)
+  return style !== "exact" && style !== "swap" && cell.v.t === "missing"
     ? DECOY
     : cell.v
 }
@@ -498,7 +573,8 @@ function expectObject(
   extras: number,
   path: PathSegment[],
   entries: Entry[],
-  states: Set<string>
+  states: Set<string>,
+  rejected: string[]
 ): void {
   const emitted = fields.filter((field) => field.presence === "both")
   entries.push({
@@ -528,10 +604,18 @@ function expectObject(
       states.add("api name __proto__")
     }
     const cell = cells[index]
+    if (cell !== undefined && styleOf(cell, field.key) === "collide") {
+      states.add("keys that differ only in case")
+      const [first = "", second = ""] = caseVariants(field.key)
+      rejected.push(
+        `Error: Malformed adapter response: column "${field.key}" matches several keys that differ only in case: "${first}", "${second}"`
+      )
+    }
     if (cell !== undefined && cell.v.t !== "missing") {
-      if (cell.s === "swap") {
+      const style = styleOf(cell, field.key)
+      if (style === "swap") {
         states.add("case-variant key")
-      } else if (cell.s === "both" || cell.s === "decoyFirst") {
+      } else if (style === "both" || style === "decoyFirst") {
         states.add(
           isNullish(cell.v)
             ? "null exact key beats other-case key"
@@ -539,7 +623,14 @@ function expectObject(
         )
       }
     }
-    expectField(field, source(cell), [...path, field.apiName], entries, states)
+    expectField(
+      field,
+      source(cell, field.key),
+      [...path, field.apiName],
+      entries,
+      states,
+      rejected
+    )
   }
 }
 
@@ -548,7 +639,8 @@ function expectElement(
   value: CellValue,
   path: PathSegment[],
   entries: Entry[],
-  states: Set<string>
+  states: Set<string>,
+  rejected: string[]
 ): void {
   if (isNullish(value)) {
     states.add("array element not an object")
@@ -559,6 +651,9 @@ function expectElement(
     })
   } else if (value.t === "obj") {
     states.add("array of objects")
+    if (value.bare) {
+      states.add("object without a prototype")
+    }
     entries.push({ check: { kind: "plainObject" }, law: "structure", path })
     expectObject(
       field.children,
@@ -566,10 +661,14 @@ function expectElement(
       value.extras,
       path,
       entries,
-      states
+      states,
+      rejected
     )
   } else {
     states.add("array element not an object")
+    if (isNonPlain(value)) {
+      states.add("non-plain object where an object is expected")
+    }
     entries.push({
       check: { kind: "equals", value: rawOf(value) },
       law: "structure",
@@ -583,7 +682,8 @@ function expectField(
   value: CellValue,
   path: PathSegment[],
   entries: Entry[],
-  states: Set<string>
+  states: Set<string>,
+  rejected: string[]
 ): void {
   const equals = (expected: unknown, law: Entry["law"]) =>
     entries.push({ check: { kind: "equals", value: expected }, law, path })
@@ -606,6 +706,9 @@ function expectField(
   }
   if (field.kind === "object") {
     if (value.t === "obj") {
+      if (value.bare) {
+        states.add("object without a prototype")
+      }
       entries.push({ check: { kind: "plainObject" }, law: "structure", path })
       expectObject(
         field.children,
@@ -613,10 +716,14 @@ function expectField(
         value.extras,
         path,
         entries,
-        states
+        states,
+        rejected
       )
     } else {
       states.add("shape mismatch preserved")
+      if (isNonPlain(value)) {
+        states.add("non-plain object where an object is expected")
+      }
       equals(rawOf(value), "structure")
     }
     return
@@ -634,7 +741,7 @@ function expectField(
   for (const [index, item] of value.items.entries()) {
     const itemPath = [...path, index]
     if (field.kind === "objectArray") {
-      expectElement(field, item.v, itemPath, entries, states)
+      expectElement(field, item.v, itemPath, entries, states, rejected)
     } else if (isNullish(item.v)) {
       entries.push({
         check: { kind: "equals", value: null },
@@ -654,7 +761,8 @@ function expectField(
           inner.v,
           [...itemPath, innerIndex],
           entries,
-          states
+          states,
+          rejected
         )
       }
     } else {
@@ -674,10 +782,25 @@ function model(plan: Plan): Expected {
   if (plan.rows.length === 0) {
     states.add("no records")
   }
+  const rejected: string[] = []
   for (const [index, row] of plan.rows.entries()) {
-    expectObject(plan.fields, row.cells, row.extras, [index], entries, states)
+    expectObject(
+      plan.fields,
+      row.cells,
+      row.extras,
+      [index],
+      entries,
+      states,
+      rejected
+    )
   }
-  return { count: plan.rows.length, entries, states: [...states] }
+  return {
+    count: plan.rows.length,
+    entries,
+    // The first ambiguous record the call reaches is the one it names.
+    rejected: rejected[0] ?? null,
+    states: [...states],
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -711,6 +834,22 @@ function toData(
   if (typeof value !== "object" || value === null) {
     return value
   }
+  // Values that are not plain objects are kept as they are, so they are read
+  // as tagged data, and their prototype is not a finding.
+  if (value instanceof Date) {
+    return { $date: value.getTime() }
+  }
+  if (value instanceof Map) {
+    return {
+      $map: [...value].map(([key, item]) => [
+        key,
+        toData(item, [...path, String(key)], foreign),
+      ]),
+    }
+  }
+  if (value instanceof Opaque) {
+    return { $opaque: value.a }
+  }
   const proto: unknown = Object.getPrototypeOf(value)
   if (proto !== Object.prototype && proto !== null) {
     foreign.push(path.join("."))
@@ -731,21 +870,24 @@ function driver(
   observe: (checkpoint: string, value: unknown) => void
 ): void {
   const input = buildInput(plan)
-  const before = structuredClone(input.records)
+  observe("inputBefore", toData(input.records, [], []))
   let result: Record<string, unknown>[]
   try {
     result = transformRecords(input)
   } catch (error) {
-    observe("threw", String(error))
+    // A malformed adapter response is rejected by an Error.
+    observe("rejected", String(error))
+    observe("threw", null)
+    observe("inputAfter", toData(input.records, [], []))
     return
   }
   const foreign: string[] = []
+  observe("rejected", null)
   observe("threw", null)
   observe("result", toData(result, [], foreign))
   observe("prototypes", foreign)
   observe("fresh", Array.isArray(result) && result !== input.records)
-  observe("inputBefore", before)
-  observe("inputAfter", input.records)
+  observe("inputAfter", toData(input.records, [], []))
   observe(
     "single",
     input.records.map((record) => {
@@ -783,6 +925,43 @@ function getAt(value: unknown, path: readonly PathSegment[]): unknown {
   return current
 }
 
+/** Compares the observed result with one entry of the model. */
+function checkEntry(
+  entry: Entry,
+  law: Entry["law"],
+  result: unknown
+): Verdict | undefined {
+  const at = getAt(result, entry.path)
+  const label = `result.${entry.path.join(".")}`
+  const isObject = typeof at === "object" && at !== null && !Array.isArray(at)
+  switch (entry.check.kind) {
+    case "equals": {
+      return differs(label, law, at, toData(entry.check.value, [], []))
+    }
+    case "keys": {
+      return differs(
+        label,
+        law,
+        isObject ? Object.keys(at) : ABSENT,
+        entry.check.keys,
+        "the object's own keys differ from the owed keys"
+      )
+    }
+    case "plainObject": {
+      return differs(label, law, isObject, true, "the value is not an object")
+    }
+    default: {
+      return differs(
+        label,
+        law,
+        Array.isArray(at) ? at.length : ABSENT,
+        entry.check.length,
+        "the value is not an array of the owed length"
+      )
+    }
+  }
+}
+
 function checkEntries(
   law: Entry["law"],
   expected: Expected,
@@ -797,6 +976,24 @@ function checkEntries(
   )
   if (threw !== undefined) {
     return threw
+  }
+  // The lookup law judges whether a record is rejected; the others judge the
+  // result of a record that is not.
+  const rejected = observed(observations, "rejected") ?? null
+  if (law === "lookup") {
+    const verdict = differs(
+      "rejected",
+      law,
+      rejected,
+      expected.rejected,
+      "a record whose keys differ from a column only in case is not rejected as owed"
+    )
+    if (verdict !== undefined) {
+      return verdict
+    }
+  }
+  if (rejected !== null || expected.rejected !== null) {
+    return pass
   }
   const result = observed(observations, "result")
   const foreign =
@@ -816,36 +1013,7 @@ function checkEntries(
     if (entry.law !== law) {
       continue
     }
-    const at = getAt(result, entry.path)
-    const label = `result.${entry.path.join(".")}`
-    const verdict =
-      entry.check.kind === "equals"
-        ? differs(label, law, at, entry.check.value)
-        : entry.check.kind === "keys"
-          ? differs(
-              label,
-              law,
-              typeof at === "object" && at !== null && !Array.isArray(at)
-                ? Object.keys(at)
-                : ABSENT,
-              entry.check.keys,
-              "the object's own keys differ from the owed keys"
-            )
-          : entry.check.kind === "plainObject"
-            ? differs(
-                label,
-                law,
-                typeof at === "object" && at !== null && !Array.isArray(at),
-                true,
-                "the value is not an object"
-              )
-            : differs(
-                label,
-                law,
-                Array.isArray(at) ? at.length : ABSENT,
-                entry.check.length,
-                "the value is not an array of the owed length"
-              )
+    const verdict = checkEntry(entry, law, result)
     if (verdict !== undefined) {
       return verdict
     }
@@ -859,6 +1027,25 @@ function checkPurity(
 ): Verdict {
   const law = "purity"
   const result = observed(observations, "result")
+  if (expected.rejected !== null) {
+    return (
+      differs(
+        "rejected",
+        law,
+        observed(observations, "rejected") ?? null,
+        expected.rejected,
+        "production did not reject the record as owed"
+      ) ??
+      differs(
+        "inputAfter",
+        law,
+        observed(observations, "inputAfter"),
+        observed(observations, "inputBefore"),
+        "the call changed its input"
+      ) ??
+      pass
+    )
+  }
   return (
     differs(
       "threw",
@@ -866,6 +1053,13 @@ function checkPurity(
       observed(observations, "threw"),
       null,
       "production threw"
+    ) ??
+    differs(
+      "rejected",
+      law,
+      observed(observations, "rejected") ?? null,
+      null,
+      "production rejected a record that is not malformed"
     ) ??
     differs(
       "result length",
@@ -963,11 +1157,16 @@ const prim = (v: Prim, s: Cell["s"] = "exact"): Cell => ({
 })
 const absent = (s: Cell["s"] = "exact"): Cell => ({ s, v: { t: "missing" } })
 const nul = (s: Cell["s"] = "exact"): Cell => ({ s, v: { t: "null" } })
-const obj = (cells: Cell[], extras = 0): Cell => ({
+const obj = (cells: Cell[], extras = 0, bare = false): Cell => ({
   s: "exact",
-  v: { cells, extras, t: "obj" },
+  v: { bare, cells, extras, t: "obj" },
 })
 const arr = (items: Cell[]): Cell => ({ s: "exact", v: { items, t: "arr" } })
+const nonPlain = (t: "date" | "map" | "instance"): Cell => ({
+  s: "exact",
+  v: { t },
+})
+const colliding = (value: Cell): Cell => ({ ...value, s: "collide" })
 
 const constructed = [
   {
@@ -1122,6 +1321,76 @@ const constructed = [
   {
     build: (): History => ({
       fields: [
+        spec("a", "object", { children: [spec("id", "scalar")] }),
+        spec("B", "objectArray", { children: [spec("id", "scalar")] }),
+        spec("Name", "objectArrayArray", { children: [spec("id", "scalar")] }),
+        spec("id", "scalar"),
+      ],
+      rows: [
+        {
+          cells: [
+            nonPlain("date"),
+            arr([nonPlain("instance"), obj([prim(1)]), nonPlain("map")]),
+            arr([arr([nonPlain("date")]), nonPlain("map")]),
+            nonPlain("instance"),
+          ],
+          extras: 0,
+        },
+        {
+          cells: [nonPlain("map"), nonPlain("date"), nonPlain("instance")],
+          extras: 0,
+        },
+      ],
+    }),
+    enters: ["non-plain object where an object is expected"],
+    name: "non-plain objects",
+  },
+  {
+    build: (): History => ({
+      fields: [
+        spec("a", "object", { children: [spec("id", "scalar")] }),
+        spec("B", "objectArray", { children: [spec("id", "scalar")] }),
+      ],
+      rows: [
+        {
+          cells: [
+            obj([prim("v", "swap")], 1, true),
+            arr([obj([prim(2)], 0, true), nonPlain("date")]),
+          ],
+          extras: 0,
+        },
+      ],
+    }),
+    enters: ["object without a prototype"],
+    name: "objects without a prototype",
+  },
+  {
+    build: (): History => ({
+      fields: [spec("Name", "scalar"), spec("id", "scalar")],
+      rows: [
+        { cells: [prim("x"), prim(1)], extras: 0 },
+        { cells: [prim("y"), colliding(prim(2))], extras: 0 },
+      ],
+    }),
+    enters: ["keys that differ only in case"],
+    name: "keys that differ only in case",
+  },
+  {
+    build: (): History => ({
+      fields: [
+        spec("a", "object", { children: [spec("id", "scalar")] }),
+        spec("B", "scalar"),
+      ],
+      rows: [
+        { cells: [obj([colliding(absent())]), colliding(prim(1))], extras: 0 },
+      ],
+    }),
+    enters: ["keys that differ only in case"],
+    name: "keys that differ only in case in a nested object",
+  },
+  {
+    build: (): History => ({
+      fields: [
         spec("a", "scalar", { presence: "schemaOnly" }),
         spec("B", "scalar", { presence: "nodeOnly" }),
         spec("id", "scalar"),
@@ -1149,6 +1418,9 @@ const states = [
   "no records",
   "property without node",
   "node without property",
+  "non-plain object where an object is expected",
+  "keys that differ only in case",
+  "object without a prototype",
 ]
 
 const shared = {
@@ -1171,7 +1443,7 @@ const shared = {
 } satisfies Partial<OraclePropertyOptions<History, Expected, Plan>>
 
 const lawLimits =
-  "Field maps are generated with unique lower-cased columns and API names at each level. A record never has two keys that match a column only in other cases. Values are plain objects and arrays. Identity of returned values is not observed."
+  "Field maps are generated with unique lower-cased columns and API names at each level. Values that are kept are compared by their data, not by their identity."
 
 oracleProperty<History, Expected, Plan>({
   ...shared,
@@ -1216,16 +1488,27 @@ oracleProperty<History, Expected, Plan>({
       law: "lookup",
       name: "the decoy is read instead of the exact key",
     },
+    {
+      corrupt: (trace) =>
+        trace.map((item) =>
+          item.checkpoint === "rejected"
+            ? { ...item, value: "Error: another error" }
+            : item
+        ),
+      history: { constructed: "keys that differ only in case" },
+      law: "lookup",
+      name: "the rejection names something else",
+    },
   ],
   check: (_plan, observations, expected) =>
     checkEntries("lookup", expected, observations),
   id: "transform-records lookup",
   law: {
     authority:
-      "packages/response-transformer/src/transform-records.ts: the readColumn doc (exact key first, then a case-insensitive match). Decision by Marcus Reinhardt (GitHub noxify), 2026-12-03: the exact key wins, even when its value is null or undefined.",
+      "packages/response-transformer/src/transform-records.ts: the readColumn doc (exact key first, then a case-insensitive match); packages/response-transformer/src/cte-normalizer.ts: the Malformed adapter response errors. Decision by Marcus Reinhardt (GitHub noxify), 2026-12-03: the exact key wins, even when its value is null or undefined, and keys that differ only in case, with no exact one, throw.",
     limits: lawLimits,
     statement:
-      "For every schema property with a node, the value read is the one under the record's exact key if it has one, otherwise the one under the key that differs only in case, and a primitive value read this way is returned unchanged.",
+      "For every schema property with a node, the value read is the one under the record's exact key if it has one, otherwise the one under the key that differs only in case, and a primitive value read this way is returned unchanged. When no key matches exactly and several differ from the column only in case, the call throws an Error that names the column and the keys.",
   },
   owns: ["src/transform-records.ts#transformRecords"],
 })
@@ -1274,16 +1557,22 @@ oracleProperty<History, Expected, Plan>({
       law: "structure",
       name: "an array of objects is not an array",
     },
+    {
+      corrupt: corruptResult("structure", "equals", () => ({ a: null })),
+      history: { constructed: "non-plain objects" },
+      law: "structure",
+      name: "a kept object is rebuilt",
+    },
   ],
   check: (_plan, observations, expected) =>
     checkEntries("structure", expected, observations),
   id: "transform-records structure",
   law: {
     authority:
-      "packages/response-transformer/src/transform-records.ts: the transformValue doc and its comments, object values recurse via schema.properties, array values via schema.items, and a value of the wrong shape is preserved as-is.",
+      "packages/response-transformer/src/transform-records.ts: the transformValue doc and its comments, object values recurse via schema.properties, array values via schema.items, and a value of the wrong shape is preserved as-is. Decision by Marcus Reinhardt (GitHub noxify), 2026-12-03: the rule for a value that is not an object applies to anything that is not a plain object.",
     limits: lawLimits,
     statement:
-      "For every object or array schema property, a missing, null or undefined value is null, a value of the schema's shape is transformed with the property's children (an array element by element, an array of arrays level by level), and a value of another shape is returned unchanged.",
+      "For every object or array schema property, a missing, null or undefined value is null, a value of the schema's shape is transformed with the property's children (an array element by element, an array of arrays level by level), and a value of another shape, including an object that is not a plain one (a Date, a Map, a class instance), is returned unchanged.",
   },
   owns: ["src/transform-records.ts#transformRecords"],
 })
