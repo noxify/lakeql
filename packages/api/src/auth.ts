@@ -1,5 +1,6 @@
 import type { JWTPayload, Permission } from "@lakeql/config"
 
+import { asciiLowerCase } from "./ascii-case"
 import { env } from "./env"
 import type { Context, PermissionFields } from "./types"
 
@@ -46,18 +47,25 @@ export async function tokenResolver(
  * the rule's scope is never silently ignored.
  *
  * A rule matches when:
- * - `catalog` is omitted in the rule (matches any), or equal to the target catalog.
+ * - `catalog` is omitted in the rule or `"*"` (matches any), or equal to the
+ *   target catalog. An empty string is a named catalog, not an omitted one.
  * - `schema` is `"*"` (matches any), or equal to the target schema.
- * - `tables` contains the target table name, or `["*"]` for wildcard.
+ * - `tables` contains `"*"` at any position (matches all tables), or the
+ *   target table name.
  */
 function matchesRules(
   rules: Permission["permissions"]["Query"][number]["rules"],
   fields: PermissionFields
 ): boolean {
   return rules.some((rule) => {
-    // Catalog check: an omitted rule.catalog matches any; a named catalog must
-    // equal the target's (so a target without a catalog does not match).
-    if (rule.catalog && rule.catalog !== fields.catalog) {
+    // Catalog check: an omitted rule.catalog or "*" matches any; a named
+    // catalog (including "") must equal the target's (so a target without a
+    // catalog does not match).
+    if (
+      rule.catalog !== undefined &&
+      rule.catalog !== "*" &&
+      rule.catalog !== fields.catalog
+    ) {
       return false
     }
 
@@ -67,12 +75,8 @@ function matchesRules(
       return false
     }
 
-    // Table check: ["*"] matches all tables, otherwise must include the table.
-    if (rule.tables.length > 0 && rule.tables[0] === "*") {
-      return true
-    }
-
-    return rule.tables.includes(fields.tableName)
+    // Table check: "*" anywhere in the list matches all tables.
+    return rule.tables.includes("*") || rule.tables.includes(fields.tableName)
   })
 }
 
@@ -81,24 +85,27 @@ function matchesRules(
  *
  * The name comes from the resolved identity (for Entra ID tokens,
  * `onpremsamaccountname` or `preferred_username`, unchanged) and is compared
- * case-insensitively. Account names and UPNs are case-insensitive, and the
- * token's spelling (`MarcusExample`) often differs from what is written in the
- * rules or sent to an engine (`marcusexample`). When two entries differ only
- * in case, the first one wins.
+ * case-insensitively for ASCII letters only. Other characters must match
+ * exactly, so a character that Unicode lowercasing would map onto an ASCII
+ * letter (the Kelvin sign onto `k`) never selects another user's entry.
+ * Account names and UPNs are case-insensitive, and the token's spelling
+ * (`MarcusExample`) often differs from what is written in the rules or sent to
+ * an engine (`marcusexample`). When two entries differ only in case, the first
+ * one wins.
  *
  * @param context - The request context with identity and permissions.
  * @returns The matching entry, or `undefined` when no entry names the user.
  */
 function findPermissionEntry(context: Context): Permission | undefined {
   const tokenUserName = context.currentUser?.userName
-  const userName = (
+  const userName =
     context.identity?.userName ??
     (typeof tokenUserName === "string" ? tokenUserName : "")
-  ).toLowerCase()
   if (userName === "") {
     return undefined
   }
-  return context.permissions.find((p) => p.name.toLowerCase() === userName)
+  const folded = asciiLowerCase(userName)
+  return context.permissions.find((p) => asciiLowerCase(p.name) === folded)
 }
 
 /**
@@ -140,7 +147,7 @@ export function hasReadPermission({
 
   // Find Query rules that target this data source
   const dataSourceRules = userPermissions.permissions.Query.filter(
-    (q) => q.dataSource === dataSource
+    (q) => q.dataSource === "*" || q.dataSource === dataSource
   )
 
   // No Query rules for this data source → allow for humans, deny for SPs
@@ -186,7 +193,7 @@ export function hasWritePermission({
 
   // Find Mutation rules that target this data source
   const dataSourceRules = userPermissions.permissions.Mutation.filter(
-    (m) => m.dataSource === dataSource
+    (m) => m.dataSource === "*" || m.dataSource === dataSource
   )
 
   // No Mutation rules for this data source → deny

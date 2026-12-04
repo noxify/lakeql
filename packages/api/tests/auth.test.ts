@@ -626,3 +626,113 @@ describe("permission entry lookup", () => {
     ).toBeFalsy()
   })
 })
+
+const entryWith = (
+  rules: Permission["permissions"]["Query"][number]["rules"],
+  dataSource = "warehouse"
+) =>
+  createContext({
+    identity: createIdentity({ userName: "alice" }),
+    permissions: [
+      createPermission(
+        "alice",
+        [{ dataSource, rules }],
+        [{ dataSource, rules }]
+      ),
+    ],
+  })
+
+describe("permission rule matching", () => {
+  const target = {
+    dataSource: "warehouse",
+    catalog: "hive",
+    schema: "sales",
+    tableName: "orders",
+  }
+  const both = (context: Context, overrides = {}) => [
+    hasReadPermission({ context, ...target, ...overrides }),
+    hasWritePermission({ context, ...target, ...overrides }),
+  ]
+
+  it("does not let an empty catalog match every catalog", () => {
+    const context = entryWith([{ catalog: "", schema: "sales", tables: ["*"] }])
+    expect(both(context)).toStrictEqual([false, false])
+    expect(both(context, { catalog: undefined })).toStrictEqual([false, false])
+  })
+
+  it("matches any catalog when the rule omits it or uses *", () => {
+    expect(both(entryWith([{ schema: "sales", tables: ["*"] }]))).toStrictEqual(
+      [true, true]
+    )
+    expect(
+      both(entryWith([{ catalog: "*", schema: "sales", tables: ["*"] }]))
+    ).toStrictEqual([true, true])
+  })
+
+  it("matches a * data source for any data source", () => {
+    const context = entryWith([{ schema: "sales", tables: ["orders"] }], "*")
+    expect(both(context)).toStrictEqual([true, true])
+    expect(both(context, { tableName: "customers" })).toStrictEqual([
+      false,
+      false,
+    ])
+  })
+
+  it("treats * in tables as a wildcard at any position", () => {
+    for (const tables of [
+      ["*"],
+      ["*", "customers"],
+      ["customers", "*"],
+      ["customers", "*", "items"],
+    ]) {
+      expect(both(entryWith([{ schema: "sales", tables }]))).toStrictEqual([
+        true,
+        true,
+      ])
+    }
+    expect(
+      both(entryWith([{ schema: "sales", tables: ["customers"] }]))
+    ).toStrictEqual([false, false])
+    expect(both(entryWith([{ schema: "sales", tables: [] }]))).toStrictEqual([
+      false,
+      false,
+    ])
+  })
+
+  it("does not fold non-ASCII characters when matching user names", () => {
+    const kelvin = "mar\u212Aus"
+    const context = createContext({
+      identity: createIdentity({ userName: kelvin }),
+      permissions: [
+        createPermission("markus", [
+          {
+            dataSource: "warehouse",
+            rules: [{ schema: "sales", tables: ["x"] }],
+          },
+        ]),
+      ],
+    })
+    // No entry for the Kelvin-sign name: the human default allows the read.
+    expect(hasReadPermission({ context, ...target })).toBeTruthy()
+    expect(hasWritePermission({ context, ...target })).toBeFalsy()
+  })
+
+  it("compares non-ASCII letters exactly and ASCII case-insensitively", () => {
+    const rules = [{ schema: "sales", tables: ["x"] }]
+    const entry = (name: string) =>
+      createPermission(name, [{ dataSource: "warehouse", rules }])
+    const lookup = (token: string, name: string) =>
+      hasReadPermission({
+        context: createContext({
+          identity: createIdentity({ userName: token }),
+          permissions: [entry(name)],
+        }),
+        ...target,
+      })
+    // Entry found: the rules apply and "orders" is not listed.
+    expect(lookup("Markus", "mARKUS")).toBeFalsy()
+    expect(lookup("\u00DCser", "\u00DCSER")).toBeFalsy()
+    // Entry not found (human default allows).
+    expect(lookup("\u00FCser", "\u00DCser")).toBeTruthy()
+  })
+})
