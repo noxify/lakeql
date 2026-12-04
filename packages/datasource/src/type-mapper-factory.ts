@@ -42,8 +42,9 @@ function normalize(engineType: string): string {
  * Builds a {@link TypeMapper} from an adapter's engine↔primitive lookup tables.
  *
  * The returned `toPrimitiveType` normalizes its input before the lookup and
- * falls back to `"String"` for unknown engine types. `toEngineType` reads the
- * mapping for the closed {@link PrimitiveType} union.
+ * falls back to `"String"` for unknown engine types. Only own keys of the
+ * table count, so a name such as `constructor` is unknown. `toEngineType`
+ * reads the mapping for the closed {@link PrimitiveType} union.
  *
  * @param tables - The adapter's bidirectional type-mapping tables.
  * @returns A {@link TypeMapper} backed by the supplied tables.
@@ -52,7 +53,11 @@ export function createTypeMapper(tables: TypeMapperTables): TypeMapper {
   const { toPrimitive, toEngine } = tables
   return {
     toPrimitiveType(engineType: string): PrimitiveType {
-      return toPrimitive[normalize(engineType)] ?? "String"
+      const key = normalize(engineType)
+      const mapped = Object.hasOwn(toPrimitive, key)
+        ? toPrimitive[key]
+        : undefined
+      return mapped ?? "String"
     },
     toEngineType(primitiveType: PrimitiveType): string {
       return toEngine[primitiveType]
