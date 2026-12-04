@@ -63,6 +63,44 @@ const TRANSIENT_ERROR_NUMBERS = new Set([
 ])
 
 /**
+ * Merges the config over the defaults (undefined fields keep the default) and
+ * rejects values that would skip the call or produce invalid sleeps.
+ */
+function resolveRetryConfig(config: RetryConfig): Required<RetryConfig> {
+  const resolved = { ...DEFAULT_RETRY_CONFIG }
+  for (const key of Object.keys(
+    DEFAULT_RETRY_CONFIG
+  ) as (keyof RetryConfig)[]) {
+    const value = config[key]
+    if (value !== undefined) {
+      resolved[key] = value
+    }
+  }
+  const { maxRetries, initialDelay, maxDelay } = resolved
+  if (!Number.isInteger(maxRetries) || maxRetries < 0) {
+    throw new FabricClientError(
+      `Invalid retry config: maxRetries must be a non-negative integer, got ${maxRetries}`
+    )
+  }
+  if (!Number.isFinite(initialDelay) || initialDelay < 0) {
+    throw new FabricClientError(
+      `Invalid retry config: initialDelay must be a non-negative number, got ${initialDelay}`
+    )
+  }
+  if (Number.isNaN(maxDelay) || maxDelay < 0) {
+    throw new FabricClientError(
+      `Invalid retry config: maxDelay must be a non-negative number, got ${maxDelay}`
+    )
+  }
+  if (initialDelay > maxDelay) {
+    throw new FabricClientError(
+      `Invalid retry config: initialDelay (${initialDelay}) must not exceed maxDelay (${maxDelay})`
+    )
+  }
+  return resolved
+}
+
+/**
  * Executes an async function, retrying it on transient failures with
  * exponential backoff.
  *
@@ -73,6 +111,8 @@ const TRANSIENT_ERROR_NUMBERS = new Set([
  * @param fn - The operation to execute; invoked once per attempt.
  * @param config - Optional retry tuning; unset fields use the defaults.
  * @returns The value resolved by `fn` on the first successful attempt.
+ * @throws {FabricClientError} If a config value is invalid; `fn` is not
+ *   called.
  * @throws {Error} The last error encountered when all attempts fail or the
  *   error is not retryable.
  */
@@ -80,7 +120,7 @@ export async function withRetry<T>(
   fn: () => Promise<T>,
   config: RetryConfig = {}
 ): Promise<T> {
-  const resolved = { ...DEFAULT_RETRY_CONFIG, ...config }
+  const resolved = resolveRetryConfig(config)
   let lastError: unknown
   let delay = resolved.initialDelay
 
