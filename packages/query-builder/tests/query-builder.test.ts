@@ -1,4 +1,5 @@
 import type { EndpointFieldNode } from "@lakeql/datasource"
+import { DataSourceValidationError } from "@lakeql/datasource"
 import type { CompiledQuery } from "kysely"
 import { describe, expect, it } from "vitest"
 
@@ -729,6 +730,25 @@ describe("Query Builder", () => {
   })
 })
 
+/** Runs `generateQuery` and returns the error it throws, if any. */
+const rejected = (userQuery: Record<string, unknown>): unknown => {
+  try {
+    generateQuery<DummyTableDefinition>({
+      dialect: testTrinoDialect,
+      fields: plainFields,
+      catalog: "hive",
+      schema: "demo_sales",
+      selectFields: ["stringField"],
+      sorting: [{ direction: "asc", field: "stringField" }],
+      table: "dummy_table",
+      userQuery,
+    })
+  } catch (error) {
+    return error
+  }
+  return undefined
+}
+
 describe("Query Builder column references", () => {
   const specialFields: EndpointFieldNode[] = [
     { column: "Order.Date", name: "order_date", type: "Date" },
@@ -797,5 +817,27 @@ describe("Query Builder column references", () => {
     expect(() =>
       build({ sorting: [{ direction: "asc", field: "missing" as never }] })
     ).toThrow('Unknown field "missing"')
+  })
+
+  describe("control characters in filter values", () => {
+    it("rejects a string value and names the field", () => {
+      const error = rejected({
+        and: [{ stringField: { eq: "a\nb" } }],
+      })
+      expect(error).toBeInstanceOf(DataSourceValidationError)
+      expect((error as DataSourceValidationError).field).toBe("stringField")
+    })
+
+    it("rejects a string inside a list value", () => {
+      const error = rejected({
+        stringField: { in: ["ok", "a\u0000b"] },
+      })
+      expect(error).toBeInstanceOf(DataSourceValidationError)
+      expect((error as DataSourceValidationError).field).toBe("stringField")
+    })
+
+    it("accepts printable strings", () => {
+      expect(rejected({ stringField: { eq: "plain ü" } })).toBeUndefined()
+    })
   })
 })
