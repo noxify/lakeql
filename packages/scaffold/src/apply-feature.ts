@@ -120,8 +120,13 @@ function applyAddDeps(
 
   const added: string[] = []
   for (const [name, version] of Object.entries(op.deps)) {
-    if (current[name] === undefined) {
-      current[name] = version
+    if (!Object.hasOwn(current, name)) {
+      Object.defineProperty(current, name, {
+        value: version,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
       added.push(`${name}@${version}`)
     }
   }

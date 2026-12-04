@@ -106,10 +106,32 @@ export function createPlan(): Plan {
 
 // === Apply ===
 
+/** Defines `key` as an own data property, also for `__proto__`. */
+function setOwn<T>(target: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  })
+}
+
+/** Defines every entry of `source` as an own property of `target`. */
+function assignOwn<T>(
+  target: Record<string, T>,
+  source: Record<string, T>
+): void {
+  for (const [key, value] of Object.entries(source)) {
+    setOwn(target, key, value)
+  }
+}
+
 export function applyOp(plan: Plan, op: Op): Plan {
   switch (op.type) {
     case "addDataSource": {
-      const prev = plan.dataSources[op.name]
+      const prev = Object.hasOwn(plan.dataSources, op.name)
+        ? plan.dataSources[op.name]
+        : undefined
       const next = { adapter: op.adapter, config: op.config }
 
       if (prev) {
@@ -118,15 +140,18 @@ export function applyOp(plan: Plan, op: Op): Plan {
             `DataSource "${op.name}" already uses "${prev.adapter}", cannot change to "${op.adapter}".`
           )
         }
-        plan.dataSources[op.name] =
+        setOwn(
+          plan.dataSources,
+          op.name,
           op.merge === "replace"
             ? next
             : {
                 adapter: prev.adapter,
                 config: deepmerge(prev.config, op.config),
               }
+        )
       } else {
-        plan.dataSources[op.name] = next
+        setOwn(plan.dataSources, op.name, next)
       }
       break
     }
@@ -134,22 +159,22 @@ export function applyOp(plan: Plan, op: Op): Plan {
       const group = op.group ?? "General"
       const existing = plan.envGroups.find((g) => g.group === group)
       if (existing) {
-        Object.assign(existing.vars, op.vars)
+        assignOwn(existing.vars, op.vars)
       } else {
         plan.envGroups.push({ group, vars: { ...op.vars } })
       }
       break
     }
     case "addEnvSchema": {
-      Object.assign(plan.envSchema, op.schema)
+      assignOwn(plan.envSchema, op.schema)
       break
     }
     case "addDeps": {
-      Object.assign(op.dev ? plan.devDeps : plan.deps, op.deps)
+      assignOwn(op.dev ? plan.devDeps : plan.deps, op.deps)
       break
     }
     case "addFile": {
-      plan.files[op.path] = op.content
+      setOwn(plan.files, op.path, op.content)
       break
     }
     case "addAdapter": {

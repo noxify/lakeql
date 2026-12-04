@@ -53,3 +53,40 @@ describe("applyOp addDataSource", () => {
     ).toThrow(/cannot change/u)
   })
 })
+
+const own = (json: string): Record<string, string> => JSON.parse(json)
+
+describe("plan keys named like prototype members", () => {
+  it.each(["constructor", "toString", "__proto__"])(
+    "registers a first data source named %s",
+    (name) => {
+      const plan = buildPlan([addDataSource({ name, config: { a: 1 } })])
+      expect(Object.hasOwn(plan.dataSources, name)).toBeTruthy()
+      expect(Object.getPrototypeOf(plan.dataSources)).toBe(Object.prototype)
+    }
+  )
+
+  it("keeps an own __proto__ key in the env schema, deps and files", () => {
+    const plan = buildPlan([
+      { type: "addEnvSchema", schema: own('{"__proto__":"string()"}') },
+      { type: "addDeps", deps: own('{"__proto__":"1.0.0"}') },
+      { type: "addDeps", deps: own('{"__proto__":"2.0.0"}'), dev: true },
+      { type: "addFile", path: "__proto__", content: "x" },
+    ])
+    expect(Object.hasOwn(plan.envSchema, "__proto__")).toBeTruthy()
+    expect(Object.hasOwn(plan.deps, "__proto__")).toBeTruthy()
+    expect(Object.hasOwn(plan.devDeps, "__proto__")).toBeTruthy()
+    expect(Object.hasOwn(plan.files, "__proto__")).toBeTruthy()
+    expect(Object.getPrototypeOf(plan.deps)).toBe(Object.prototype)
+  })
+
+  it("keeps an own __proto__ env var when the group already exists", () => {
+    const plan = buildPlan([
+      { type: "addEnvVars", group: "G", vars: { A: "1" } },
+      { type: "addEnvVars", group: "G", vars: own('{"__proto__":"x"}') },
+    ])
+    expect(
+      Object.hasOwn(plan.envGroups[0]?.vars ?? {}, "__proto__")
+    ).toBeTruthy()
+  })
+})

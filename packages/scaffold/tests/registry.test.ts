@@ -108,3 +108,12 @@ describe("feature registry", () => {
     expect(ids).toContain("fixture-c")
   })
 })
+
+describe("resolveFeatureTemplate with prototype names", () => {
+  it.each(["constructor", "__proto__", "toString", "hasOwnProperty"])(
+    "throws UnknownFeatureError for %s",
+    (id) => {
+      expect(() => resolveFeatureTemplate(id)).toThrow(UnknownFeatureError)
+    }
+  )
+})

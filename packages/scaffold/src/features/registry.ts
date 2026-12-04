@@ -56,9 +56,8 @@ export function listFeatureIds(): string[] {
  * error lists the available ids.
  */
 export function resolveFeatureTemplate(id: string): FeatureTemplate {
-  const template = featureRegistry[id]
-  if (!template) {
+  if (!Object.hasOwn(featureRegistry, id)) {
     throw new UnknownFeatureError(id, listFeatureIds())
   }
-  return template
+  return featureRegistry[id] as FeatureTemplate
 }

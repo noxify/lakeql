@@ -1,3 +1,5 @@
+import vm from "node:vm"
+
 import { describe, expect, it } from "vitest"
 
 import { comment, expr, serializeTs } from "../src/ts-serializer"
@@ -37,5 +39,15 @@ describe("serializeTs comments", () => {
 
   it("prints a top-level comment", () => {
     expect(serializeTs(comment(["a", "b"]))).toBe("// a\n// b")
+  })
+})
+
+describe("serializeTs with a __proto__ key", () => {
+  it("emits a computed key that evaluates to an own property", () => {
+    const value = JSON.parse('{"__proto__":1,"a":2}')
+    const back = vm.runInNewContext(`(${serializeTs(value)})`, {})
+    expect(Object.hasOwn(back, "__proto__")).toBeTruthy()
+    expect(Object.keys(back)).toStrictEqual(["__proto__", "a"])
+    expect(Object.getOwnPropertyDescriptor(back, "__proto__")?.value).toBe(1)
   })
 })

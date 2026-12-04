@@ -101,7 +101,9 @@ export function createApiResolveAuth(
   const { sources, globalImpersonationResolver } = options
 
   return async (dataSourceName, context) => {
-    const sourceInfo = sources[dataSourceName]
+    const sourceInfo = Object.hasOwn(sources, dataSourceName)
+      ? sources[dataSourceName]
+      : undefined
 
     // Two-level resolution: per-source resolver wins, else global.
     const resolver =

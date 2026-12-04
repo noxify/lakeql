@@ -71,8 +71,9 @@ export class DataSourceGraphQLError extends GraphQLError {
    *   client message, the `extensions.code` and the HTTP status.
    */
   constructor(dataSourceError: DataSourceError) {
-    const client =
-      CLIENT_ERRORS[dataSourceError.category] ?? UNKNOWN_CLIENT_ERROR
+    const client = Object.hasOwn(CLIENT_ERRORS, dataSourceError.category)
+      ? CLIENT_ERRORS[dataSourceError.category]
+      : UNKNOWN_CLIENT_ERROR
     super(client.message, {
       extensions: { code: client.code, http: { status: client.status } },
     })

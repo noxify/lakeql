@@ -232,3 +232,29 @@ describe(createApiResolveAuth, () => {
     })
   })
 })
+
+describe("createApiResolveAuth with inherited source entries", () => {
+  it.each(["constructor", "toString", "__proto__"])(
+    "ignores an inherited entry for %s",
+    async (name) => {
+      const perSource: ImpersonationResolver = vi.fn(async () => ({
+        options: { impersonateAs: "from-source" },
+      }))
+      const global: ImpersonationResolver = vi.fn(async () => ({
+        options: { impersonateAs: "from-global" },
+      }))
+      const sources = Object.create({
+        [name]: { adapter: "trino", impersonationResolver: perSource },
+      })
+      const resolveAuth = createApiResolveAuth({
+        sources,
+        globalImpersonationResolver: global,
+      })
+
+      const result = await resolveAuth(name, authedContext)
+
+      expect(result.options).toStrictEqual({ impersonateAs: "from-global" })
+      expect(perSource).not.toHaveBeenCalled()
+    }
+  )
+})
