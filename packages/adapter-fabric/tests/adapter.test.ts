@@ -1,3 +1,4 @@
+import { DataSourceValidationError } from "@lakeql/datasource"
 import type { FabricClient } from "@lakeql/fabric-client"
 import { describe, expect, it, vi } from "vitest"
 
@@ -45,21 +46,30 @@ describe(FabricDataSource, () => {
       ])
     })
 
-    it("forwards a string with a control character as a bound value", async () => {
+    it("rejects a string parameter with a control character", async () => {
+      const { client, calls } = createFakeClient()
+      const ds = new FabricDataSource(client, "fabric-source")
+
+      const result = ds.query({
+        sql: "SELECT 1 WHERE [a] = @1",
+        parameters: ["ok", "line1\nline2"],
+      })
+
+      await expect(result).rejects.toBeInstanceOf(DataSourceValidationError)
+      await expect(result).rejects.toThrow(/parameter 2/u)
+      expect(calls).toStrictEqual([])
+    })
+
+    it("accepts printable strings and non-string parameters", async () => {
       const { client, calls } = createFakeClient()
       const ds = new FabricDataSource(client, "fabric-source")
 
       await ds.query({
         sql: "SELECT 1 WHERE [a] = @1",
-        parameters: ["line1\nline2\ttab"],
+        parameters: ["plain text ü", 1, null],
       })
 
-      expect(calls).toStrictEqual([
-        {
-          sql: "SELECT 1 WHERE [a] = @1",
-          parameters: ["line1\nline2\ttab"],
-        },
-      ])
+      expect(calls).toHaveLength(1)
     })
 
     it("sends no parameters when the query has none", async () => {
