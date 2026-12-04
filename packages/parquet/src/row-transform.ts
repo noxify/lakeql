@@ -15,6 +15,13 @@ export function resolveType(schema: JsonSchema): string {
 }
 
 /**
+ * Reads an own property of `record`; a name that only exists on the prototype
+ * chain (`toString`, `constructor`) counts as absent.
+ */
+function ownValue(record: Record<string, unknown>, key: string): unknown {
+  return Object.hasOwn(record, key) ? record[key] : undefined
+}
+/**
  * Coerces a single JSON value to the representation expected by the Parquet
  * writer, according to its field schema.
  *
@@ -58,11 +65,12 @@ function coerceObject(
   schema: JsonSchema
 ): Record<string, unknown> {
   const properties = schema.properties ?? {}
-  const result: Record<string, unknown> = {}
-  for (const [key, subSchema] of Object.entries(properties)) {
-    result[key] = coerceValue(value[key], subSchema)
-  }
-  return result
+  return Object.fromEntries(
+    Object.entries(properties).map(([key, subSchema]) => [
+      key,
+      coerceValue(ownValue(value, key), subSchema),
+    ])
+  )
 }
 
 /**
@@ -89,11 +97,12 @@ export function transformRecord(
   jsonSchema: JsonSchema
 ): Record<string, unknown> {
   const properties = jsonSchema.properties ?? {}
-  const result: Record<string, unknown> = {}
-  for (const [name, fieldSchema] of Object.entries(properties)) {
-    result[name] = coerceValue(record[name], fieldSchema)
-  }
-  return result
+  return Object.fromEntries(
+    Object.entries(properties).map(([name, fieldSchema]) => [
+      name,
+      coerceValue(ownValue(record, name), fieldSchema),
+    ])
+  )
 }
 
 /**
