@@ -18,6 +18,7 @@ import type {
 } from "@lakeql/datasource"
 import {
   QueryExecutionError,
+  rejectControlCharsInValue,
   UnsupportedOperationError,
   UnsupportedWriteStrategy,
 } from "@lakeql/datasource"
@@ -153,9 +154,18 @@ class FabricDataSource implements DataSource {
    *
    * Fabric's TDS driver returns rows as keyed objects natively,
    * so no row-zipper transform is needed.
+   *
+   * @throws {DataSourceValidationError} When a string parameter contains a
+   *   control character.
    */
   async query<TRow>(props: QueryProps): Promise<TRow[]> {
     this.assertNotClosed()
+
+    for (const [index, value] of (props.parameters ?? []).entries()) {
+      if (typeof value === "string") {
+        rejectControlCharsInValue(value, `Value for "parameter ${index + 1}"`)
+      }
+    }
 
     const bearerToken = FabricDataSource.extractBearerToken(props)
 
