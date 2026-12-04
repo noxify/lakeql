@@ -76,4 +76,11 @@ describe("Fabric type mapper", () => {
     expect(fabricTypeMapper.toPrimitiveType).toBeTypeOf("function")
     expect(fabricTypeMapper.toEngineType).toBeTypeOf("function")
   })
+
+  it.each(["constructor", "__proto__", "toString"])(
+    "falls back to String for the inherited member name %s",
+    (name) => {
+      expect(mapper.toPrimitiveType(name)).toBe("String")
+    }
+  )
 })

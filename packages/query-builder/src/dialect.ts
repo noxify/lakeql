@@ -29,7 +29,14 @@ export interface QueryDialect {
    * function. The column name is quoted by the dialect as one identifier.
    */
   toUnixTimestamp: (column: string) => RawBuilder<unknown>
-  /** Returns a raw SQL fragment for limit/offset pagination. */
+  /**
+   * Returns the raw SQL fragment that limits the rows, written after the
+   * `ORDER BY`.
+   *
+   * `generateQuery` adds a bound `OFFSET` itself when `offset` is above zero,
+   * so the fragment must not repeat it. It only receives `offset` to choose
+   * its wording.
+   */
   pagination: (limit: number, offset?: number) => RawBuilder<unknown>
   /**
    * Backend-specific boolean "true" literal used for the record-present

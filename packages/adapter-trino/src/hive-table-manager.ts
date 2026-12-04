@@ -82,8 +82,10 @@ function buildDefaultPrefix(files: Files): string {
     )
   }
 
-  const scheme =
-    HIVE_URI_SCHEME[adapterName.toLowerCase()] ?? DEFAULT_URI_SCHEME
+  const schemeKey = adapterName.toLowerCase()
+  const scheme = Object.hasOwn(HIVE_URI_SCHEME, schemeKey)
+    ? HIVE_URI_SCHEME[schemeKey]
+    : DEFAULT_URI_SCHEME
   const prefix = `${scheme}${bucket}`
 
   if (!autoDerivationWarned) {
