@@ -27,6 +27,14 @@ const TRINO_TO_FIELD_TYPE: Record<string, string> = {
 // --- Arbitraries ---
 
 /**
+ * The data-source column of a top-level field. `pull` renames a column that is
+ * a filter group key (`or` becomes `or_`) and keeps the column in `column`.
+ */
+function columnOf(field: { name: string; column?: string }): string {
+  return field.column ?? field.name
+}
+
+/**
  * Generate a column name that `pull` keeps as the API name: lowercase
  * segments joined by single underscores, starting with a letter, so
  * `sanitizeFieldName` returns it unchanged and no two columns collide. The
@@ -233,7 +241,7 @@ describe("Trino column conversion produces valid definitions", () => {
           })
 
           const inputColumnNames = Object.keys(parsedColumns)
-          const outputFieldNames = result.fields.map((f) => f.name)
+          const outputFieldNames = result.fields.map((f) => columnOf(f))
 
           expect(outputFieldNames.toSorted()).toStrictEqual(
             inputColumnNames.toSorted()
@@ -277,7 +285,7 @@ describe("Trino column conversion produces valid definitions", () => {
           })
 
           for (const field of result.fields) {
-            const inputType = parsedColumns[field.name] as string
+            const inputType = parsedColumns[columnOf(field)] as string
             const expected = expectedFieldType(inputType)
             expect(field.type).toBe(expected)
           }
@@ -325,7 +333,7 @@ describe("Trino column conversion produces valid definitions", () => {
             expect(field.type).toBe("Array")
             expect(field.items).toBeDefined()
 
-            const inputArray = parsedColumns[field.name] as JSONType[]
+            const inputArray = parsedColumns[columnOf(field)] as JSONType[]
             const itemType = inputArray[0] as string
             expect(field.items!.type).toBe(expectedFieldType(itemType))
           }
@@ -390,7 +398,7 @@ describe("Trino column conversion produces valid definitions", () => {
             expect(field.fields).toBeDefined()
             expect(field.fields!.length).toBeGreaterThan(0)
 
-            const inputObj = parsedColumns[field.name] as Record<
+            const inputObj = parsedColumns[columnOf(field)] as Record<
               string,
               JSONType
             >
