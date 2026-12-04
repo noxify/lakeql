@@ -77,6 +77,26 @@ const explicit: Where = {
 }
 ```
 
+A group key combines everything directly below it, whether the fields sit in one entry or in separate entries, so an entry with several fields inside `or` is the same as one entry per field. Write an AND inside an OR as an explicit `and` group. Several operators on one field are always ANDed, also inside `or`:
+
+```ts
+// `or: [{ a, b }]` is `or: [{ a }, { b }]`: a OR b
+const either: Where = {
+  or: [{ status: { eq: "open" }, region: { eq: "eu" } }],
+}
+
+// (a AND b) OR c
+const grouped: Where = {
+  or: [
+    { and: [{ status: { eq: "open" } }, { region: { eq: "eu" } }] },
+    { status: { eq: "urgent" } },
+  ],
+}
+
+// A range: gt AND lt on one field
+const range: Where = { or: [{ age: { gt: "18", lt: "65" } }] }
+```
+
 The bare, multi-field form runs at runtime but does not satisfy the `Where` type, which only has `and`/`or` keys. Annotate it as `Field` or leave it unannotated.
 
 For the exact normalization rules, see [`normalizeFilter`](/docs/packages/query-builder/api-reference#normalize-filter) and [`normalizeUserQuery`](/docs/packages/query-builder/api-reference#normalize-user-query) in the API reference.
