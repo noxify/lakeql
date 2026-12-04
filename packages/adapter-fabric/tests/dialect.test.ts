@@ -88,3 +88,38 @@ describe("fabricDialect with an empty list", () => {
     expect(compileList({ notIn: [] }).sql).toContain("where 1 = 1")
   })
 })
+
+function compilePage(paging: { limit: number; offset?: number }) {
+  return generateQuery<Record<string, unknown>>({
+    catalog: "lake",
+    dialect: fabricDialect,
+    fields: [{ column: "Name", name: "name", type: "String" as const }],
+    paging,
+    schema: "dbo",
+    selectFields: ["name"],
+    sorting: [{ direction: "asc", field: "name" }],
+    table: "t",
+    userQuery: {},
+  })
+}
+
+function countOffsets(sqlText: string) {
+  return (sqlText.match(/\boffset\b/giu) ?? []).length
+}
+
+describe("fabricDialect paging", () => {
+  it("emits a single OFFSET 0 clause on the first page", () => {
+    const query = compilePage({ limit: 10 })
+
+    expect(countOffsets(query.sql)).toBe(1)
+    expect(query.sql).toContain("OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY")
+  })
+
+  it("emits a single bound OFFSET on a later page", () => {
+    const query = compilePage({ limit: 10, offset: 20 })
+
+    expect(countOffsets(query.sql)).toBe(1)
+    expect(query.sql).toContain("offset @1 rows FETCH NEXT 10 ROWS ONLY")
+    expect(query.parameters).toStrictEqual([20])
+  })
+})
