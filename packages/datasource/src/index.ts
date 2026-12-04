@@ -61,4 +61,5 @@ export {
   isPlainObject,
   quoteQualified,
   rejectControlChars,
+  rejectControlCharsInValue,
 } from "./sql/sql-primitives"

@@ -66,4 +66,24 @@ describe(createTypeMapper, () => {
     expect(mapper.toPrimitiveType(hostile)).toBe("String")
     expect(performance.now() - started).toBeLessThan(200)
   })
+
+  it.each([
+    "constructor",
+    "__proto__",
+    "tostring",
+    "valueof",
+    "Constructor",
+    "__PROTO__",
+  ])("falls back to String for the inherited member name %s", (name) => {
+    expect(mapper.toPrimitiveType(name)).toBe("String")
+  })
+
+  it("maps an own __proto__ key to its value", () => {
+    const own = createTypeMapper({
+      toPrimitive: Object.fromEntries([["__proto__", "Integer"]]),
+      toEngine,
+    })
+    expect(own.toPrimitiveType("__proto__")).toBe("Integer")
+    expect(own.toPrimitiveType("__PROTO__")).toBe("Integer")
+  })
 })

@@ -10,6 +10,7 @@
 
 import {
   DataSourceError,
+  DataSourceValidationError,
   NetworkError,
   QueryExecutionError,
   UnsupportedOperationError,
@@ -504,6 +505,15 @@ describe(bindParameters, () => {
       ])
     ).toBe(
       `EXECUTE IMMEDIATE 'SELECT ''x'' WHERE "c" = ? AND "d" < ? AND "e" = ?' USING 'a'' OR 1=1 --', TIMESTAMP '2026-11-25 10:00:00.000', TRUE`
+    )
+  })
+
+  it("rejects a string with a control character as a validation error", () => {
+    expect(() => bindParameters("SELECT ?", ["line1\nline2"])).toThrow(
+      DataSourceValidationError
+    )
+    expect(() => bindParameters("SELECT ?", ["line1\nline2"])).toThrow(
+      /parameter 1.*control characters/u
     )
   })
 
