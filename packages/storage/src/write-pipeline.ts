@@ -257,6 +257,39 @@ export interface PartitionSegment {
 }
 
 /**
+ * Characters that Hive escapes in a partition value, besides the control
+ * characters `0x01` to `0x1F` and `0x7F`. Trino reads them back the same way.
+ */
+const PARTITION_VALUE_ESCAPED = new Set("\"#%'*/:=?\\{[]^")
+
+/**
+ * Escapes a partition value for use in a path segment the way Hive does:
+ * each reserved character becomes `%` and its two-digit upper-case hex code
+ * (`a/b` becomes `a%2Fb`). Without it a value could add directory levels,
+ * collide with another value, or break the `column=value` form that readers
+ * parse.
+ *
+ * @param value - The raw partition value.
+ * @returns The value, safe to use after `column=` in a path.
+ */
+export function escapePartitionValue(value: string): string {
+  let escaped = ""
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0
+    escaped +=
+      code < 0x20 || code === 0x7f || PARTITION_VALUE_ESCAPED.has(char)
+        ? `%${code.toString(16).toUpperCase().padStart(2, "0")}`
+        : char
+  }
+  return escaped
+}
+
+/** One `column=value` path segment for a raw (non-date) partition value. */
+function rawSegment(column: string, value: unknown): string {
+  return `${column}=${escapePartitionValue(String(value))}`
+}
+
+/**
  * Extracts a date component value from a Date object, zero-padded.
  */
 function extractDateComponent(
@@ -330,7 +363,7 @@ export function generateCustomPartitionPath(
       pathParts.push(`${segment.component}=${componentValue}`)
     } else {
       // Raw value extraction
-      pathParts.push(`${segment.column}=${String(value)}`)
+      pathParts.push(rawSegment(segment.column, value))
     }
   }
 
@@ -379,7 +412,7 @@ export function groupRecordsByCustomPartition(
         const componentValue = extractDateComponent(date, segment.component)
         keyParts.push(`${segment.component}=${componentValue}`)
       } else {
-        keyParts.push(`${segment.column}=${String(value)}`)
+        keyParts.push(rawSegment(segment.column, value))
       }
     }
 
