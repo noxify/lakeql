@@ -8,6 +8,15 @@ import { describe, expect, it } from "vitest"
 
 import { renderRow, renderTypedValue, renderValue } from "../src/value-render"
 
+function thrown(fn: () => void): unknown {
+  try {
+    fn()
+  } catch (error) {
+    return error
+  }
+  return undefined
+}
+
 describe(renderValue, () => {
   it("renders null and undefined as NULL", () => {
     expect(renderValue(null, "c")).toBe("NULL")
@@ -18,6 +27,20 @@ describe(renderValue, () => {
     expect(renderValue("hello", "c")).toBe("'hello'")
     expect(renderValue("it's", "c")).toBe("'it''s'")
   })
+
+  it.each(["a\nb", "a\tb", "a\rb", "a\0b", "a\u007Fb", "a\u009Fb"])(
+    "rejects a string with a control character as a validation error naming the field (%j)",
+    (value) => {
+      const error = thrown(() => renderValue(value, "notes", "notes"))
+
+      expect(error).toBeInstanceOf(DataSourceValidationError)
+      expect((error as DataSourceValidationError).field).toBe("notes")
+      expect((error as DataSourceValidationError).message).toContain('"notes"')
+      expect((error as DataSourceValidationError).message).toContain(
+        "control characters"
+      )
+    }
+  )
 
   it("renders booleans as TRUE/FALSE", () => {
     expect(renderValue(true, "c")).toBe("TRUE")
@@ -263,5 +286,30 @@ describe("renderTypedValue validation errors", () => {
     }
     expect(caught).toBeInstanceOf(DataSourceValidationError)
     expect((caught as DataSourceValidationError).field).toBe("Meta.Label")
+  })
+})
+
+describe("control characters in typed and row values", () => {
+  it("names the dotted path for a nested string", () => {
+    const type: ColumnTypeNode = {
+      kind: "row",
+      fields: [{ name: "note", type: scalar("VARCHAR") }],
+    }
+    const error = thrown(() =>
+      renderTypedValue({ note: "a\nb" }, type, ["meta"])
+    )
+
+    expect(error).toBeInstanceOf(DataSourceValidationError)
+    expect((error as DataSourceValidationError).field).toBe("meta.note")
+  })
+
+  it("names the column for a top-level string in a record", () => {
+    const columns: ColumnDefinition[] = [
+      { name: "notes", type: scalar("VARCHAR") },
+    ]
+    const error = thrown(() => renderRow({ notes: "line1\nline2" }, columns))
+
+    expect(error).toBeInstanceOf(DataSourceValidationError)
+    expect((error as DataSourceValidationError).field).toBe("notes")
   })
 })

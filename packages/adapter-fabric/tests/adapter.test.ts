@@ -45,6 +45,23 @@ describe(FabricDataSource, () => {
       ])
     })
 
+    it("forwards a string with a control character as a bound value", async () => {
+      const { client, calls } = createFakeClient()
+      const ds = new FabricDataSource(client, "fabric-source")
+
+      await ds.query({
+        sql: "SELECT 1 WHERE [a] = @1",
+        parameters: ["line1\nline2\ttab"],
+      })
+
+      expect(calls).toStrictEqual([
+        {
+          sql: "SELECT 1 WHERE [a] = @1",
+          parameters: ["line1\nline2\ttab"],
+        },
+      ])
+    })
+
     it("sends no parameters when the query has none", async () => {
       const { client, calls } = createFakeClient()
       const ds = new FabricDataSource(client, "fabric-source")

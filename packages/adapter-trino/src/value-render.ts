@@ -15,7 +15,10 @@ import type {
   ColumnTypeNode,
   ScalarColumnType,
 } from "@lakeql/datasource"
-import { DataSourceValidationError } from "@lakeql/datasource"
+import {
+  DataSourceValidationError,
+  rejectControlCharsInValue,
+} from "@lakeql/datasource"
 
 import { renderColumnType } from "./column-type"
 import { escapeLiteral, isPlainObject } from "./sql-helpers"
@@ -32,16 +35,25 @@ import { escapeLiteral, isPlainObject } from "./sql-helpers"
  *
  * @param value - The value to render.
  * @param column - Column name used only for error context.
+ * @param field - Path of the field the value belongs to. Set on the error for
+ *   a string with a control character; omit it when no field is known.
  * @returns The Trino SQL literal.
- * @throws {Error} When the value cannot be safely represented.
+ * @throws {DataSourceValidationError} When a string contains a control
+ *   character.
+ * @throws {TypeError} When the value cannot be safely represented.
  */
-export function renderValue(value: unknown, column: string): string {
+export function renderValue(
+  value: unknown,
+  column: string,
+  field?: string
+): string {
   if (value === null || value === undefined) {
     return "NULL"
   }
 
   switch (typeof value) {
     case "string": {
+      rejectControlCharsInValue(value, `Value for "${column}"`, field)
       return escapeLiteral(value)
     }
     case "boolean": {
@@ -115,7 +127,11 @@ export function renderTypedValue(
   path: readonly string[]
 ): string {
   if (type.kind === "scalar") {
-    return renderValue(coerceTimestamp(value, type, path), path.join("."))
+    return renderValue(
+      coerceTimestamp(value, type, path),
+      path.join("."),
+      path.join(".")
+    )
   }
   if (value === null || value === undefined) {
     return "NULL"
@@ -135,7 +151,11 @@ function renderNested(
   switch (type.kind) {
     case "scalar": {
       assertScalarShape(value, type.name, path)
-      return renderValue(coerceTimestamp(value, type, path), path.join("."))
+      return renderValue(
+        coerceTimestamp(value, type, path),
+        path.join("."),
+        path.join(".")
+      )
     }
     case "row": {
       if (!isPlainObject(value)) {
