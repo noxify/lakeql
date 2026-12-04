@@ -2,7 +2,7 @@ import type { JSONType } from "@lakeql/column-parser"
 import type { TypeMapper } from "@lakeql/datasource"
 import { sanitizeFieldName } from "@lakeql/schema-generator/field-name"
 
-import { ENDPOINT_SCHEMA_VERSION } from "./schema"
+import { ENDPOINT_SCHEMA_VERSION, isReservedFieldName } from "./schema"
 import type {
   ArrayItemDefinition,
   EndpointDefinitionFormat,
@@ -19,15 +19,24 @@ export class PullNamingError extends Error {
 }
 /**
  * Names a column for the API: `name` is the sanitized column and `column` is
- * set only when it differs.
+ * set only when it differs. At the top level a name that is a filter group key
+ * (`and`, `or`, any case) gets a trailing `_`: the sanitizer never ends a name
+ * with `_`, so the new name cannot equal another sanitized column.
+ *
+ * @param column - The column as it appears in the data source.
+ * @param usedNames - Names already used at this level; updated on success.
+ * @param topLevel - Whether the column is a top-level field.
  *
  * @throws {PullNamingError} When the name is already used at this level.
  */
 function nameColumn(
   column: string,
-  usedNames: Map<string, string>
+  usedNames: Map<string, string>,
+  topLevel: boolean
 ): { name: string; column?: string } {
-  const name = sanitizeFieldName(column)
+  const sanitized = sanitizeFieldName(column)
+  const name =
+    topLevel && isReservedFieldName(sanitized) ? `${sanitized}_` : sanitized
   const previous = usedNames.get(name)
   if (previous !== undefined) {
     throw new PullNamingError(
@@ -131,15 +140,17 @@ function jsonArrayToItemDefinition(
  *
  * @param columns - Map of column name to parsed column type.
  * @param typeMapper - Adapter-specific mapper for primitive engine types.
+ * @param topLevel - Whether the columns are the top-level fields of the table.
  */
 function objectToFieldDefinitions(
   columns: Record<string, JSONType>,
-  typeMapper: TypeMapper
+  typeMapper: TypeMapper,
+  topLevel = false
 ): FieldDefinition[] {
   const usedNames = new Map<string, string>()
   return Object.entries(columns).map(([columnName, columnType]) =>
     jsonTypeToFieldDefinition(
-      nameColumn(columnName, usedNames),
+      nameColumn(columnName, usedNames, topLevel),
       columnType,
       typeMapper
     )
@@ -182,7 +193,7 @@ export function columnsToDefinition(options: {
     tableName,
     catalog,
     schema,
-    fields: objectToFieldDefinitions(parsedColumns, typeMapper),
+    fields: objectToFieldDefinitions(parsedColumns, typeMapper, true),
     mutation: false,
   }
 }
