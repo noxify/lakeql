@@ -47,7 +47,7 @@ A field without any operator is no condition, and neither is a `null` on an oper
 | `lt` / `lte` | less than / or equal |
 | `gt` / `gte` | greater than / or equal |
 | `in` / `notIn` | in / not in a set |
-| `like` / `notLike` | SQL `LIKE` containing the value / negated; `%`, `_` and `\` in the value are literal |
+| `like` / `notLike` | SQL `LIKE` containing the value / negated; `%`, `_` and `\` in the value are literal, and so is `[` on Fabric |
 | `is` / `isNot` | boolean equality with `true` / `false` |
 
 On `FieldOptions`, `in` and `notIn` take a single `string`, not a list.

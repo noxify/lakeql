@@ -49,7 +49,8 @@
  *   directly below it. A field with no operator is no condition, an
  *   empty `and` accepts every row and an empty `or` none. `like` and `notLike`
  *   mean "contains the value as written", so `%`, `_` and `\` in the value
- *   are literal. `eq` with null means `IS NULL` and `neq` with null
+ *   are literal, and so is `[` on a dialect that declares it as pattern
+ *   syntax (T-SQL), while Trino rejects an escape before it. `eq` with null means `IS NULL` and `neq` with null
  *   means `IS NOT NULL`. An operator that is not known is rejected with an
  *   `Error` that names it. Authority: `filtering.mdx` ("Field Operators",
  *   "Combining Conditions"). Decision by Marcus Reinhardt (GitHub noxify),
@@ -85,7 +86,9 @@
  *
  * Limits. Two group keys that differ only in case do not share one object. `in` and `notIn` lists are not empty. Rows have no null cells.
  * The ordering operators compare by JavaScript string order, not by the
- * engine's collation, and `[` in a value is not escaped for T-SQL. Sorting,
+ * engine's collation. Both engines are test doubles: the statement is the
+ * Postgres-style one, and the engines differ only in how they read a LIKE
+ * pattern. Sorting,
  * paging and the selected columns belong to another oracle.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles"
@@ -96,9 +99,16 @@ import type {
 } from "@tanstack/oracles"
 import * as fc from "fast-check"
 
-import { generateQuery, normalizeFilter, normalizeUserQuery } from "../src"
+import {
+  generateQuery,
+  getFieldQuery,
+  normalizeFilter,
+  normalizeUserQuery,
+} from "../src"
 import type { Where } from "../src"
+import { initDb } from "../src/db"
 import { testTrinoDialect } from "./test-dialect"
+import { testTsqlDialect } from "./test-tsql-dialect"
 
 type FieldName = "alpha" | "beta" | "gamma"
 type OpName =
@@ -137,16 +147,21 @@ interface Row {
   beta: string
   gamma: string
 }
+type Engine = "trino" | "tsql"
 interface History {
   where: Entry[]
   rows: Row[]
+  dialect: Engine
 }
 interface Plan {
   where: Entry[]
   rows: Row[]
+  dialect: Engine
 }
 interface Expected {
   accepted: boolean[]
+  /** The parameter of a direct `getFieldQuery` call without a dialect. */
+  directLike: string | null
   operands: number
   rejected: string | null
   rootKey: "and" | "or"
@@ -163,6 +178,8 @@ const VALUES = [
   "~_",
   "~\\",
   "~",
+  "~[a]",
+  "~[",
 ] as const
 const FIELD_NAMES: FieldName[] = ["alpha", "beta", "gamma"]
 const COLUMNS: Record<FieldName, string> = {
@@ -228,7 +245,8 @@ const rowArb: fc.Arbitrary<Row> = fc.record({
   gamma: valueArb,
 })
 const historyArb: fc.Arbitrary<History> = fc.record({
-  rows: fc.array(rowArb, { maxLength: 4 }),
+  dialect: fc.constantFrom("trino" as const, "tsql" as const),
+  rows: fc.array(rowArb, { maxLength: 5 }),
   where: fc.array(entryArb, { maxLength: 3 }),
 })
 
@@ -285,7 +303,11 @@ function resolveNode(entries: readonly Entry[]): Entry[] {
 }
 
 function resolve(history: History): Plan {
-  return { rows: history.rows, where: resolveNode(history.where) }
+  return {
+    dialect: history.dialect,
+    rows: history.rows,
+    where: resolveNode(history.where),
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -397,6 +419,20 @@ function evalNode(entries: readonly Entry[], row: Row): boolean | undefined {
   return conditions.length === 0 ? undefined : conditions.every(Boolean)
 }
 
+/** The first like operator of a filter, if it has one. */
+function findLike(entries: readonly Entry[]): Op | undefined {
+  for (const entry of entries) {
+    const found =
+      entry.t === "field"
+        ? entry.ops.find((candidate) => candidate.op === "like")
+        : entry.items.map((item) => findLike(item)).find(Boolean)
+    if (found !== undefined) {
+      return found
+    }
+  }
+  return undefined
+}
+
 function hasUnknownOperator(entries: readonly Entry[]): boolean {
   return entries.some((entry) =>
     entry.t === "field"
@@ -458,6 +494,12 @@ function collectFieldStates(entry: FieldEntry, states: Set<string>): void {
     ) {
       states.add("like value with wildcard characters")
     }
+    if (
+      (operator.op === "like" || operator.op === "notLike") &&
+      (operator.v[0] ?? "").includes("[")
+    ) {
+      states.add("like value with a bracket")
+    }
   }
 }
 
@@ -507,8 +549,14 @@ function model(plan: Plan): Expected {
     states.add("root with several keys")
   }
   const [only] = plan.where
+  const like = findLike(plan.where)
   return {
     accepted: plan.rows.map((row) => evalNode(plan.where, row) ?? true),
+    // Without a dialect, % _ and \ are the characters LIKE reads as syntax.
+    directLike:
+      like === undefined
+        ? null
+        : `%${(like.v[0] ?? "").replaceAll(/[%_\\]/gu, "\\$&")}%`,
     operands: countOperands(plan.where),
     rejected: hasUnknownOperator(plan.where)
       ? 'Error: Unknown filter operator "typo"'
@@ -583,7 +631,20 @@ function triOr(values: readonly Tri[]): Tri {
   return values.includes(null) ? null : false
 }
 
-function likeToRegExp(pattern: string, escape: string | undefined): RegExp {
+function escapeRegExp(text: string): string {
+  return text.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&")
+}
+
+/**
+ * Reads a LIKE pattern the way the engine does. Trino accepts the escape
+ * character only before `%`, `_` or itself, and reads `[` as a letter. T-SQL
+ * reads an unescaped `[...]` as a character class.
+ */
+function likeToRegExp(
+  pattern: string,
+  escape: string | undefined,
+  engine: Engine
+): RegExp {
   let source = ""
   for (let index = 0; index < pattern.length; index += 1) {
     const char = pattern.charAt(index)
@@ -592,18 +653,31 @@ function likeToRegExp(pattern: string, escape: string | undefined): RegExp {
       if (index >= pattern.length) {
         throw new Error("a LIKE pattern ends with its escape character")
       }
-      source += pattern.charAt(index).replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&")
+      const escaped = pattern.charAt(index)
+      if (engine === "trino" && !["%", "_", escape].includes(escaped)) {
+        throw new Error(
+          "Escape character must be followed by '%', '_' or the escape character"
+        )
+      }
+      source += escapeRegExp(escaped)
     } else if (char === "%") {
       source += ".*"
     } else if (char === "_") {
       source += "."
+    } else if (
+      engine === "tsql" &&
+      char === "[" &&
+      pattern.includes("]", index)
+    ) {
+      const end = pattern.indexOf("]", index)
+      source += `[${escapeRegExp(pattern.slice(index + 1, end))}]`
+      index = end
     } else {
-      source += char.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&")
+      source += escapeRegExp(char)
     }
   }
   return new RegExp(`^${source}$`, "su")
 }
-
 function compare(symbol: string, left: string, right: string): boolean {
   switch (symbol) {
     case "=": {
@@ -632,7 +706,8 @@ function compare(symbol: string, left: string, right: string): boolean {
 function parseWhere(
   text: string,
   params: readonly unknown[],
-  columns: ReadonlyMap<string, string>
+  columns: ReadonlyMap<string, string>,
+  engine: Engine
 ): Pred {
   const tokens = tokenize(text)
   let at = 0
@@ -706,7 +781,7 @@ function parseWhere(
       }
       return (cells) =>
         typeof pattern === "string"
-          ? likeToRegExp(pattern, escape).test(read(cells))
+          ? likeToRegExp(pattern, escape, engine).test(read(cells))
           : null
     }
     if (isWord("is")) {
@@ -807,10 +882,14 @@ interface Accepted {
 }
 
 /** Compiles a filter, and reads the `WHERE` of both CTEs back on the rows. */
-function compileAccepted(filter: Where, rows: readonly Row[]): Accepted {
+function compileAccepted(
+  filter: Where,
+  rows: readonly Row[],
+  engine: Engine
+): Accepted {
   const compiled = generateQuery<Record<string, unknown>>({
     catalog: "c",
-    dialect: testTrinoDialect,
+    dialect: engine === "tsql" ? testTsqlDialect : testTrinoDialect,
     fields: FIELDS,
     schema: "s",
     selectFields: ["alpha"],
@@ -818,12 +897,13 @@ function compileAccepted(filter: Where, rows: readonly Row[]): Accepted {
     table: "t",
     userQuery: filter,
   })
-  return readAccepted(compiled, rows)
+  return readAccepted(compiled, rows, engine)
 }
 
 function readAccepted(
   compiled: { sql: string; parameters: readonly unknown[] },
-  rows: readonly Row[]
+  rows: readonly Row[],
+  engine: Engine
 ): Accepted {
   const columns = new Map(FIELD_NAMES.map((name) => [COLUMNS[name], name]))
   const [total, records] = whereClauses(compiled.sql)
@@ -831,7 +911,7 @@ function readAccepted(
     if (clause === null) {
       return rows.map(() => true)
     }
-    const predicate = parseWhere(clause, compiled.parameters, columns)
+    const predicate = parseWhere(clause, compiled.parameters, columns, engine)
     return rows.map((row) => predicate({ ...row }) === true)
   }
   return {
@@ -851,7 +931,7 @@ function driver(
   // A filter with an operator that is not known is rejected, by an Error.
   let accepted: Accepted | undefined
   try {
-    accepted = compileAccepted(filter as Where, plan.rows)
+    accepted = compileAccepted(filter as Where, plan.rows, plan.dialect)
     observe("rejected", null)
   } catch (error) {
     observe("rejected", String(error))
@@ -864,11 +944,33 @@ function driver(
     try {
       const split = compileAccepted(
         buildNode(plan.where.map((entry) => splitEntry(entry))) as Where,
-        plan.rows
+        plan.rows,
+        plan.dialect
       )
       observe("acceptedSplit", split.total)
     } catch (error) {
       observe("threw", `split form: ${String(error)}`)
+      return
+    }
+  }
+  const like = findLike(plan.where)
+  if (like !== undefined && accepted !== undefined) {
+    try {
+      const direct = initDb<{ t: Record<string, unknown> }>(testTrinoDialect)
+        .selectFrom("t")
+        .selectAll()
+        .where((eb) =>
+          getFieldQuery({
+            eb: eb as never,
+            fieldName: "x",
+            operator: "like",
+            value: like.v[0],
+          })
+        )
+        .compile()
+      observe("directLike", direct.parameters[0])
+    } catch (error) {
+      observe("threw", `direct call: ${String(error)}`)
       return
     }
   }
@@ -1050,6 +1152,13 @@ function checkMeaning(
           expected.accepted,
           "the WHERE of the records CTE accepts other rows than the filter"
         ) ??
+        differs(
+          "directLike",
+          "meaning",
+          observed(observations, "directLike") ?? null,
+          expected.directLike,
+          "getFieldQuery without a dialect does not escape %, _ and the escape character"
+        ) ??
         pass))
   )
 }
@@ -1177,6 +1286,7 @@ const ROWS: Row[] = [
   { alpha: "~ab", beta: "~a%", gamma: "~a_" },
   { alpha: "~%", beta: "~_", gamma: "~\\" },
   { alpha: "~", beta: "~b", gamma: "~a" },
+  { alpha: "~[a]", beta: "~[", gamma: "~a" },
 ]
 const field = (f: FieldName, ops: Op[]): FieldEntry => ({ f, ops, t: "field" })
 const op = (name: OpName, ...v: string[]): Op => ({
@@ -1193,6 +1303,7 @@ const constructed = [
   {
     enters: ["multiple operators on one field", "empty field options"],
     history: (): History => ({
+      dialect: "trino",
       rows: ROWS,
       where: [
         field("alpha", [op("gte", "~a"), op("lte", "~ab")]),
@@ -1204,6 +1315,7 @@ const constructed = [
   {
     enters: ["like value with wildcard characters"],
     history: (): History => ({
+      dialect: "trino",
       rows: ROWS,
       where: [
         field("alpha", [op("like", "~a%")]),
@@ -1215,14 +1327,34 @@ const constructed = [
   {
     enters: ["like value with wildcard characters"],
     history: (): History => ({
+      dialect: "trino",
       rows: ROWS,
       where: [field("gamma", [op("like", "~\\")])],
     }),
     name: "like with the escape character",
   },
   {
+    enters: ["like value with a bracket"],
+    history: (): History => ({
+      dialect: "tsql",
+      rows: ROWS,
+      where: [field("alpha", [op("like", "~[a]")])],
+    }),
+    name: "like with a bracket on T-SQL",
+  },
+  {
+    enters: ["like value with a bracket"],
+    history: (): History => ({
+      dialect: "trino",
+      rows: ROWS,
+      where: [field("alpha", [op("notLike", "~[")])],
+    }),
+    name: "like with a bracket on Trino",
+  },
+  {
     enters: ["null comparison"],
     history: (): History => ({
+      dialect: "trino",
       rows: ROWS,
       where: [field("alpha", [op("notNull"), op("gt", "~")])],
     }),
@@ -1231,6 +1363,7 @@ const constructed = [
   {
     enters: ["null comparison"],
     history: (): History => ({
+      dialect: "trino",
       rows: ROWS,
       where: [field("beta", [op("isNull")])],
     }),
@@ -1239,6 +1372,7 @@ const constructed = [
   {
     enters: ["upper case group key", "mixed case group key", "nested groups"],
     history: (): History => ({
+      dialect: "trino",
       rows: ROWS,
       where: [
         group(
@@ -1254,6 +1388,7 @@ const constructed = [
   {
     enters: ["and item with a field and a group"],
     history: (): History => ({
+      dialect: "trino",
       rows: ROWS,
       where: [
         group("and", "lower", [
@@ -1272,6 +1407,7 @@ const constructed = [
   {
     enters: ["empty group"],
     history: (): History => ({
+      dialect: "trino",
       rows: ROWS,
       where: [group("or", "lower"), group("and", "upper")],
     }),
@@ -1280,6 +1416,7 @@ const constructed = [
   {
     enters: ["in list", "quoted column"],
     history: (): History => ({
+      dialect: "trino",
       rows: ROWS,
       where: [
         field("gamma", [op("in", "~ab", "~a")]),
@@ -1291,6 +1428,7 @@ const constructed = [
   {
     enters: ["empty field options", "null with a comparison operator"],
     history: (): History => ({
+      dialect: "trino",
       rows: ROWS,
       where: [
         group(
@@ -1306,6 +1444,7 @@ const constructed = [
   {
     enters: ["several keys in an or entry"],
     history: (): History => ({
+      dialect: "trino",
       rows: ROWS,
       where: [
         group(
@@ -1321,6 +1460,7 @@ const constructed = [
   {
     enters: ["several keys in an or entry", "nested groups"],
     history: (): History => ({
+      dialect: "trino",
       rows: ROWS,
       where: [
         group("or", "lower", [
@@ -1337,6 +1477,7 @@ const constructed = [
   {
     enters: ["unknown operator"],
     history: (): History => ({
+      dialect: "trino",
       rows: ROWS,
       where: [field("alpha", [op("unknown", "~a"), op("eq", "~a")])],
     }),
@@ -1344,12 +1485,13 @@ const constructed = [
   },
   {
     enters: ["no filter"],
-    history: (): History => ({ rows: ROWS, where: [] }),
+    history: (): History => ({ dialect: "trino", rows: ROWS, where: [] }),
     name: "no filter",
   },
   {
     enters: ["root with several keys"],
     history: (): History => ({
+      dialect: "trino",
       rows: ROWS,
       where: [
         field("alpha", [op("neq", "~%")]),
@@ -1365,6 +1507,7 @@ const states = [
   "multiple operators on one field",
   "empty field options",
   "like value with wildcard characters",
+  "like value with a bracket",
   "null comparison",
   "null with a comparison operator",
   "upper case group key",
@@ -1412,7 +1555,7 @@ function withValue(
 }
 
 const lawLimits =
-  "Two group keys that differ only in case do not share an object. in lists are not empty. Rows have no null cells. Ordering compares by JavaScript string order. A [ in a value is not escaped for T-SQL."
+  "Two group keys that differ only in case do not share an object. in lists are not empty. Rows have no null cells. Ordering compares by JavaScript string order. The two engines are test doubles that differ only in how they read a LIKE pattern."
 
 oracleProperty<History, Expected, Plan>({
   ...shared,
@@ -1448,7 +1591,7 @@ oracleProperty<History, Expected, Plan>({
   id: "query-filter meaning",
   law: {
     authority:
-      "apps/docs/content/packages/02.query-builder/01.filtering.mdx: Field Operators and Combining Conditions. Decision by Marcus Reinhardt (GitHub noxify), 2026-12-03: all operators of a field hold, group keys are case insensitive, a group key combines everything directly below it, like escapes its wildcards, eq and neq with null are IS NULL and IS NOT NULL, and an unknown operator throws an Error.",
+      "apps/docs/content/packages/02.query-builder/01.filtering.mdx: Field Operators and Combining Conditions. Decision by Marcus Reinhardt (GitHub noxify), 2026-12-03: all operators of a field hold, group keys are case insensitive, a group key combines everything directly below it, like escapes the pattern characters of its dialect, eq and neq with null are IS NULL and IS NOT NULL, and an unknown operator throws an Error.",
     limits: lawLimits,
     statement:
       "For every filter, row and number of operators per field, the WHERE of both CTEs accepts the row exactly when the filter does: the operators of a field all hold, an object without a group holds when all its keys do, a group key and or or combines everything directly below it, a field with no operator is no condition, an empty and accepts everything and an empty or nothing, like means contains the value as written, and a null with eq or neq means IS NULL or IS NOT NULL. An operator that is not known is rejected with an Error that names it.",
