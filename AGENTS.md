@@ -42,3 +42,9 @@ Rules:
 - Use extensionless relative import and export specifiers in TypeScript source files (for example, `from "./adapter"`, not `from "./adapter.js"`). Package build tooling owns emitted file extensions.
 - Treat every public export as API-reference material. Provide a summary JSDoc comment and document public members whose purpose is not obvious from their type.
 - For public generic declarations and generic callable members, use `@template` to explain each type parameter. Use `@param`, `@returns`, and `@throws` where they explain a public call contract beyond its TypeScript signature.
+
+## Oracle tests
+
+- Oracle tests use `@tanstack/oracles`. Rules: `.kiro/steering/oracles.md`.
+- To choose where to start, run the `oracle-survey` skill (`.kiro/skills/oracle-survey/SKILL.md`).
+- Add the label `oracle` to every pull request and issue from oracle work.
