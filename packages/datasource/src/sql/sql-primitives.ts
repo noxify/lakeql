@@ -9,6 +9,7 @@
  *
  * @module
  */
+import { DataSourceValidationError } from "../errors/validation-error"
 
 /**
  * Regex matching C0 control characters (U+0000–U+001F) and
@@ -33,6 +34,31 @@ export function rejectControlChars(value: string, context: string): void {
   }
 }
 
+/**
+ * Throws a {@link DataSourceValidationError} if a caller-supplied string value
+ * contains any C0 (U+0000–U+001F) or C1 (U+007F–U+009F) control character.
+ *
+ * Use this for values that come from a client (filter values, written record
+ * fields). Developer-supplied names keep using {@link rejectControlChars}.
+ *
+ * @param value - The raw string value to validate.
+ * @param label - Human-readable name of the value, used in the message.
+ * @param field - Path of the invalid field, when one is known.
+ * @throws {DataSourceValidationError} If `value` contains a control character.
+ *   The message names `label` and never echoes the value.
+ */
+export function rejectControlCharsInValue(
+  value: string,
+  label: string,
+  field?: string
+): void {
+  if (CONTROL_CHAR_RE.test(value)) {
+    throw new DataSourceValidationError(
+      `${label} must not contain control characters (C0 U+0000–U+001F or C1 U+007F–U+009F)`,
+      field === undefined ? undefined : { field }
+    )
+  }
+}
 /**
  * Escape a value as a SQL string literal.
  *

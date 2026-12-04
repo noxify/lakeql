@@ -6,6 +6,7 @@
  * https://www.answeroverflow.com/m/1228457827572645908
  */
 import type { EndpointFieldNode } from "@lakeql/datasource"
+import { rejectControlCharsInValue } from "@lakeql/datasource"
 import type { FieldNode, GraphQLResolveInfo, SelectionNode } from "graphql"
 import { GraphQLError } from "graphql"
 import type {
@@ -377,6 +378,22 @@ export function getFieldQuery<TableDefinition>({
   }
 }
 
+/**
+ * Rejects a filter value, or a list value, that holds a string with a control
+ * character.
+ *
+ * @param value - The filter value of one operator.
+ * @param field - The API field name the value is filtered on.
+ * @throws {DataSourceValidationError} With `field` set.
+ */
+function rejectControlCharsInFilterValue(value: unknown, field: string): void {
+  for (const item of Array.isArray(value) ? (value as unknown[]) : [value]) {
+    if (typeof item === "string") {
+      rejectControlCharsInValue(item, `Filter value for "${field}"`, field)
+    }
+  }
+}
+
 function conditionBuilder<TableDefinition>({
   eb,
   key,
@@ -413,9 +430,10 @@ function conditionBuilder<TableDefinition>({
           value !== undefined &&
           (value !== null || ["eq", "neq"].includes(operator.toLowerCase()))
       )
-      .map(([operator, value]) =>
-        getFieldQuery({ dialect, eb, fieldName, operator, value })
-      )
+      .map(([operator, value]) => {
+        rejectControlCharsInFilterValue(value, key)
+        return getFieldQuery({ dialect, eb, fieldName, operator, value })
+      })
 
     if (comparisons.length === 0) {
       return undefined
