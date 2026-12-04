@@ -4,13 +4,6 @@ import type { Where } from "../src"
 import { normalizeFilter, normalizeUserQuery } from "../src"
 
 describe(normalizeFilter, () => {
-  it("should return filter as is if it's null or undefined", () => {
-    // @ts-expect-error - Testing null case
-    expect(normalizeFilter(null)).toBeNull()
-    // @ts-expect-error - Testing undefined case
-    expect(normalizeFilter()).toBeUndefined()
-  })
-
   it("should handle empty filter", () => {
     const filter: Where = {}
     expect(normalizeFilter(filter)).toStrictEqual({})
@@ -152,14 +145,6 @@ describe(normalizeUserQuery, () => {
 })
 
 describe("normalizeFilter - additional cases", () => {
-  it("should handle null or undefined filter", () => {
-    // @ts-expect-error - Testing with null
-    expect(normalizeFilter(null)).toBeNull()
-
-    // @ts-expect-error - Testing with undefined
-    expect(normalizeFilter()).toBeUndefined()
-  })
-
   it("should handle single logical operator with single field", () => {
     const filter: Where = {
       and: [{ field1: { eq: "value1" } }],

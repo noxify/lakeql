@@ -39,4 +39,12 @@ export interface QueryDialect {
   trueLiteral: () => RawBuilder<unknown>
   /** Returns the fully-qualified table name with backend-specific quoting. */
   qualifiedTable: (config: SourceConfig) => string
+  /**
+   * The characters that `LIKE` reads as pattern syntax on this backend, which
+   * the query builder escapes in a filter value together with the escape
+   * character `\`. Defaults to `%` and `_`. T-SQL also reads `[` as the start
+   * of a character class and accepts `\[` after `ESCAPE '\'`, whereas Trino
+   * rejects an escape character before anything but `%`, `_` or itself.
+   */
+  readonly likePatternCharacters?: readonly string[]
 }

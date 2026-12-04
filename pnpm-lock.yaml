@@ -1006,9 +1006,15 @@ importers:
       '@lakeql/vitest-config':
         specifier: workspace:*
         version: link:../../tooling/vitest
+      '@tanstack/oracles':
+        specifier: 0.0.1
+        version: 0.0.1(fast-check@4.11.0)(vitest@5.1.2)
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
+      fast-check:
+        specifier: 4.11.0
+        version: 4.11.0
       prettier:
         specifier: 3.10.1
         version: 3.10.1
@@ -1123,9 +1129,15 @@ importers:
       '@pothos/core':
         specifier: 4.18.1
         version: 4.18.1(graphql@17.1.0)
+      '@tanstack/oracles':
+        specifier: 0.0.1
+        version: 0.0.1(fast-check@4.11.0)(vitest@5.1.2)
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
+      fast-check:
+        specifier: 4.11.0
+        version: 4.11.0
       graphql:
         specifier: 17.1.0
         version: 17.1.0
@@ -1151,9 +1163,15 @@ importers:
       '@lakeql/vitest-config':
         specifier: workspace:*
         version: link:../../tooling/vitest
+      '@tanstack/oracles':
+        specifier: 0.0.1
+        version: 0.0.1(fast-check@4.11.0)(vitest@5.1.2)
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
+      fast-check:
+        specifier: 4.11.0
+        version: 4.11.0
       tsdown:
         specifier: 0.23.8
         version: 0.23.8(tsx@4.23.15)(typescript@6.0.3)
@@ -3607,6 +3625,14 @@ packages:
     peerDependenciesMeta:
       typescript:
         optional: true
+
+  '@tanstack/oracles@0.0.1':
+    resolution: {integrity: sha512-oXfwt6sh9jbdlacoOJQ0lEyvwuIGXparZ9YBwwvIjsAIu9eNpBImGb4TI/kO7MwEJaFrqwHgHuKiPtqRCNFXCw==}
+    engines: {node: '>=20'}
+    hasBin: true
+    peerDependencies:
+      fast-check: ^4.0.0
+      vitest: ^4.1.0 || ^5.0.0
 
   '@tanstack/pacer-lite@0.3.0':
     resolution: {integrity: sha512-+YeHKWX5Zd1Irga2smwAolGtzOcf8VVYhM2QI5XEA5TN58iKKufTjhvrbTCEgLLglR1ynHMGVT/l4m5PkwOdaw==}
@@ -6868,6 +6894,11 @@ packages:
     resolution: {integrity: sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA==}
     engines: {node: '>= 18'}
 
+  typescript@5.9.3:
+    resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
+    engines: {node: '>=14.17'}
+    hasBin: true
+
   typescript@6.0.3:
     resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
     engines: {node: '>=14.17'}
@@ -9152,6 +9183,12 @@ snapshots:
       '@tanstack/pacer-lite': 0.3.0
     optionalDependencies:
       typescript: 6.0.3
+
+  '@tanstack/oracles@0.0.1(fast-check@4.11.0)(vitest@5.1.2)':
+    dependencies:
+      fast-check: 4.11.0
+      typescript-for-tanstack-oracles: typescript@5.9.3
+      vitest: 5.1.2(@types/node@24.19.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(jsdom@31.0.1)(msw@3.0.8(@types/node@24.19.2)(graphql@17.1.0)(supports-color@10.2.2)(typescript@6.0.3)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   '@tanstack/pacer-lite@0.3.0': {}
 
@@ -12727,6 +12764,8 @@ snapshots:
       media-typer: 1.1.1
       mime-types: 3.0.2
     optional: true
+
+  typescript@5.9.3: {}
 
   typescript@6.0.3: {}
 

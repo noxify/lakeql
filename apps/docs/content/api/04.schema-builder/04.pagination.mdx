@@ -33,7 +33,7 @@ type PageInfo {
 }
 ```
 
-Pass `nextPage` and `previousPage` back in `paging` to move between pages. They are null at the ends. The total used to compute `maxPages` comes from the query builder's count CTE, so pagination metadata is accurate in a single round trip. See [sorting and paging](/docs/packages/query-builder/sorting-and-paging).
+Pass `nextPage` and `previousPage` back in `paging` to move between pages. They are null at the ends. A page past the last one has `previousPage` set to the last page that exists, and no `previousPage` when there is no page at all. The total used to compute `maxPages` comes from the query builder's count CTE, so pagination metadata is accurate in a single round trip. See [sorting and paging](/docs/packages/query-builder/sorting-and-paging).
 
 ## Total Count
 
