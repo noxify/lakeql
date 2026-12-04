@@ -304,7 +304,14 @@ export function processDataSources(
       normalized.namePrefix = normalizedNamePrefix
     }
 
-    result[sourceName] = normalized
+    // Own-property definition: a source named `__proto__` must not hit the
+    // prototype setter.
+    Object.defineProperty(result, sourceName, {
+      configurable: true,
+      enumerable: true,
+      value: normalized,
+      writable: true,
+    })
   }
 
   return result
