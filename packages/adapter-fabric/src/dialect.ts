@@ -40,4 +40,7 @@ export const fabricDialect: QueryDialect = {
   trueLiteral: () => sql.raw("1"),
   qualifiedTable: (config) =>
     quoteQualifiedIdentifier(config.catalog, config.schema, config.tableName),
+  // T-SQL reads `[` as the start of a character class in a LIKE pattern, so a
+  // filter value escapes it (`\[`, with `ESCAPE '\'`) next to `%` and `_`.
+  likePatternCharacters: ["%", "_", "["],
 }

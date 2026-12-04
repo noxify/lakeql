@@ -192,14 +192,30 @@ export interface GetFieldQueryProps<TableDefinition> {
   operator: string
   /** The value to compare against. */
   value: unknown
+  /**
+   * The dialect of the target backend. Its `likePatternCharacters` decide what
+   * `like` escapes in the value. Without it, `%` and `_` are escaped.
+   */
+  dialect?: Pick<QueryDialect, "likePatternCharacters">
 }
 
+/** What `LIKE` reads as pattern syntax when the dialect does not say. */
+const DEFAULT_LIKE_PATTERN_CHARACTERS = ["%", "_"] as const
+
 /**
- * Escapes the characters that `LIKE` reads as wildcards (`%` and `_`) and the
- * escape character itself, so that a value matches as written.
+ * Escapes the characters that `LIKE` reads as pattern syntax on the target
+ * backend and the escape character itself, so that a value matches as
+ * written. Nothing else is escaped: Trino rejects an escape character before
+ * anything but `%`, `_` or itself.
  */
-function escapeLike(value: string): string {
-  return value.replaceAll(/[%\\_]/gu, String.raw`\$&`)
+function escapeLike(
+  value: string,
+  patternCharacters: readonly string[]
+): string {
+  const special = new Set(["\\", ...patternCharacters])
+  return Array.from(value, (char) =>
+    special.has(char) ? `\\${char}` : char
+  ).join("")
 }
 
 /**
@@ -211,9 +227,10 @@ function likeCondition<TableDefinition>(
   fieldName: string,
   prefix: string,
   value: unknown,
-  suffix: string
+  suffix: string,
+  patternCharacters: readonly string[]
 ): ExpressionWrapper<KyselyDatabase<TableDefinition>, "tablename", SqlBool> {
-  const pattern = `${prefix}${escapeLike(String(value))}${suffix}`
+  const pattern = `${prefix}${escapeLike(String(value), patternCharacters)}${suffix}`
   return eb(
     sql.id(fieldName),
     "like",
@@ -239,6 +256,34 @@ const likeOperators: Record<
 }
 
 /**
+ * Builds the condition of a `LIKE` operator, or `undefined` when the operator
+ * is not one of them.
+ */
+function likeFieldQuery<TableDefinition>({
+  dialect,
+  eb,
+  fieldName,
+  operator,
+  value,
+}: GetFieldQueryProps<TableDefinition>):
+  | ExpressionWrapper<KyselyDatabase<TableDefinition>, "tablename", SqlBool>
+  | undefined {
+  const likeOperator = likeOperators[operator]
+  if (likeOperator === undefined) {
+    return undefined
+  }
+  const condition = likeCondition(
+    eb,
+    fieldName,
+    likeOperator.prefix,
+    value,
+    likeOperator.suffix,
+    dialect?.likePatternCharacters ?? DEFAULT_LIKE_PATTERN_CHARACTERS
+  )
+  return likeOperator.negated ? eb.not(condition) : condition
+}
+
+/**
  * Builds a single field comparison expression for use in WHERE clauses.
  *
  * @param props - The field query parameters.
@@ -249,6 +294,7 @@ export function getFieldQuery<TableDefinition>({
   fieldName,
   operator,
   value,
+  dialect,
 }: GetFieldQueryProps<TableDefinition>): ExpressionWrapper<
   KyselyDatabase<TableDefinition>,
   "tablename",
@@ -272,16 +318,15 @@ export function getFieldQuery<TableDefinition>({
     >
   }
 
-  const likeOperator = likeOperators[op]
-  if (likeOperator !== undefined) {
-    const condition = likeCondition(
-      eb,
-      transformedFieldName,
-      likeOperator.prefix,
-      value,
-      likeOperator.suffix
-    )
-    return likeOperator.negated ? eb.not(condition) : condition
+  const likeQuery = likeFieldQuery({
+    dialect,
+    eb,
+    fieldName: transformedFieldName,
+    operator: op,
+    value,
+  })
+  if (likeQuery !== undefined) {
+    return likeQuery
   }
 
   switch (op) {
@@ -326,8 +371,11 @@ function conditionBuilder<TableDefinition>({
   key,
   definition,
   resolveField,
+  dialect,
 }: {
   eb: ExpressionBuilder<KyselyDatabase<TableDefinition>, "tablename">
+  /** The dialect whose pattern characters `like` escapes. */
+  dialect: Pick<QueryDialect, "likePatternCharacters">
   /** The key of one entry: a group key or an API field name. */
   key: string
   /** The entries of the group, or the options of the field. */
@@ -355,7 +403,7 @@ function conditionBuilder<TableDefinition>({
           (value !== null || ["eq", "neq"].includes(operator.toLowerCase()))
       )
       .map(([operator, value]) =>
-        getFieldQuery({ eb, fieldName, operator, value })
+        getFieldQuery({ dialect, eb, fieldName, operator, value })
       )
 
     if (comparisons.length === 0) {
@@ -375,6 +423,7 @@ function conditionBuilder<TableDefinition>({
     for (const [memberKey, memberDefinition] of Object.entries(entry)) {
       const condition = conditionBuilder<TableDefinition>({
         definition: memberDefinition,
+        dialect,
         eb,
         key: memberKey,
         resolveField,
@@ -490,7 +539,8 @@ export function normalizeUserQuery(userQuery: Where): Where {
  */
 function createWhereBuilder<TableDefinition>(
   userQuery: Where,
-  resolveField: (apiName: string) => EndpointFieldNode
+  resolveField: (apiName: string) => EndpointFieldNode,
+  dialect: Pick<QueryDialect, "likePatternCharacters">
 ):
   | ((
       eb: ExpressionBuilder<KyselyDatabase<TableDefinition>, "tablename">
@@ -511,6 +561,7 @@ function createWhereBuilder<TableDefinition>(
   return (eb) =>
     conditionBuilder<TableDefinition>({
       definition,
+      dialect,
       eb,
       key,
       resolveField,
@@ -588,7 +639,8 @@ export function generateQuery<TableDefinition>({
   // The filter is normalized once; both CTEs build their WHERE from it.
   const buildWhere = createWhereBuilder<TableDefinition>(
     userQuery,
-    resolveField
+    resolveField,
+    dialect
   )
 
   const withStatement = db

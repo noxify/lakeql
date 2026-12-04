@@ -1,3 +1,5 @@
+import { generateQuery } from "@lakeql/query-builder"
+import type { Where } from "@lakeql/query-builder"
 import { DummyDriver, Kysely } from "kysely"
 import { describe, expect, it } from "vitest"
 
@@ -36,5 +38,33 @@ describe("fabricDialect.toUnixTimestamp", () => {
       .select(fabricDialect.toUnixTimestamp('a"b').as("ts"))
       .compile()
     expect(query.sql).toContain(String.raw`"a""b"`)
+  })
+})
+
+describe("fabricDialect.likePatternCharacters", () => {
+  const fields = [{ column: "Name", name: "name", type: "String" as const }]
+
+  function compileLike(value: string) {
+    return generateQuery<Record<string, unknown>>({
+      catalog: "lake",
+      dialect: fabricDialect,
+      fields,
+      schema: "dbo",
+      selectFields: ["name"],
+      sorting: [],
+      table: "t",
+      userQuery: { name: { like: value } } as unknown as Where,
+    })
+  }
+
+  it("declares [ next to % and _", () => {
+    expect(fabricDialect.likePatternCharacters).toStrictEqual(["%", "_", "["])
+  })
+
+  it("escapes a [ in a LIKE value so that T-SQL reads it as a letter", () => {
+    const query = compileLike("[a]_50%")
+
+    expect(query.sql).toContain(String.raw`like @1 escape '\'`)
+    expect(query.parameters[0]).toBe(String.raw`%\[a]\_50\%%`)
   })
 })
