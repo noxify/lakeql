@@ -29,6 +29,13 @@ Show the table to the user and ask which workspaces to explore. Do not pick for 
 
 ## 2. Explore one package
 
+First read the upstream skill in full and follow it. It defines the exploration method; the steps below only add the LakeQL parts. Where they conflict, the steering file and the user win.
+
+- Prefer the copy that ships with the pinned version, in the package's `node_modules/@tanstack/oracles` (look for `oracles-explore/SKILL.md`). It matches the installed API.
+- If it is not installed yet, or not shipped, download `https://raw.githubusercontent.com/TanStack/oracles/main/packages/oracles/skills/oracles-explore/SKILL.md`. That is `main`, so it can be newer than the pinned version. Check any API it names against the installed package.
+
+Then:
+
 1. Add the per-package devDependencies as in the steering file.
 2. Read the package, then probe each lead with a small script. Put probes in a scratch directory outside the repo.
 3. Propose laws from what the probes show. Stop and ask the user to approve them in one batch.
