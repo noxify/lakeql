@@ -122,7 +122,7 @@ describe(calculatePageInfo, () => {
     })
   })
 
-  it("should handle page number greater than max pages", () => {
+  it("should link a page past the end back to the last page", () => {
     const result = calculatePageInfo({
       page: 5,
       perPage: 10,
@@ -137,8 +137,18 @@ describe(calculatePageInfo, () => {
       maxPages: 2,
       nextPage: null,
       offset: 40,
-      previousPage: 4,
+      previousPage: 2,
       totalCount: 20,
+    })
+  })
+
+  it("should have no previous page when there are no pages", () => {
+    const result = calculatePageInfo({ page: 3, perPage: 10, totalCount: 0 })
+
+    expect(result).toMatchObject({
+      hasPrevious: false,
+      maxPages: 0,
+      previousPage: null,
     })
   })
 })

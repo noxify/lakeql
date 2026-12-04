@@ -1006,9 +1006,15 @@ importers:
       '@lakeql/vitest-config':
         specifier: workspace:*
         version: link:../../tooling/vitest
+      '@tanstack/oracles':
+        specifier: 0.0.1
+        version: 0.0.1(fast-check@4.11.0)(vitest@5.1.2)
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
+      fast-check:
+        specifier: 4.11.0
+        version: 4.11.0
       prettier:
         specifier: 3.10.1
         version: 3.10.1
