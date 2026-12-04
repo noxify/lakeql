@@ -59,6 +59,15 @@ describe(opsForAuth, () => {
     expect(expression).toContain('.trim().toLowerCase() === "true"')
   })
 
+  it("mock resolver compares AUTH_MOCK explicitly so a raw CI string cannot enable it", () => {
+    const content = authFileContent(opsForAuth("mock"))
+    expect(content).toContain(
+      'String(env.AUTH_MOCK).trim().toLowerCase() === "true"'
+    )
+    expect(content).toContain("if (mockEnabled && authHeader")
+    expect(content).not.toContain("if (env.AUTH_MOCK &&")
+  })
+
   it("entra-id strategy emits tenant + client id vars, no mock vars or fallback", () => {
     const ops = opsForAuth("entra-id")
     const keys = authEnvKeys(ops)
