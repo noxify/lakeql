@@ -28,6 +28,8 @@ const columnsByTable: Record<string, ColumnInfo[]> = {
   ],
   too_long: [{ name: "a".repeat(129), type: "varchar" }],
   also_good: [{ name: "id", type: "varchar" }],
+  a_b: [{ name: "id", type: "varchar" }],
+  aB: [{ name: "id", type: "varchar" }],
 }
 
 function makePullParams(
@@ -96,6 +98,16 @@ describe(executePull, () => {
     expect(mockGenerateEndpoint).toHaveBeenCalledOnce()
     expect(skipped).toHaveLength(1)
     expect(skipped[0]?.table).toBe("hive.analytics.collides")
+    expect(skipped[0]?.reasons.join("\n")).toContain("create-endpoint")
+  })
+
+  it("skips a table whose derived names collide with an earlier table", async () => {
+    const skipped: SkippedPullTable[] = []
+    await executePull(makePullParams(["a_b", "aB", "also_good"], skipped))
+    expect(mockGenerateEndpoint).toHaveBeenCalledTimes(2)
+    expect(skipped).toHaveLength(1)
+    expect(skipped[0]?.table).toBe("hive.analytics.aB")
+    expect(skipped[0]?.reasons.join("\n")).toContain('"a_b"')
     expect(skipped[0]?.reasons.join("\n")).toContain("create-endpoint")
   })
 

@@ -10,6 +10,7 @@ import {
   PullNamingError,
   columnsToDefinition,
 } from "@/pipeline/columns-to-definition"
+import { deriveNames } from "@/pipeline/derive-names"
 import { generateEndpoint } from "@/pipeline/generate"
 import { formatIssueLine } from "@/pipeline/load-endpoint-definition"
 import type { EndpointDefinitionFormat } from "@/pipeline/schema"
@@ -32,6 +33,40 @@ export interface PullActionParams {
   skipped: SkippedPullTable[]
   onItemStart?: (itemName: string) => void
   onItemFinish?: (itemName: string, success: boolean) => void
+}
+
+/**
+ * Registers the GraphQL names derived for a table and rejects a table whose
+ * names equal those of a table registered earlier.
+ *
+ * @param owners - Derived name to owning table; updated on success.
+ * @param schema - The schema of the table.
+ * @param table - The table name.
+ * @param namePrefix - The configured name prefix, if any.
+ * @param dataSourceName - The data source name, for error context.
+ *
+ * @throws {PullNamingError} When a derived name is already owned by another table.
+ */
+function claimDerivedNames(
+  owners: Map<string, string>,
+  schema: string,
+  table: string,
+  namePrefix: string | undefined,
+  dataSourceName: string
+): void {
+  const names = deriveNames(schema, table, namePrefix, dataSourceName)
+  const entries = Object.values(names)
+  for (const name of entries) {
+    const owner = owners.get(name)
+    if (owner !== undefined && owner !== table) {
+      throw new PullNamingError(
+        `Table "${table}" collides with "${owner}" after sanitizing: both become "${name}"; use create-endpoint with an explicit table.`
+      )
+    }
+  }
+  for (const name of entries) {
+    owners.set(name, table)
+  }
 }
 
 /**
@@ -58,6 +93,9 @@ export async function executePull(params: PullActionParams): Promise<void> {
     onItemFinish,
   } = params
 
+  // Derived GraphQL names of the tables of this call, mapped to the table that
+  // owns them.
+  const derivedOwners = new Map<string, string>()
   for (const table of tables) {
     let succeeded = false
     onItemStart?.(table)
@@ -111,6 +149,24 @@ export async function executePull(params: PullActionParams): Promise<void> {
         continue
       }
 
+      try {
+        claimDerivedNames(
+          derivedOwners,
+          schema,
+          table,
+          namePrefix,
+          dataSourceName
+        )
+      } catch (error) {
+        if (error instanceof PullNamingError) {
+          skipped.push({
+            table: qualifiedName,
+            reasons: [`  - ${error.message}`],
+          })
+          continue
+        }
+        throw error
+      }
       const targetPath = path.join(
         resolvedTargetPath,
         "schemas/generated",

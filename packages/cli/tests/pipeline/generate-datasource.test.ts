@@ -1,7 +1,8 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
+import ts from "typescript"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import { generateEndpoint } from "@/pipeline/generate"
@@ -55,5 +56,47 @@ describe("generateEndpoint - dataSourceName plumbing", () => {
 
     const config = await readFile(path.join(outputDir, "config.ts"), "utf-8")
     expect(config).toContain('dataSource: "default"')
+  })
+})
+
+describe("generateEndpoint - sanitized schema and table names", () => {
+  let testDir: string
+
+  beforeEach(async () => {
+    testDir = await mkdtemp(path.join(tmpdir(), "generate-names-"))
+  })
+
+  afterEach(async () => {
+    await rm(testDir, { recursive: true, force: true })
+  })
+
+  it.each([
+    ["_1", "orders"],
+    ["_", "_"],
+    ["public", "日本"],
+  ])("writes TypeScript that parses for %j.%j", async (schema, tableName) => {
+    const outputDir = path.join(testDir, "out")
+    await generateEndpoint({
+      definition: definition({ schema, tableName }),
+      outputDir,
+      skipRegistry: true,
+    })
+    const entries = await readdir(outputDir)
+    const files = entries.filter((name) => name.endsWith(".ts"))
+    expect(files.length).toBeGreaterThan(0)
+    const problems = await Promise.all(
+      files.map(async (file) => {
+        const content = await readFile(path.join(outputDir, file), "utf-8")
+        const { diagnostics = [] } = ts.transpileModule(content, {
+          fileName: file,
+          reportDiagnostics: true,
+        })
+        return diagnostics.map(
+          (diagnostic) =>
+            `${file}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`
+        )
+      })
+    )
+    expect(problems.flat()).toStrictEqual([])
   })
 })
