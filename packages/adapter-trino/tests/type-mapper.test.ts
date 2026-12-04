@@ -68,4 +68,11 @@ describe("Trino type mapper", () => {
     expect(trinoTypeMapper.toPrimitiveType).toBeTypeOf("function")
     expect(trinoTypeMapper.toEngineType).toBeTypeOf("function")
   })
+
+  it.each(["constructor", "__proto__", "toString"])(
+    "falls back to String for the inherited member name %s",
+    (name) => {
+      expect(mapper.toPrimitiveType(name)).toBe("String")
+    }
+  )
 })

@@ -58,6 +58,8 @@ import type { TrinoWriteStrategyConfig } from "./write-strategy"
  * @param parameters - Values in placeholder order.
  * @returns The statement unchanged when there are no parameters, otherwise
  *   the `EXECUTE IMMEDIATE` form.
+ * @throws {DataSourceValidationError} When a string value contains a control
+ *   character.
  * @throws {TypeError} When a value cannot be rendered as a Trino literal.
  */
 export function bindParameters(

@@ -132,6 +132,19 @@ describe(createHiveTableManager, () => {
       )
     })
 
+    it.each(["constructor", "__proto__", "toString"])(
+      "defaults to s3a:// for the inherited member name %s",
+      (name) => {
+        const manager = createHiveTableManager({
+          dataSource: mockDataSource,
+          files: createMockFiles(name, "my-bucket"),
+        })
+        expect(manager.buildExternalLocation("data/")).toBe(
+          "s3a://my-bucket/data/"
+        )
+      }
+    )
+
     it("defaults to s3a:// for unknown adapter names", () => {
       const manager = createHiveTableManager({
         dataSource: mockDataSource,
