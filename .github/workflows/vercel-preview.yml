@@ -80,9 +80,8 @@ jobs:
       - name: Pull Vercel environment
         run: pnpm dlx vercel@${{ env.VERCEL_CLI_VERSION }} pull --yes --environment=preview
 
-      - name: Build workspace packages
-        run: pnpm build:pkg
-
+      # The project's buildCommand (apps/*/vercel.json) runs through Turborepo, so the
+      # workspace packages are built via `^build` and every task uses the Remote Cache.
       - name: Build
         run: pnpm dlx vercel@${{ env.VERCEL_CLI_VERSION }} build
 

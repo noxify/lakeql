@@ -4,7 +4,13 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "env": ["LAKEQL_PKG_SHA", "LAKEQL_TEMPLATE_REF"],
+      "env": [
+        "LAKEQL_PKG_SHA",
+        "LAKEQL_TEMPLATE_REF",
+        "BASE_PATH",
+        "NEXT_PUBLIC_SITE_URL"
+      ],
+      "passThroughEnv": ["VERCEL_*"],
       "outputs": [
         ".next/**",
         "!.next/cache/**",
