@@ -63,9 +63,9 @@ jobs:
         app: ${{ fromJSON(needs.plan.outputs.apps) }}
     env:
       VERCEL_PROJECT_ID: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_PROJECT_ID || secrets.VERCEL_EDITOR_PROJECT_ID }}
-      # One scoped token per project. It is also used for the Turbo Remote Cache.
+      # One scoped token per project for deployments, a separate one for the Turbo Remote Cache.
       VERCEL_TOKEN: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_DEPLOYMENT_TOKEN || secrets.VERCEL_EDITOR_DEPLOYMENT_TOKEN }}
-      TURBO_TOKEN: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_DEPLOYMENT_TOKEN || secrets.VERCEL_EDITOR_DEPLOYMENT_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
     steps:
       # Check out the PR head instead of the temporary merge commit, so Vercel shows
       # the real commit message rather than "Merge <sha> into <base>".
