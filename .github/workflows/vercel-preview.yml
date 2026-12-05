@@ -6,6 +6,7 @@ name: Vercel Preview
 # that pull request redeploys it as long as the label stays set.
 # Labels: `preview` deploys docs and editor, `preview:docs` and `preview:editor`
 # deploy a single app.
+# Each app is tracked as a GitHub deployment in the environment `preview-pr-<number>-<app>`.
 # When the pull request is merged or closed, its preview deployments are removed.
 on:
   pull_request:
@@ -17,7 +18,7 @@ concurrency:
 
 permissions:
   contents: read
-  pull-requests: write
+  deployments: write
 
 env:
   FORCE_COLOR: 3
@@ -66,7 +67,35 @@ jobs:
       # One scoped token per project for deployments, a separate one for the Turbo Remote Cache.
       VERCEL_TOKEN: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_DEPLOYMENT_TOKEN || secrets.VERCEL_EDITOR_DEPLOYMENT_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      DEPLOYMENT_ENVIRONMENT: preview-pr-${{ github.event.pull_request.number }}-${{ matrix.app }}
     steps:
+      - name: Start GitHub deployment
+        id: github_deployment
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const { data: deployment } = await github.rest.repos.createDeployment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: context.payload.pull_request.head.sha,
+              environment: process.env.DEPLOYMENT_ENVIRONMENT,
+              auto_merge: false,
+              required_contexts: [],
+              transient_environment: true,
+              production_environment: false,
+              description: `Vercel preview (${{ matrix.app }})`,
+            });
+            const logUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            await github.rest.repos.createDeploymentStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              deployment_id: deployment.id,
+              state: "in_progress",
+              log_url: logUrl,
+            });
+            core.setOutput("id", deployment.id);
+
       # Check out the PR head instead of the temporary merge commit, so Vercel shows
       # the real commit message rather than "Merge <sha> into <base>".
       - uses: actions/checkout@v7
@@ -98,49 +127,39 @@ jobs:
             --meta "githubCommitRef=$COMMIT_REF")"
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
-      - name: Post or update preview comment
+      - name: Mark GitHub deployment as successful
         uses: actions/github-script@v9
         env:
-          APP: ${{ matrix.app }}
+          DEPLOYMENT_ID: ${{ steps.github_deployment.outputs.id }}
           PREVIEW_URL: ${{ steps.deploy.outputs.url }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const app = process.env.APP;
-            const url = process.env.PREVIEW_URL;
-            const sha = context.payload.pull_request.head.sha;
-            const identifier = `<!-- lakeql-vercel-preview-${app} -->`;
-            const body = [
-              identifier,
-              `### Vercel preview: \`${app}\``,
-              "",
-              url,
-              "",
-              `_commit: [\`${sha.slice(0, 7)}\`](https://github.com/${context.repo.owner}/${context.repo.repo}/commit/${sha})_`,
-            ].join("\n");
-
-            const { data: comments } = await github.rest.issues.listComments({
+            await github.rest.repos.createDeploymentStatus({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: context.issue.number,
+              deployment_id: Number(process.env.DEPLOYMENT_ID),
+              state: "success",
+              environment_url: process.env.PREVIEW_URL,
+              log_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
             });
-            const existing = comments.find((comment) => comment.body?.includes(identifier));
 
-            if (existing) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: existing.id,
-                body,
-              });
-            } else {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body,
-              });
-            }
+      - name: Mark GitHub deployment as failed
+        if: (failure() || cancelled()) && steps.github_deployment.outputs.id != ''
+        uses: actions/github-script@v9
+        env:
+          DEPLOYMENT_ID: ${{ steps.github_deployment.outputs.id }}
+          JOB_STATUS: ${{ job.status }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            await github.rest.repos.createDeploymentStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              deployment_id: Number(process.env.DEPLOYMENT_ID),
+              state: process.env.JOB_STATUS === "cancelled" ? "inactive" : "failure",
+              log_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+            });
 
   cleanup:
     name: Remove preview (${{ matrix.app }})
@@ -153,56 +172,75 @@ jobs:
     env:
       VERCEL_PROJECT_ID: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_PROJECT_ID || secrets.VERCEL_EDITOR_PROJECT_ID }}
       VERCEL_TOKEN: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_DEPLOYMENT_TOKEN || secrets.VERCEL_EDITOR_DEPLOYMENT_TOKEN }}
+      DEPLOYMENT_ENVIRONMENT: preview-pr-${{ github.event.pull_request.number }}-${{ matrix.app }}
     steps:
       # Only pnpm is needed to run the Vercel CLI, no dependency install.
       - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v6
 
-      - name: Find preview comment
+      # Every push created its own GitHub deployment, so all preview URLs of this
+      # pull request can be found in the deployment statuses.
+      - name: Find preview URLs
         id: find
         uses: actions/github-script@v9
-        env:
-          APP: ${{ matrix.app }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const identifier = `<!-- lakeql-vercel-preview-${process.env.APP} -->`;
-            const { data: comments } = await github.rest.issues.listComments({
+            const deployments = await github.paginate(github.rest.repos.listDeployments, {
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: context.issue.number,
+              environment: process.env.DEPLOYMENT_ENVIRONMENT,
+              per_page: 100,
             });
-            const existing = comments.find((comment) => comment.body?.includes(identifier));
-            const url = existing?.body?.match(/https:\/\/[\w.-]+\.vercel\.app/u)?.[0] ?? "";
 
-            core.setOutput("url", url);
-            core.setOutput("comment_id", existing?.id ?? "");
+            const urls = new Set();
+            for (const deployment of deployments) {
+              const { data: statuses } = await github.rest.repos.listDeploymentStatuses({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                deployment_id: deployment.id,
+                per_page: 100,
+              });
+              for (const status of statuses) {
+                if (status.state === "success" && /^https:\/\/[\w.-]+\.vercel\.app$/u.test(status.environment_url ?? "")) {
+                  urls.add(status.environment_url);
+                }
+              }
+            }
 
-      - name: Remove deployment
-        if: steps.find.outputs.url != ''
+            core.info(`Found ${deployments.length} deployment(s) and ${urls.size} preview URL(s)`);
+            core.setOutput("urls", [...urls].join("\n"));
+
+      - name: Remove Vercel deployments
+        if: steps.find.outputs.urls != ''
         env:
-          PREVIEW_URL: ${{ steps.find.outputs.url }}
-        run: pnpm dlx vercel@${{ env.VERCEL_CLI_VERSION }} remove "$PREVIEW_URL" --confirm-name "$PREVIEW_URL"
+          PREVIEW_URLS: ${{ steps.find.outputs.urls }}
+        run: |
+          failed=0
+          while IFS= read -r url; do
+            [ -z "$url" ] && continue
+            pnpm dlx vercel@${{ env.VERCEL_CLI_VERSION }} remove "$url" --confirm-name "$url" || failed=1
+          done <<< "$PREVIEW_URLS"
+          exit "$failed"
 
-      - name: Update preview comment
-        if: steps.find.outputs.url != ''
+      - name: Mark GitHub deployments as inactive
+        if: always()
         uses: actions/github-script@v9
-        env:
-          APP: ${{ matrix.app }}
-          COMMENT_ID: ${{ steps.find.outputs.comment_id }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const app = process.env.APP;
-            await github.rest.issues.updateComment({
+            const deployments = await github.paginate(github.rest.repos.listDeployments, {
               owner: context.repo.owner,
               repo: context.repo.repo,
-              comment_id: Number(process.env.COMMENT_ID),
-              body: [
-                `<!-- lakeql-vercel-preview-${app} -->`,
-                `### Vercel preview: \`${app}\``,
-                "",
-                "_Preview removed because the pull request was closed._",
-              ].join("\n"),
+              environment: process.env.DEPLOYMENT_ENVIRONMENT,
+              per_page: 100,
             });
+            for (const deployment of deployments) {
+              await github.rest.repos.createDeploymentStatus({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                deployment_id: deployment.id,
+                state: "inactive",
+              });
+            }
