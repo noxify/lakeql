@@ -26,16 +26,41 @@ env:
   VERCEL_CLI_VERSION: 68.6.0
 
 jobs:
+  # Decides which apps get a preview. `matrix` is not available in a job-level `if`,
+  # so the deploy matrix is computed here from the labels.
+  plan:
+    name: Plan previews
+    # Skip closed pull requests and forks (no access to secrets).
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.plan.outputs.apps }}
+    steps:
+      - name: Select apps from labels
+        id: plan
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          ACTION: ${{ github.event.action }}
+          EVENT_LABEL: ${{ github.event.label.name }}
+        run: |
+          apps="$(jq -cn --argjson labels "$LABELS" --arg action "$ACTION" --arg event_label "$EVENT_LABEL" '
+            ["docs", "editor"]
+            | map(select(
+                . as $app
+                | ($labels | any(. == "preview" or . == "preview:\($app)"))
+                  and ($action != "labeled" or $event_label == "preview" or $event_label == "preview:\($app)")
+              ))')"
+          echo "apps=$apps" >> "$GITHUB_OUTPUT"
+
   deploy:
     name: Preview (${{ matrix.app }})
-    # Skip forks (no access to secrets), other labels, and pull requests without the label.
-    if: >-
-      github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'preview') || contains(github.event.pull_request.labels.*.name, format('preview:{0}', matrix.app))) && (github.event.action != 'labeled' || github.event.label.name == 'preview' || github.event.label.name == format('preview:{0}', matrix.app))
+    needs: plan
+    if: needs.plan.outputs.apps != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        app: [docs, editor]
+        app: ${{ fromJSON(needs.plan.outputs.apps) }}
     env:
       VERCEL_PROJECT_ID: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_PROJECT_ID || secrets.VERCEL_EDITOR_PROJECT_ID }}
       # One scoped token per project. It is also used for the Turbo Remote Cache.
