@@ -1,3 +1,162 @@
+## @lakeql/cli@2.0.0
+
+### Generated validations.ts for Mutations, Including Nested Fields
+
+Endpoints that combine field-level validations with an enabled mutation generate a `validations.ts` that exports `validationSchema`, next to `mutation-schema.ts`, so the generated `import { validationSchema } from "./validations"` resolves. Validations on fields nested inside an `Object` or an `Array`-of-`Object` are emitted into the generated schema instead of being dropped.
+
+### The API Checks Endpoint Data Sources at Startup
+
+Before the server accepts requests, it checks the generated `config.ts` of every endpoint. The endpoint's data source must be configured in `lakeql.config.ts` and use the adapter the endpoint was generated for. Otherwise startup fails with an `EndpointSourceError` that lists every mismatching endpoint. Before, such an endpoint started fine and failed on every query.
+
+### `pull` Records the Data Source in `endpoint.ts`
+
+A pulled `endpoint.ts` now contains the `dataSource` it was pulled from. Recreating the endpoint with `create-endpoint --from-file` keeps the right data source without editing the file.
+
+### `init` Writes `lakeql.config.ts` or `lakeql.config.mjs`
+
+`init` offers `lakeql.config.ts` (recommended) and `lakeql.config.mjs`. It no longer offers `lakeql.config.json`, which the config loader never accepted. `init` detects an existing config with any supported extension and warns about a leftover `lakeql.config.json`. When you confirm the overwrite, a config with another extension is removed, so only one config remains. `@lakeql/config` exports `SUPPORTED_CONFIG_EXTENSIONS`, the extensions the loader accepts.
+
+### Endpoint Write Method: Storage or Insert
+
+An endpoint's `mutation` block takes an optional `writeMethod`, either `"storage"` or `"insert"`. An absent value means `"storage"`. With `"storage"`, `basePath` is required, and partitioning and auto-fill apply. With `"insert"`, the schema rejects `basePath`, a partition string and auto-fill fields, because the Trino `INSERT INTO` strategy uses none of them. Validation errors inside `mutation` report their exact path, for example `mutation.writeMethod`, instead of a generic `Invalid input` at `mutation`. `@lakeql/schema-generator` exports `flattenEndpointIssues` and `effectiveWriteMethod` for this.
+
+Generated code carries the method into the write config (`DataSourceWriteConfig.writeMethod`). The Trino storage and insert strategies throw before any write when the endpoint's method does not match the data source's `writeConfig.strategy`. The insert strategy also rejects a `basePath`, a partition string or `autoFillFields` in its write config instead of ignoring them. `create-endpoint` shows the method in its summary and generates a resolver that references only the `storageConfig` keys it emits, which fixes a type error for `full_load` endpoints with a partition string.
+
+### Auto-Fill Fields and Endpoint Schema Version 2.0
+
+Endpoint definitions declare a write timestamp on a field with `options.autoFill: "write_timestamp"`. The field must be a top-level `DateTime` field under an enabled `append` or `full_load_append` mutation with the storage write method. Every write populates it server-side, together with its derived `<column>_year` and `<column>_month` companion columns. The query type and the table expose all three; the mutation input leaves them out. The schema rejects auto-fill on any other field type, on nested fields, with `full_load`, and without an enabled mutation. It rejects partition segments that reference a companion column; use the component form of the primary field (`load_timestamp:year`) instead.
+
+The endpoint schema version is `"2.0"` (`ENDPOINT_SCHEMA_VERSION`, with an `isSupportedVersion` helper). `"1.0"` definitions and `partitioning: true` are rejected, and there is no compatibility shim. The shared helpers `deriveAutoFillColumns`, `autoFillCompanionNames`, `findReservedNameCollisions` and `AUTO_FILL_WRITE_TIMESTAMP` are exported from `@lakeql/schema-generator/endpoint-schema`.
+
+`DataSourceWriteConfig` in `@lakeql/datasource` has an optional `autoFillFields` entry, so adapters forward auto-fill directives to the write pipeline. The write pipeline no longer partitions by an implicit write timestamp. Every `append` and `full_load_append` with `autoFillFields` stamps each named field and its companions from one shared write clock, whether partitioning is on or off; only the partition path depends on `partitioning`. An `append` that partitions over an auto-fill field succeeds although the records do not carry that field, because the field is populated before the records are grouped. `enrichJsonSchemaWithAutoFill` and `injectAutoFillValues` replace `enrichJsonSchemaWithTimestamp` and `injectLoadTimestamp`.
+
+### Partition Segments: Bare Names and Date Components
+
+A bare partition name such as `region` partitions by the raw field value (`region=EU`), for every field type. The mode that turned a bare name into a `year=/month=/day=` path is removed, together with `partitioningFormat`.
+
+`Date` and `DateTime` fields are valid partition segments only with a component, for example `event:year/event:month/event:day`. A `Date` field accepts `year`, `month` and `day` (`datePartitioningComponents`); `hour`, `minute` and `second` need a `DateTime` field. A bare date segment, a component on a non-date field, or a time component on a `Date` field is rejected with a message that names the fix. A definition that still sets `mutation.partitioningFormat` fails validation with a migration hint.
+
+`@lakeql/schema-generator` drops `partitioningFormats`, `PartitioningFormat` and `MutationConfig.partitioningFormat`, and renames `validatePartitioningFormat` to `validatePartitioningString`. `@lakeql/storage` drops `generatePartitionPath`, `groupRecordsByPartition`, `WritePipelineConfig.partitioningFormat` and the `"field"` partition mode. `PartitionMode` is `"disabled" | "custom"`. `@lakeql/datasource`, `@lakeql/file-generator`, the CLI and the Trino write strategy no longer carry `partitioningFormat`.
+
+### Code-First Endpoints with defineEndpoint
+
+The `@lakeql/endpoint` package lets you write an endpoint definition in TypeScript or JavaScript. `defineEndpoint` takes `fields` as a record keyed by field name and `mutation.partitioning` as an array of segments, and returns the same definition the JSON format describes. It only converts and never throws. `create-endpoint` and `export` validate the loaded value, and for code files their issue paths use your field keys (falling back to the list position when a name is missing, invalid or duplicated). In TypeScript, partition segments are checked against your fields. `@lakeql/endpoint/print` prints a definition back as a `defineEndpoint` source file. Projects scaffolded with create-app include `@lakeql/endpoint`. The package had no earlier npm version, so its first published version is 2.0.0.
+
+`create-endpoint --from-file` accepts `.ts`, `.mjs` and `.js` files next to `.json`, with identical generated output. The `export` command validates a definition file and writes it as JSON, for example to import it into the Endpoint Builder.
+
+### create-endpoint --adapter
+
+`create-endpoint` has an `--adapter <name>` option and prints the adapter it wrote to the generated config. It is only needed with `--source-path`, see "`create-endpoint` Checks the Data Source and Takes Its Adapter".
+
+### One Shared Validator
+
+`@lakeql/schema-generator` exports `validateEndpointDefinition`. The CLI (`create-endpoint`, `export` and `pull`) and the Endpoint Builder share it, so the same definition gives the same issues everywhere. For a definition that fails exactly one check, the CLI keeps its error code and output.
+
+### Errors Reported at Generation Time
+
+These definitions were accepted by `create-endpoint` and failed later. They are rejected at generation time now, in the CLI and in the Endpoint Builder export, with a message that says what to change:
+
+- A partition segment that names no field. Every write used to fail with `PartitionFieldError`.
+- A partition segment that names an `Object` or `Array` field. Writes did not fail, but every record landed in one partition named `[object Object]`.
+- A `regex` validation pattern that does not compile. The generated `validations.ts` threw when it loaded, so the API did not start.
+
+`"partitioning": ""` reports one message ("Partitioning needs at least one segment, or set it to false.") instead of two raw schema messages. The error code stays `ENDPOINT_VALIDATION_FAILED`.
+
+### Upgrading from 1.x
+
+Endpoint definitions have no automatic migration. Work through these steps for each project:
+
+- Install `@lakeql/endpoint` in the project, because generated code imports it at runtime. Projects scaffolded with create-app 2.0 include it.
+- For every custom `endpoint.json`, set `"version": "2.0"`. Definitions with `"1.0"` are rejected.
+- Replace `partitioning: true` with a `DateTime` field that has `options.autoFill: "write_timestamp"` (for example `load_timestamp`) and a partition string such as `load_timestamp:year/load_timestamp:month/load_timestamp:day`, or set `partitioning` to `false`.
+- Remove `mutation.partitioningFormat`, and write the date granularity as components in `partitioning`, for example `event:year/event:month`. A `Date` or `DateTime` segment always needs a component.
+- For endpoints whose data source uses `writeConfig.strategy: "insert"`, set `mutation.writeMethod: "insert"` and remove `basePath`. Without it, the endpoint defaults to `storage` and every write fails with a mismatch error.
+- Regenerate every endpoint folder. Run `pull` again for pulled tables. For custom endpoints, copy the old `endpoint.json` out of the generated folder first, because `create-endpoint` replaces the folder together with any input file inside it. Migrate the copy with the steps above, because a 1.x file with `"version": "1.0"` is rejected. Then run `create-endpoint --from-file` on the copy and keep it outside the generated folder. Generated folders contain only `endpoint.ts` afterwards.
+- Update GraphQL clients:
+  - Custom fields with underscores at the edges keep their names (`_id`, `value_`, `order__line` instead of `id`, `value`, `order_line`).
+  - Nested types below the first level are named by path (`<Root>_Shipping_Geo` instead of `<Root>_Geo`).
+- Recreate tables that the Trino insert method created with `autoCreateTable` in 1.x when the endpoint has `Object` or `Array` fields, because those columns are `VARCHAR`.
+- Move code that imports removed or moved package exports to their replacements, listed under "Changes for Adapter Authors and Package Users".
+
+### API Names of Custom Fields Are Used As Written
+
+For custom endpoints, the GraphQL name is exactly the field's `name`. `sanitizeFieldName` is used only by `pull`. A custom field such as `_id`, `value_` or `order__line` used to be exposed as `id`, `value` and `order_line`, and reading it was broken. It is exposed under its own name now, so queries that use the old names have to change.
+
+### pull Validates and Skips Invalid Tables
+
+`pull` names every field with the same rule as before, so the API names of pulled tables do not change. It records the real column in `column` when it differs. A table whose columns collide after sanitizing, or whose definition is invalid (for example a column longer than 128 characters), is skipped with a message that points to `create-endpoint` with an explicit `column`. The other tables are generated, and the command ends with the error `BULK_PULL_PARTIAL_FAILURE`, which lists the skipped tables. The `--allow-skipped` option prints the skipped tables as a warning instead. It covers validation failures only, never connection or write errors.
+
+### Generated Folders Contain Only endpoint.ts
+
+`pull` and `create-endpoint` write `endpoint.ts`, which starts with `// Generated by lakeql-cli. Do not edit.`. They write no `endpoint.json` and no `json-schema.json`. The generated code imports `./endpoint` and derives the JSON Schema and the field map when it loads, so it imports `@lakeql/endpoint` at runtime. Projects scaffolded with create-app include that package.
+
+`create-endpoint` asks before it replaces a folder. When the input file sits inside that folder, the prompt names it. `--from-file` only reads its input, and it validates the input before anything is deleted, so an invalid file leaves the folder untouched. Keep hand-maintained definitions outside generated folders. To bring a definition into the Endpoint Builder, use `lakeql-cli export`, because generated folders hold no JSON.
+
+### Optional Fields Inside Object and Array Items
+
+Fields inside an `Object` field or an `Array` item were always required in the generated mutation input, so GraphQL rejected a partial nested object. They follow `options.required` at their own level now, like top-level fields: optional unless `required: true` is set. `readOnly` also applies per level, so a nested field is no longer left out of the input because a top-level field with the same name is read-only.
+
+### Optional Validated Fields May Be Omitted
+
+In the generated `validations.ts`, an optional field with validations used `.nullable()`, which rejected a request that left the field out. It uses `.nullish()` now, so the field may be `null` or omitted. A value that is present is still validated.
+
+### LakeQL 2.0: Field Names and Column Names Are Separate
+
+A field's `name` is always a valid API name. An optional `column` holds the real column name in the data source when it differs. The effective column is `column ?? name`, and every access to the data source uses it: reads, writes, partitioning, auto-fill companions (`<column>_year`, `<column>_month`) and table creation. Storage layouts of existing tables do not change. `column` is accepted on every field at every level, also on the fields of `Object` and `Array`-of-`Object` fields.
+
+The rules for a definition:
+
+- `name` matches `^(?!__)[a-zA-Z_][a-zA-Z0-9_]{0,127}$`. It has up to 128 characters (was 64), and a leading `__` is rejected.
+- `column` is non-empty, has up to 128 characters and no control characters, and is not `__lakeql_record_present` or `__lakeql_total_records` (compared case-insensitively).
+- Names are unique per level, and so are effective columns, including auto-fill companions. A column collision reports the `duplicate_column` issue, compared case-insensitively. The CLI error `ENDPOINT_DUPLICATE_FIELDS` carries its own detail line for it.
+- An auto-fill field's name and effective column have up to 122 characters, so its companions stay within 128.
+
+### Reads and Writes of Transformed and Nested Columns
+
+A field whose API name differs from its column resolved to `null` on read and was written as `null`. It reads and writes correctly now, at the root and in nested `Object` and `Array`-of-`Object` fields. Required and read-only options apply to such fields. Mutation input is validated with API names before it is mapped to columns.
+
+Sorting, filtering and date conversion quote every column reference, so columns with `.`, spaces, `-` or `"` work. Partition directories use the column name.
+
+The Trino adapter delivers nested `ROW` values as objects keyed by field name. A `DateTime` inside an `Object` or an `Array` reads as an ISO 8601 UTC value with millisecond precision, the same form a top-level `DateTime` field returns.
+
+### Nested GraphQL Types Are Named by Path
+
+Nested `Object` and `Array` item types below the first level are named after their full path, for example `Sales_Orders_Shipping_Address` for `shipping.address`. Before, every nested type was named after the root (`Sales_Orders_Address`). Two nested fields with the same name at different levels (`address` and `shipping.address`) therefore shared one type, and one of them lost its fields in the query type, the mutation input and the interface.
+
+Types on the first level keep their names. Clients that reference a deeper type by name, for example in a fragment, have to use the new name. Two fields that would still map onto one type name, such as `address` and `Address` on the same level, fail generation with a message instead of overwriting each other.
+
+### Enforce documented read and write authorization in generated endpoints
+
+Generated query fields now require both a signed-in user and a passing read rule, so a rule that denies access is no longer bypassed by logging in. Generated mutation fields now require a signed-in user and a matching Mutation rule, and are denied without one. Errors thrown by the write strategy are mapped to GraphQL errors the same way as query errors. Regenerate your endpoints to pick this up.
+
+### `pull` renames top-level columns named `and` or `or`
+
+An endpoint definition no longer accepts a top-level field named `and` or `or`, so a table with such a column made `pull` write a definition that failed validation and skipped the table. `pull` now names the field with a trailing underscore (`or` becomes `or_`, `AND` becomes `AND_`) and keeps the real column in `column`, so reads and writes still address the data source by the column. Nested struct fields keep the names. If the renamed name collides with another column, for example `or` and `or_`, `pull` reports the collision as it does for other sanitized names.
+
+### `create-endpoint` Checks the Data Source and Takes Its Adapter
+
+Without `--source-path`, `create-endpoint` reads `lakeql.config.ts` anyway, and now uses it. The data source of the definition must be configured, otherwise the command fails with `ENDPOINT_UNKNOWN_DATA_SOURCE` and lists the configured sources. The adapter is taken from that data source, so a Fabric endpoint no longer needs `--adapter fabric`. A given `--adapter` must match the data source, otherwise the command fails with `ENDPOINT_ADAPTER_MISMATCH`. With `--source-path` nothing is checked, the adapter is `--adapter` or `trino`, and the summary prints the adapter line as a warning.
+
+### The Default Data Source Fallback Is Visible
+
+A definition without `dataSource` targets the data source named `default`. `create-endpoint` prints that summary line as a warning, `dataSource: default (not set in the definition; ...)`, instead of a plain info line. The Endpoint Builder shows a hint under an empty Data source input that says the same. The hint does not block export.
+
+### Export generated object refs
+
+Each generated `query-schema.ts` now exports the object reference of its types, so you can extend a pulled type with `builder.objectField`. The `create-registry` help text no longer claims that the registry makes `createPermission` type-safe.
+
+### Valid GraphQL Names for Unusual Schema and Table Names
+
+`pull` and `create-endpoint` now sanitize schema and table names the same way as field names, so a table such as `_1` or `日本` no longer produces an invalid GraphQL name or generated TypeScript that does not parse. Names that were already valid do not change. When two tables of one `pull` run derive the same names (for example `a_b` and `aB`), the second one is skipped and listed in the skipped-tables report with a `PullNamingError` message.
+
+### Names Are Looked Up as Own Keys
+
+A name such as `constructor`, `toString` or `__proto__` is no longer found as an inherited member. `lakeql-cli add constructor` now reports an unknown feature, and `create-endpoint` reports an unconfigured data source. `create-lakeql-app --ds-names` accepts these names, and the scaffold keeps a `__proto__` key as an own key in the plan, in dependencies and in the generated config.
+
+### API Lookups Use Own Keys
+
+An unknown data-source error category falls back to the generic "Unexpected error" response, and a data source without its own entry uses the global impersonation resolver.
+
 ## @lakeql/cli@1.0.1
 
 ### Package metadata and publishing

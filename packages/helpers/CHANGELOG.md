@@ -1,3 +1,13 @@
+## @lakeql/helpers@2.0.0
+
+### Released with LakeQL 2.0
+
+This package has no changes of its own. It is released as 2.0.0 so all `@lakeql/*` packages share one version. See the changelog of `@lakeql/cli` for the 2.0 changes and the upgrade steps.
+
+### A page past the end links back to the last page
+
+`calculatePageInfo` returned `page - 1` as `previousPage` for any page after the first, so page 7 of 3 pointed at page 6, a page with no rows. `previousPage` is now clamped to `maxPages`, and it is `null` with `hasPrevious: false` when there is no page at all. Pages inside the range are unchanged.
+
 ## @lakeql/helpers@1.0.1
 
 ### Package metadata and publishing

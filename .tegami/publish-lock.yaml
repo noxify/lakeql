@@ -1,91 +1,369 @@
 core:changelogs:
-  - content: "---\npackages:\n  npm:@lakeql/adapter-fabric:\n    type: patch\n  npm:@lakeql/adapter-trino:\n    type: patch\n  npm:@lakeql/api:\n    type: patch\n  npm:@lakeql/cli:\n    type: patch\n  npm:@lakeql/column-parser:\n    type: patch\n  npm:@lakeql/config:\n    type: patch\n  npm:@lakeql/create-app:\n    type: patch\n  npm:@lakeql/datasource:\n    type: patch\n  npm:@lakeql/fabric-client:\n    type: patch\n  npm:@lakeql/file-generator:\n    type: patch\n  npm:@lakeql/helpers:\n    type: patch\n  npm:@lakeql/logger:\n    type: patch\n  npm:@lakeql/parquet:\n    type: patch\n  npm:@lakeql/query-builder:\n    type: patch\n  npm:@lakeql/response-transformer:\n    type: patch\n  npm:@lakeql/scaffold:\n    type: patch\n  npm:@lakeql/schema-generator:\n    type: patch\n  npm:@lakeql/sql-read-strategy:\n    type: patch\n  npm:@lakeql/storage:\n    type: patch\n  npm:@lakeql/trino-client:\n    type: patch\n---\n\n### Package metadata and publishing\n\nAdd READMEs for the packages that shipped without one, refine npm keywords (and drop the Trino-specific keyword from adapter-neutral packages), and re-publish every package through npm trusted publishing (OIDC) to validate the configuration. No runtime or API changes.\n"
-    filename: 2026-11-08-readme-oidc.md
+  - content: "---\npackages:\n  \"@lakeql/cli\":\n    type: major\n  \"@lakeql/create-app\":\n    type: major\n  \"@lakeql/endpoint\":\n    type: major\n  \"@lakeql/schema-generator\":\n    type: major\n  \"@lakeql/adapter-trino\":\n    type: major\n  \"@lakeql/adapter-fabric\":\n    type: major\n---\n\n### Upgrading from 1.x\n\nEndpoint definitions have no automatic migration. Work through these steps for each project:\n\n- Install `@lakeql/endpoint` in the project, because generated code imports it at runtime. Projects scaffolded with create-app 2.0 include it.\n- For every custom `endpoint.json`, set `\"version\": \"2.0\"`. Definitions with `\"1.0\"` are rejected.\n- Replace `partitioning: true` with a `DateTime` field that has `options.autoFill: \"write_timestamp\"` (for example `load_timestamp`) and a partition string such as `load_timestamp:year/load_timestamp:month/load_timestamp:day`, or set `partitioning` to `false`.\n- Remove `mutation.partitioningFormat`, and write the date granularity as components in `partitioning`, for example `event:year/event:month`. A `Date` or `DateTime` segment always needs a component.\n- For endpoints whose data source uses `writeConfig.strategy: \"insert\"`, set `mutation.writeMethod: \"insert\"` and remove `basePath`. Without it, the endpoint defaults to `storage` and every write fails with a mismatch error.\n- Regenerate every endpoint folder. Run `pull` again for pulled tables. For custom endpoints, copy the old `endpoint.json` out of the generated folder first, because `create-endpoint` replaces the folder together with any input file inside it. Migrate the copy with the steps above, because a 1.x file with `\"version\": \"1.0\"` is rejected. Then run `create-endpoint --from-file` on the copy and keep it outside the generated folder. Generated folders contain only `endpoint.ts` afterwards.\n- Update GraphQL clients:\n  - Custom fields with underscores at the edges keep their names (`_id`, `value_`, `order__line` instead of `id`, `value`, `order_line`).\n  - Nested types below the first level are named by path (`<Root>_Shipping_Geo` instead of `<Root>_Geo`).\n- Recreate tables that the Trino insert method created with `autoCreateTable` in 1.x when the endpoint has `Object` or `Array` fields, because those columns are `VARCHAR`.\n- Move code that imports removed or moved package exports to their replacements, listed under \"Changes for Adapter Authors and Package Users\".\n"
+    filename: 2026-12-01-4b7e2d58.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/datasource\":\n    type: major\n  \"@lakeql/query-builder\":\n    type: major\n  \"@lakeql/sql-read-strategy\":\n    type: major\n  \"@lakeql/adapter-trino\":\n    type: major\n  \"@lakeql/fabric-client\":\n    type: major\n  \"@lakeql/adapter-fabric\":\n    type: major\n---\n\n### Filtered Reads Work on Trino and Fabric\n\nA query with a filter value no longer fails. Filter values were dropped before the query reached the engine, so Trino answered with `SYNTAX_ERROR` and Fabric with an undeclared variable. They are sent as bind parameters now: Fabric binds them as TDS request parameters, and Trino runs the statement as `EXECUTE IMMEDIATE ... USING` with type-aware literals. Values are never spliced into the statement text.\n\n### Sorting Is Honoured\n\nRows came back in the order the engine joined them, not in the requested `sorting`. The outer select of the read query orders by the same columns now, and a sort field that is not selected can still be sorted by.\n\n### DateTime Values on the Trino Insert Write Method\n\nThe insert write method writes a `DateTime` value as a `TIMESTAMP` literal. It sent the ISO string as text before, which Trino rejected with `TYPE_MISMATCH`. A value that is not a valid date-time fails with a message that names the column.\n"
+    filename: 2026-12-01-7c2e9b41.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/adapter-fabric\":\n    type: major\n  \"@lakeql/adapter-trino\":\n    type: major\n  \"@lakeql/cli\":\n    type: major\n  \"@lakeql/datasource\":\n    type: major\n  \"@lakeql/endpoint\":\n    type: major\n  \"@lakeql/file-generator\":\n    type: major\n  \"@lakeql/query-builder\":\n    type: major\n  \"@lakeql/response-transformer\":\n    type: major\n  \"@lakeql/schema-generator\":\n    type: major\n  \"@lakeql/sql-read-strategy\":\n    type: major\n  \"@lakeql/storage\":\n    type: major\n---\n\n### LakeQL 2.0: Field Names and Column Names Are Separate\n\nA field's `name` is always a valid API name. An optional `column` holds the real column name in the data source when it differs. The effective column is `column ?? name`, and every access to the data source uses it: reads, writes, partitioning, auto-fill companions (`<column>_year`, `<column>_month`) and table creation. Storage layouts of existing tables do not change. `column` is accepted on every field at every level, also on the fields of `Object` and `Array`-of-`Object` fields.\n\nThe rules for a definition:\n\n- `name` matches `^(?!__)[a-zA-Z_][a-zA-Z0-9_]{0,127}$`. It has up to 128 characters (was 64), and a leading `__` is rejected.\n- `column` is non-empty, has up to 128 characters and no control characters, and is not `__lakeql_record_present` or `__lakeql_total_records` (compared case-insensitively).\n- Names are unique per level, and so are effective columns, including auto-fill companions. A column collision reports the `duplicate_column` issue, compared case-insensitively. The CLI error `ENDPOINT_DUPLICATE_FIELDS` carries its own detail line for it.\n- An auto-fill field's name and effective column have up to 122 characters, so its companions stay within 128.\n\n### Reads and Writes of Transformed and Nested Columns\n\nA field whose API name differs from its column resolved to `null` on read and was written as `null`. It reads and writes correctly now, at the root and in nested `Object` and `Array`-of-`Object` fields. Required and read-only options apply to such fields. Mutation input is validated with API names before it is mapped to columns.\n\nSorting, filtering and date conversion quote every column reference, so columns with `.`, spaces, `-` or `\"` work. Partition directories use the column name.\n\nThe Trino adapter delivers nested `ROW` values as objects keyed by field name. A `DateTime` inside an `Object` or an `Array` reads as an ISO 8601 UTC value with millisecond precision, the same form a top-level `DateTime` field returns.\n"
+    filename: 2026-12-01-a42d7e19.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/adapter-fabric\":\n    type: major\n  \"@lakeql/adapter-trino\":\n    type: major\n  \"@lakeql/datasource\":\n    type: major\n  \"@lakeql/endpoint\":\n    type: major\n  \"@lakeql/fabric-client\":\n    type: major\n  \"@lakeql/query-builder\":\n    type: major\n  \"@lakeql/response-transformer\":\n    type: major\n  \"@lakeql/schema-generator\":\n    type: major\n  \"@lakeql/sql-read-strategy\":\n    type: major\n  \"@lakeql/storage\":\n    type: major\n  \"@lakeql/trino-client\":\n    type: major\n---\n\n### Changes for Adapter Authors and Package Users\n\n- `DataSourceReadInput.fields` and `ResponseNormalizationInput.fields` (`EndpointFieldNode[]`) replace `transformFields` and `dateFields`. Select, filter and sort names are API names. They resolve to columns through the map.\n- `QueryDialect.toUnixTimestamp(column)` takes a column and quotes it in every dialect.\n- `QueryProps.parameters` carries the bind values of a compiled query, in placeholder order. An adapter binds them and never splices them into the statement text. `@lakeql/fabric-client` accepts the same `parameters` and binds them as TDS request parameters; the Trino dialect compiles `?` placeholders.\n- Adapters deliver nested values as objects keyed by field name. Lookups from a stored name to its field node are case-insensitive.\n- `ColumnTypeNode` (a closed set of scalar types, arrays and rows) replaces string column types in DDL. `ManagedTableDefinition.columns[].type` in `@lakeql/storage` is a `ColumnTypeNode`, and the Trino adapter renders it with quoted field names. A nested column name with `-` fails before any upload, because the Hive metastore rejects it.\n- `jsonSchemaToColumns` moved from `@lakeql/storage` to `@lakeql/datasource`, next to `ColumnTypeNode`, together with the `ColumnSchema` and `ColumnDefinition` types. `@lakeql/storage` does not export it anymore.\n- The partitioning of the storage write config is a list of `{ column, component? }` segments instead of a string. The Trino storage strategy rejects the old string form.\n- `generateModel` in `@lakeql/schema-generator` takes the definition fields plus the JSON Schema fragment of each level. `sanitizeFieldName` and `ensureUniqueFieldName` moved to `@lakeql/schema-generator/field-name`.\n- `generateJsonSchemaFromFields` keys its properties by the effective column.\n- `@lakeql/schema-generator/hive-table` is removed.\n- `@lakeql/endpoint` exports `endpointFieldMap`, `endpointJsonSchema` and `toColumns`.\n- In `@lakeql/trino-client`, `ClientTypeSignatureParameter` has the wire shape: `kind` is `TYPE`, `NAMED_TYPE` or `LONG`, and the payload is in `value`. `ClientNamedTypeSignature` describes a named row field.\n"
+    filename: 2026-12-01-e2a9f713.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/query-builder\":\n    type: patch\n  \"@lakeql/adapter-fabric\":\n    type: patch\n---\n\n### `like` escapes the pattern characters of the target backend\n\n`QueryDialect` has a new optional member, `likePatternCharacters`, the characters that `LIKE` reads as pattern syntax on the backend. The query builder escapes them in a `like`, `notLike`, `startsWith` or `endsWith` value together with `\\`, and it defaults to `%` and `_`, so dialects that do not set it behave as before. `getFieldQuery` takes an optional `dialect` for it.\n\nThe Fabric dialect declares `[` too. T-SQL reads `[...]` in a pattern as a character class, so `like: \"[a]\"` used to match the text `a` and not `[a]`. It now matches the text as written. Trino keeps escaping only `%`, `_` and `\\`, because it rejects an escape character before anything else.\n"
+    filename: 2026-12-03-b91e5d27.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/adapter-fabric\":\n    type: patch\n  \"@lakeql/query-builder\":\n    type: patch\n  \"@lakeql/sql-read-strategy\":\n    type: patch\n---\n\n### Fix paging from the second page on\n\nA query for page 2 or later no longer carries two `OFFSET` clauses, which T-SQL rejects. The offset is written once, and the first page still starts with `OFFSET 0 ROWS`.\n\n### Reject a missing or empty `sorting`\n\nA SQL read with a missing or empty `sorting` now fails with a 400 `DataSourceValidationError` (`field: \"sorting\"`) before any query is built. T-SQL cannot page without `ORDER BY`, and unsorted pages are not stable on any backend. This also applies to Trino: a client that sent `sorting: []` used to get unsorted pages and now gets a 400.\n"
+    filename: 2026-12-07-f6a2c9d1.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/adapter-fabric\":\n    type: patch\n  \"@lakeql/adapter-trino\":\n    type: patch\n  \"@lakeql/datasource\":\n    type: patch\n  \"@lakeql/query-builder\":\n    type: patch\n---\n\n### Reject control characters in string values with a 400\n\nA string value with a control character (for example a newline or tab) in a read filter or an insert write no longer fails with a 500 \"Unexpected error\". The request is now rejected with a 400 that names the field. Fabric queries reject such string parameters as well. The new `rejectControlCharsInValue` helper in `@lakeql/datasource` raises this error.\n"
+    filename: 2026-12-08-c7e41b5a.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/api\":\n    type: minor\n  \"@lakeql/adapter-trino\":\n    type: minor\n  \"@lakeql/storage\":\n    type: patch\n  \"@lakeql/query-builder\":\n    type: patch\n---\n\n### More client errors reach the caller with the right status\n\nErrors the caller can fix now reach the client as `BAD_USER_INPUT` with status 400 and their message, instead of a masked 500: Trino write values that do not match their field, rows longer than `maxStatementLength`, missing or invalid partition fields, and queries that select no field inside `nodes`. `handleErrorResponse` passes a `GraphQLError` through unchanged.\n\n### Access denials and failing token resolvers\n\nA Trino `PERMISSION_DENIED` error is now category `auth`, so the client gets `Permission denied` with status 403 instead of `Query failed` with 400. A token or identity resolver that throws leaves the request unauthenticated: protected fields answer 401, and the exact error is logged at `warn`.\n"
+    filename: 2026-11-25-0ef44dc2.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/schema-generator\":\n    type: major\n  \"@lakeql/datasource\":\n    type: major\n  \"@lakeql/adapter-trino\":\n    type: major\n  \"@lakeql/file-generator\":\n    type: major\n  \"@lakeql/cli\":\n    type: major\n---\n\n### Endpoint Write Method: Storage or Insert\n\nAn endpoint's `mutation` block takes an optional `writeMethod`, either `\"storage\"` or `\"insert\"`. An absent value means `\"storage\"`. With `\"storage\"`, `basePath` is required, and partitioning and auto-fill apply. With `\"insert\"`, the schema rejects `basePath`, a partition string and auto-fill fields, because the Trino `INSERT INTO` strategy uses none of them. Validation errors inside `mutation` report their exact path, for example `mutation.writeMethod`, instead of a generic `Invalid input` at `mutation`. `@lakeql/schema-generator` exports `flattenEndpointIssues` and `effectiveWriteMethod` for this.\n\nGenerated code carries the method into the write config (`DataSourceWriteConfig.writeMethod`). The Trino storage and insert strategies throw before any write when the endpoint's method does not match the data source's `writeConfig.strategy`. The insert strategy also rejects a `basePath`, a partition string or `autoFillFields` in its write config instead of ignoring them. `create-endpoint` shows the method in its summary and generates a resolver that references only the `storageConfig` keys it emits, which fixes a type error for `full_load` endpoints with a partition string.\n"
+    filename: 2026-11-26-21162123.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/schema-generator\":\n    type: major\n  \"@lakeql/datasource\":\n    type: major\n  \"@lakeql/cli\":\n    type: major\n  \"@lakeql/file-generator\":\n    type: major\n  \"@lakeql/storage\":\n    type: major\n  \"@lakeql/adapter-trino\":\n    type: major\n---\n\n### Auto-Fill Fields and Endpoint Schema Version 2.0\n\nEndpoint definitions declare a write timestamp on a field with `options.autoFill: \"write_timestamp\"`. The field must be a top-level `DateTime` field under an enabled `append` or `full_load_append` mutation with the storage write method. Every write populates it server-side, together with its derived `<column>_year` and `<column>_month` companion columns. The query type and the table expose all three; the mutation input leaves them out. The schema rejects auto-fill on any other field type, on nested fields, with `full_load`, and without an enabled mutation. It rejects partition segments that reference a companion column; use the component form of the primary field (`load_timestamp:year`) instead.\n\nThe endpoint schema version is `\"2.0\"` (`ENDPOINT_SCHEMA_VERSION`, with an `isSupportedVersion` helper). `\"1.0\"` definitions and `partitioning: true` are rejected, and there is no compatibility shim. The shared helpers `deriveAutoFillColumns`, `autoFillCompanionNames`, `findReservedNameCollisions` and `AUTO_FILL_WRITE_TIMESTAMP` are exported from `@lakeql/schema-generator/endpoint-schema`.\n\n`DataSourceWriteConfig` in `@lakeql/datasource` has an optional `autoFillFields` entry, so adapters forward auto-fill directives to the write pipeline. The write pipeline no longer partitions by an implicit write timestamp. Every `append` and `full_load_append` with `autoFillFields` stamps each named field and its companions from one shared write clock, whether partitioning is on or off; only the partition path depends on `partitioning`. An `append` that partitions over an auto-fill field succeeds although the records do not carry that field, because the field is populated before the records are grouped. `enrichJsonSchemaWithAutoFill` and `injectAutoFillValues` replace `enrichJsonSchemaWithTimestamp` and `injectLoadTimestamp`.\n\n### Partition Segments: Bare Names and Date Components\n\nA bare partition name such as `region` partitions by the raw field value (`region=EU`), for every field type. The mode that turned a bare name into a `year=/month=/day=` path is removed, together with `partitioningFormat`.\n\n`Date` and `DateTime` fields are valid partition segments only with a component, for example `event:year/event:month/event:day`. A `Date` field accepts `year`, `month` and `day` (`datePartitioningComponents`); `hour`, `minute` and `second` need a `DateTime` field. A bare date segment, a component on a non-date field, or a time component on a `Date` field is rejected with a message that names the fix. A definition that still sets `mutation.partitioningFormat` fails validation with a migration hint.\n\n`@lakeql/schema-generator` drops `partitioningFormats`, `PartitioningFormat` and `MutationConfig.partitioningFormat`, and renames `validatePartitioningFormat` to `validatePartitioningString`. `@lakeql/storage` drops `generatePartitionPath`, `groupRecordsByPartition`, `WritePipelineConfig.partitioningFormat` and the `\"field\"` partition mode. `PartitionMode` is `\"disabled\" | \"custom\"`. `@lakeql/datasource`, `@lakeql/file-generator`, the CLI and the Trino write strategy no longer carry `partitioningFormat`.\n"
+    filename: 2026-11-26-c55f4d0d.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/adapter-trino\":\n    type: major\n---\n\n### Nested Values with the Trino Insert Write Method\n\nWith `writeMethod: \"insert\"`, `Object` fields are written as `ROW` columns and `Array` fields as `ARRAY` columns, with the same column types the storage method creates. `autoCreateTable` creates the table with those types. `null` fields, empty arrays and `DateTime` values at any depth are written as typed values.\n\nEvery row is checked before the first statement is sent. A value that does not match its field fails the write with the field path, for example `Cannot write meta.label: expected a string, got number`. Before the insert method creates a table, it rejects `-` in a nested column name, the same rule as the storage method. The rule also applies to catalogs that would accept the name.\n\n### Statement Length Limit for Inserts\n\nThe insert write config has a `maxStatementLength` option (default 1,000,000 characters, Trino's `query.max-length` default). Batches are split so no statement is longer, and a single row that does not fit fails the write before anything is inserted.\n\n### Tables with VARCHAR Columns from 1.x\n\n`autoCreateTable` in 1.x created `VARCHAR` columns for nested fields, and `CREATE TABLE IF NOT EXISTS` leaves an existing table unchanged. Writing nested values into such a table fails with a message that names the column and both types, instead of Trino's bare `TYPE_MISMATCH`. Recreate the table, or use `full_load`, which creates a new table on every write.\n"
+    filename: 2026-12-01-5d81b3e6.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/storage\":\n    type: patch\n  \"@lakeql/adapter-trino\":\n    type: patch\n---\n\n### Safer `full_load` failure handling\n\nA failed table recreation in the storage `full_load` and `full_load_append` paths now removes the newly uploaded files, so they no longer sit next to the old files. For `full_load_append` this includes the files added to the history, so a retry does not write the same records twice. The INSERT `full_load` swap now renames the original aside before renaming the pending table into place, and renames it back if that fails, so a failed swap no longer loses the original table. If the moved-aside original cannot be dropped afterwards, the write succeeds and a warning names the table to drop by hand. Neither path is atomic, and the load strategy docs now describe what readers can see during a replace.\n"
+    filename: 2026-12-03-f31b6c52.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/datasource\":\n    type: patch\n  \"@lakeql/adapter-trino\":\n    type: patch\n---\n\n### Type names such as `constructor` map to String\n\nAn engine type named `constructor` or `__proto__` now falls back to `String` instead of returning an inherited object member. The Hive table manager also uses the default `s3a://` scheme for such adapter names.\n"
+    filename: 2026-12-04-a7c3e1.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/adapter-trino\":\n    type: patch\n  \"@lakeql/column-parser\":\n    type: patch\n  \"@lakeql/config\":\n    type: patch\n  \"@lakeql/parquet\":\n    type: patch\n  \"@lakeql/response-transformer\":\n    type: patch\n  \"@lakeql/schema-generator\":\n    type: patch\n  \"@lakeql/storage\":\n    type: patch\n---\n\n### Columns and Sources Named `__proto__` Are Kept\n\nA column, data source or model named `__proto__` is now stored as an own key. Before, it was dropped and replaced the prototype of the result. This affects Trino row zipping, `parseColumns`, the CTE response normalizer, `defineConfig`, `generateJsonSchema`, `generateModel` and the auto-fill columns of the write pipeline.\n\n### Prototype Names Are Not Read as Values\n\nThe Parquet writer reads only own properties of a record, so an absent column named `toString` or `constructor` is written as `null` instead of failing. The custom partition path in `@lakeql/storage` reports such a missing column as `missing` instead of building a path from the inherited function.\n"
+    filename: 2026-12-07-4b8e2f95.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/api\":\n    type: minor\n---\n\n### Request IDs for every GraphQL request\n\nEvery response now carries an `x-request-id` header, and every error has the same ID in `extensions.requestId`. Server log entries and the `onError` hook include it as `requestId`. A caller's own `x-request-id` is logged as `clientRequestId` but never used as the ID. With CORS enabled, the header is exposed to browser code.\n"
+    filename: 2026-11-25-64372350.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/api\":\n    type: minor\n  \"@lakeql/sql-read-strategy\":\n    type: patch\n---\n\n### Invalid input reaches clients as BAD_USER_INPUT\n\nFailed argument validations and `DataSourceValidationError`s, such as a `perPage` above the limit, were masked as `Unexpected error.` with status 500. They now reach the client as a `BadUserInputError` with code `BAD_USER_INPUT`, status 400 and their message. A `DataSourceValidationError` also sends its `field` in `extensions.field`. The error log entry is a warning with category `validation`.\n\n### Adapter mismatch is a server error\n\nThe read-time adapter mismatch check in the SQL read strategy now throws a plain `Error` instead of a `DataSourceValidationError`, so clients see a masked server error instead of the internal adapter names.\n"
+    filename: 2026-11-25-708a0e00.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/api\":\n    type: minor\n  \"@lakeql/scaffold\":\n    type: patch\n---\n\n### Fabric OBO exchange failures get the right status\n\nThe resolver from `lakeql-cli add fabric-obo` now maps a failed On-Behalf-Of token exchange by its OAuth2 error code. An expired, invalid or revoked user token (`invalid_grant`) answers 401 `UNAUTHENTICATED`, missing consent answers 403, and any other failure stays a masked 500. Before, every failed exchange was a masked 500. Projects that already ran `add fabric-obo` keep their old resolver.\n\n### AuthorizationError detail\n\n`AuthorizationError` takes an optional `detail` with the underlying failure. The error-logging plugin logs it instead of the AuthorizationError, and it is never sent to the client.\n"
+    filename: 2026-11-25-7f690785.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/api\":\n    type: minor\n  \"@lakeql/cli\":\n    type: minor\n  \"@lakeql/config\":\n    type: minor\n---\n\n### The API Checks Endpoint Data Sources at Startup\n\nBefore the server accepts requests, it checks the generated `config.ts` of every endpoint. The endpoint's data source must be configured in `lakeql.config.ts` and use the adapter the endpoint was generated for. Otherwise startup fails with an `EndpointSourceError` that lists every mismatching endpoint. Before, such an endpoint started fine and failed on every query.\n\n### `pull` Records the Data Source in `endpoint.ts`\n\nA pulled `endpoint.ts` now contains the `dataSource` it was pulled from. Recreating the endpoint with `create-endpoint --from-file` keeps the right data source without editing the file.\n\n### `init` Writes `lakeql.config.ts` or `lakeql.config.mjs`\n\n`init` offers `lakeql.config.ts` (recommended) and `lakeql.config.mjs`. It no longer offers `lakeql.config.json`, which the config loader never accepted. `init` detects an existing config with any supported extension and warns about a leftover `lakeql.config.json`. When you confirm the overwrite, a config with another extension is removed, so only one config remains. `@lakeql/config` exports `SUPPORTED_CONFIG_EXTENSIONS`, the extensions the loader accepts.\n"
+    filename: 2026-11-25-8d3f61a2.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/api\":\n    type: minor\n---\n\n### Data-source errors reach clients with a fixed message\n\nErrors from `handleErrorResponse` were masked as `Unexpected error.` with the default `maskedErrors` setting. They now reach the client as a `DataSourceGraphQLError` with a fixed message, code and HTTP status per category, for example `Query failed` with `QUERY_ERROR` and 400. Engine messages, `dataSource` and `adapter` are no longer sent to the cliep='apps/docs/con `s=open(p).read() old=\"- In `@lakeql/trino-client`, `ClientTyanold=\"- In `@lak nassert old in s s=s.replace(old,\"- `handleErrorResponse` throws ps=s.replace(ol1 open(p,'w').write(s)\n"
+    filename: 2026-11-25-a036af7a.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/api\":\n    type: patch\n  \"@lakeql/create-app\":\n    type: patch\n---\n\n### Mock auth signs in as a human user\n\nThe development mock token resolvers in `@lakeql/api` and in apps scaffolded with `create-lakeql-app --auth mock` now return Entra ID-style user claims (`idtyp: \"user\"`, `preferred_username`). The default identity resolver therefore treats the mock user as a human named `testuser` (or the `x-username` header value) instead of a service principal named `unknown`. Reads without permission rules work again in a fresh mock app, and permission rules named after the mock user match. Existing scaffolded apps can add the two claims to `src/auth.ts`.\n"
+    filename: 2026-12-01-0f521c6f.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/api\":\n    type: major\n  \"@lakeql/column-parser\":\n    type: major\n  \"@lakeql/config\":\n    type: major\n  \"@lakeql/helpers\":\n    type: major\n  \"@lakeql/logger\":\n    type: major\n  \"@lakeql/parquet\":\n    type: major\n  \"@lakeql/scaffold\":\n    type: major\n---\n\n### Released with LakeQL 2.0\n\nThis package has no changes of its own. It is released as 2.0.0 so all `@lakeql/*` packages share one version. See the changelog of `@lakeql/cli` for the 2.0 changes and the upgrade steps.\n"
+    filename: 2026-12-01-0f5b7c39.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/api\":\n    type: minor\n  \"@lakeql/config\":\n    type: patch\n  \"@lakeql/trino-client\":\n    type: patch\n  \"@lakeql/create-app\":\n    type: patch\n---\n\n### Runtime fixes\n\n`graphqlPath` is now honored by the GraphQL server, so a custom path no longer answers 404. A synchronous throw in the `onError` hook is swallowed like a rejected promise. Streaming a Trino result checks the abort signal before every row. `create-lakeql-app --dry-run` writes nothing.\n\n### The App Image Runs From `dist` Alone\n\nThe scaffolded app now bundles `lakeql.config.ts` into `dist/lakeql.config.mjs`, next to `dist/src`, and starts `dist/src/index.mjs`. The template Dockerfile copies only `dist`, `node_modules` and `package.json`, and the container starts. Before, the image had no config and the server failed at startup.\n\n`createLakeQLApp` accepts a `configDir` option, the directory `loadConfig()` searches for the config. The scaffolded entry file sets it one level above itself, so the same code finds the config in development and in a build, from any working directory.\n\n`loadConfig()` reports a missing config as `No config file found`, instead of an unsupported `.config` extension.\n"
+    filename: 2026-12-04-c5d2e8b1.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/api\":\n    type: minor\n---\n\n### Unauthenticated Requests Get 401\n\nA field whose auth scopes deny a request now throws an `AuthorizationError`. Without an authenticated user, for example with a missing or malformed `Authorization` header, the response is HTTP 401 with the code `UNAUTHENTICATED`, the message `Not authenticated` and a `WWW-Authenticate: Bearer` header. Before, it was 403 `PERMISSION_DENIED`, like a missing permission. An authenticated user without a matching rule still gets 403 `PERMISSION_DENIED`. A custom field with a single scope such as `authScopes: { authorized: true }` gets the same errors instead of a masked `Unexpected error.`.\n\n### Denied Fields Are Logged With Their Target\n\nThe error-logging plugin logs a denied field at `warn` instead of `error`, with category `auth`, the `reason`, the failed `scope` and the `dataSource`, `catalog`, `schema` and `tableName` it checked. The client still sees only the message and the code. The `onError` hook receives the error as `authorizationError`. Log metadata no longer carries keys without a value.\n\n`throwFirstError` accepts the request context as an optional second argument.\n"
+    filename: 2026-12-06-41c8d0f5.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/api\":\n    type: minor\n  \"@lakeql/create-app\":\n    type: patch\n---\n\n### Typed Permission Rules\n\n`createPermission` can be typed against the generated endpoints. Call it with the type of `allConfigs` from `config-registry.ts` and no arguments. It returns a builder whose data source, catalog, schema and tables are limited to your endpoints, so the editor completes them and an unknown name is a type error. `\"*\"` stays allowed for schemas and tables. While the registry is empty, the builder accepts any string.\n\n```ts\nimport { createPermission } from \"@lakeql/api/helpers\"\n\nimport type { allConfigs } from \"./config-registry\"\n\nconst permission = createPermission<typeof allConfigs>()\n\npermission(\"warehouse\", (rule) => [\n  rule({ schema: \"sales\", tables: [\"orders\"] }),\n])\n```\n\nImport the registry with `import type` only, so config loading does not depend on it. The direct form `createPermission(\"warehouse\", (rule) => [...])` is unchanged. The comment in the scaffolded `src/permissions.ts` shows the typed form.\n"
+    filename: 2026-12-06-5b2e9f17.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/api\":\n    type: patch\n---\n\n### Permission Names Match Case-Insensitively\n\nA permission entry's `name` is now compared case-insensitively with the resolved user name, for reads and writes. Before, `\"marcusexample\"` did not match a token whose `onpremsamaccountname` is `MarcusExample`. The entry was skipped, and a human user got the default and could read tables the rules were meant to restrict. When two entries differ only in case, the first one applies.\n"
+    filename: 2026-12-06-9c4a1e63.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/api\":\n    type: patch\n  \"@lakeql/create-app\":\n    type: patch\n---\n\n### AUTH_MOCK Is True Only For The Value \"true\"\n\n`AUTH_MOCK` was parsed with `coerce.boolean()`, so `AUTH_MOCK=false` (and `0`, `no`, `off`) turned mock auth on. Now only the value `true` (trimmed, any case) enables it. Every other value, and an unset variable, means off, with no startup error. Apps created with `create-app` get the same schema. The mock token resolvers (in `@lakeql/api` and in generated apps) also compare the flag explicitly, so the raw string `false` cannot enable mock auth when `CI` makes `createEnv` skip validation at runtime.\n\n### API_PORT Is Validated Strictly\n\n`API_PORT` must be a plain decimal integer from 1 to 65535. Values such as an empty string, `0`, `-1`, `70000`, `1.5`, `0x10`, `1e3` or `\" 8080 \"` now fail at startup instead of being coerced.\n"
+    filename: 2026-12-07-a1f4c2d9.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/scaffold\":\n    type: patch\n  \"@lakeql/create-app\":\n    type: patch\n  \"@lakeql/cli\":\n    type: patch\n  \"@lakeql/api\":\n    type: patch\n---\n\n### Names Are Looked Up as Own Keys\n\nA name such as `constructor`, `toString` or `__proto__` is no longer found as an inherited member. `lakeql-cli add constructor` now reports an unknown feature, and `create-endpoint` reports an unconfigured data source. `create-lakeql-app --ds-names` accepts these names, and the scaffold keeps a `__proto__` key as an own key in the plan, in dependencies and in the generated config.\n\n### API Lookups Use Own Keys\n\nAn unknown data-source error category falls back to the generic \"Unexpected error\" response, and a data source without its own entry uses the global impersonation resolver.\n"
+    filename: 2026-12-08-7c3d9a41.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/api\":\n    type: patch\n---\n\n### Permission Rule Matching Fails Closed\n\nAn empty-string `catalog` in a permission rule no longer matches every catalog. It is a named catalog like any other, so it only matches a target with that exact (empty) catalog. `catalog: \"*\"` and a data source of `\"*\"` match everything. In `tables`, `\"*\"` now matches all tables at any position of the list, not only as the first entry.\n\n### User Names Are Folded For ASCII Letters Only\n\nPermission entries are matched to the signed-in user by comparing only the ASCII letters `A-Z` case-insensitively. Other characters must match exactly, so the Kelvin sign no longer selects the entry of `k`. `trinoUserImpersonation({ transform: \"lower\" })` follows the same rule: it lowercases `A-Z` and leaves all other characters unchanged.\n"
+    filename: 2026-12-08-c5d9e3a7.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/cli\":\n    type: major\n---\n\n### Generated validations.ts for Mutations, Including Nested Fields\n\nEndpoints that combine field-level validations with an enabled mutation generate a `validations.ts` that exports `validationSchema`, next to `mutation-schema.ts`, so the generated `import { validationSchema } from \"./validations\"` resolves. Validations on fields nested inside an `Object` or an `Array`-of-`Object` are emitted into the generated schema instead of being dropped.\n"
+    filename: 2026-11-09-96b9165b.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/endpoint\":\n    type: major\n  \"@lakeql/schema-generator\":\n    type: major\n  \"@lakeql/cli\":\n    type: major\n  \"@lakeql/create-app\":\n    type: major\n---\n\n### Code-First Endpoints with defineEndpoint\n\nThe `@lakeql/endpoint` package lets you write an endpoint definition in TypeScript or JavaScript. `defineEndpoint` takes `fields` as a record keyed by field name and `mutation.partitioning` as an array of segments, and returns the same definition the JSON format describes. It only converts and never throws. `create-endpoint` and `export` validate the loaded value, and for code files their issue paths use your field keys (falling back to the list position when a name is missing, invalid or duplicated). In TypeScript, partition segments are checked against your fields. `@lakeql/endpoint/print` prints a definition back as a `defineEndpoint` source file. Projects scaffolded with create-app include `@lakeql/endpoint`. The package had no earlier npm version, so its first published version is 2.0.0.\n\n`create-endpoint --from-file` accepts `.ts`, `.mjs` and `.js` files next to `.json`, with identical generated output. The `export` command validates a definition file and writes it as JSON, for example to import it into the Endpoint Builder.\n\n### create-endpoint --adapter\n\n`create-endpoint` has an `--adapter <name>` option and prints the adapter it wrote to the generated config. It is only needed with `--source-path`, see \"`create-endpoint` Checks the Data Source and Takes Its Adapter\".\n\n### One Shared Validator\n\n`@lakeql/schema-generator` exports `validateEndpointDefinition`. The CLI (`create-endpoint`, `export` and `pull`) and the Endpoint Builder share it, so the same definition gives the same issues everywhere. For a definition that fails exactly one check, the CLI keeps its error code and output.\n\n### Errors Reported at Generation Time\n\nThese definitions were accepted by `create-endpoint` and failed later. They are rejected at generation time now, in the CLI and in the Endpoint Builder export, with a message that says what to change:\n\n- A partition segment that names no field. Every write used to fail with `PartitionFieldError`.\n- A partition segment that names an `Object` or `Array` field. Writes did not fail, but every record landed in one partition named `[object Object]`.\n- A `regex` validation pattern that does not compile. The generated `validations.ts` threw when it loaded, so the API did not start.\n\n`\"partitioning\": \"\"` reports one message (\"Partitioning needs at least one segment, or set it to false.\") instead of two raw schema messages. The error code stays `ENDPOINT_VALIDATION_FAILED`.\n"
+    filename: 2026-11-29-3f8a1c7e.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/cli\":\n    type: major\n  \"@lakeql/file-generator\":\n    type: major\n  \"@lakeql/schema-generator\":\n    type: major\n  \"@lakeql/create-app\":\n    type: major\n---\n\n### API Names of Custom Fields Are Used As Written\n\nFor custom endpoints, the GraphQL name is exactly the field's `name`. `sanitizeFieldName` is used only by `pull`. A custom field such as `_id`, `value_` or `order__line` used to be exposed as `id`, `value` and `order_line`, and reading it was broken. It is exposed under its own name now, so queries that use the old names have to change.\n\n### pull Validates and Skips Invalid Tables\n\n`pull` names every field with the same rule as before, so the API names of pulled tables do not change. It records the real column in `column` when it differs. A table whose columns collide after sanitizing, or whose definition is invalid (for example a column longer than 128 characters), is skipped with a message that points to `create-endpoint` with an explicit `column`. The other tables are generated, and the command ends with the error `BULK_PULL_PARTIAL_FAILURE`, which lists the skipped tables. The `--allow-skipped` option prints the skipped tables as a warning instead. It covers validation failures only, never connection or write errors.\n\n### Generated Folders Contain Only endpoint.ts\n\n`pull` and `create-endpoint` write `endpoint.ts`, which starts with `// Generated by lakeql-cli. Do not edit.`. They write no `endpoint.json` and no `json-schema.json`. The generated code imports `./endpoint` and derives the JSON Schema and the field map when it loads, so it imports `@lakeql/endpoint` at runtime. Projects scaffolded with create-app include that package.\n\n`create-endpoint` asks before it replaces a folder. When the input file sits inside that folder, the prompt names it. `--from-file` only reads its input, and it validates the input before anything is deleted, so an invalid file leaves the folder untouched. Keep hand-maintained definitions outside generated folders. To bring a definition into the Endpoint Builder, use `lakeql-cli export`, because generated folders hold no JSON.\n"
+    filename: 2026-12-01-6c1d84f0.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/cli\":\n    type: major\n---\n\n### Optional Fields Inside Object and Array Items\n\nFields inside an `Object` field or an `Array` item were always required in the generated mutation input, so GraphQL rejected a partial nested object. They follow `options.required` at their own level now, like top-level fields: optional unless `required: true` is set. `readOnly` also applies per level, so a nested field is no longer left out of the input because a top-level field with the same name is read-only.\n\n### Optional Validated Fields May Be Omitted\n\nIn the generated `validations.ts`, an optional field with validations used `.nullable()`, which rejected a request that left the field out. It uses `.nullish()` now, so the field may be `null` or omitted. A value that is present is still validated.\n"
+    filename: 2026-12-01-9e4c2a17.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/schema-generator\":\n    type: major\n  \"@lakeql/cli\":\n    type: major\n---\n\n### Nested GraphQL Types Are Named by Path\n\nNested `Object` and `Array` item types below the first level are named after their full path, for example `Sales_Orders_Shipping_Address` for `shipping.address`. Before, every nested type was named after the root (`Sales_Orders_Address`). Two nested fields with the same name at different levels (`address` and `shipping.address`) therefore shared one type, and one of them lost its fields in the query type, the mutation input and the interface.\n\nTypes on the first level keep their names. Clients that reference a deeper type by name, for example in a fragment, have to use the new name. Two fields that would still map onto one type name, such as `address` and `Address` on the same level, fail generation with a message instead of overwriting each other.\n"
+    filename: 2026-12-01-b37f05d2.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/cli\":\n    type: patch\n  \"@lakeql/file-generator\":\n    type: patch\n---\n\n### Enforce documented read and write authorization in generated endpoints\n\nGenerated query fields now require both a signed-in user and a passing read rule, so a rule that denies access is no longer bypassed by logging in. Generated mutation fields now require a signed-in user and a matching Mutation rule, and are denied without one. Errors thrown by the write strategy are mapped to GraphQL errors the same way as query errors. Regenerate your endpoints to pick this up.\n"
+    filename: 2026-12-02-a7c41e90.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/cli\":\n    type: patch\n---\n\n### `pull` renames top-level columns named `and` or `or`\n\nAn endpoint definition no longer accepts a top-level field named `and` or `or`, so a table with such a column made `pull` write a definition that failed validation and skipped the table. `pull` now names the field with a trailing underscore (`or` becomes `or_`, `AND` becomes `AND_`) and keeps the real column in `column`, so reads and writes still address the data source by the column. Nested struct fields keep the names. If the renamed name collides with another column, for example `or` and `or_`, `pull` reports the collision as it does for other sanitized names.\n"
+    filename: 2026-12-04-6e2b8c41.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/cli\":\n    type: minor\n  \"@lakeql/studio\":\n    type: patch\n---\n\n### `create-endpoint` Checks the Data Source and Takes Its Adapter\n\nWithout `--source-path`, `create-endpoint` reads `lakeql.config.ts` anyway, and now uses it. The data source of the definition must be configured, otherwise the command fails with `ENDPOINT_UNKNOWN_DATA_SOURCE` and lists the configured sources. The adapter is taken from that data source, so a Fabric endpoint no longer needs `--adapter fabric`. A given `--adapter` must match the data source, otherwise the command fails with `ENDPOINT_ADAPTER_MISMATCH`. With `--source-path` nothing is checked, the adapter is `--adapter` or `trino`, and the summary prints the adapter line as a warning.\n\n### The Default Data Source Fallback Is Visible\n\nA definition without `dataSource` targets the data source named `default`. `create-endpoint` prints that summary line as a warning, `dataSource: default (not set in the definition; ...)`, instead of a plain info line. The Endpoint Builder shows a hint under an empty Data source input that says the same. The hint does not block export.\n"
+    filename: 2026-12-05-3e9b7a14.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/file-generator\":\n    type: patch\n  \"@lakeql/cli\":\n    type: patch\n---\n\n### Export generated object refs\n\nEach generated `query-schema.ts` now exports the object reference of its types, so you can extend a pulled type with `builder.objectField`. The `create-registry` help text no longer claims that the registry makes `createPermission` type-safe.\n"
+    filename: 2026-12-05-a7c3e9d4.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/cli\":\n    type: patch\n---\n\n### Valid GraphQL Names for Unusual Schema and Table Names\n\n`pull` and `create-endpoint` now sanitize schema and table names the same way as field names, so a table such as `_1` or `日本` no longer produces an invalid GraphQL name or generated TypeScript that does not parse. Names that were already valid do not change. When two tables of one `pull` run derive the same names (for example `a_b` and `aB`), the second one is skipped and listed in the skipped-tables report with a `PullNamingError` message.\n"
+    filename: 2026-12-07-a7c35d19.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/create-app\":\n    type: patch\n  \"@lakeql/scaffold\":\n    type: minor\n---\n\n### Trino Impersonation Hint in the Generated Config\n\nA scaffolded Trino data source now carries a commented-out `impersonationResolver` right after its connection. Without it, every query runs as `TRINO_USERNAME`. The hint shows the import and the `trinoUserImpersonation({ nameField: \"onpremsamaccountname\", transform: \"lower\" })` call for Entra ID tokens, and links to the docs. The starter `lakeql.config.ts` comment shows the same option.\n\n`@lakeql/scaffold` exports `comment(lines)`: a `TsValue` that `serializeTs` prints as `//` lines in place of an object property or array item.\n"
+    filename: 2026-12-06-e7d3b218.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/fabric-client\":\n    type: patch\n  \"@lakeql/trino-client\":\n    type: patch\n---\n\n### Validate retry configuration\n\n`withRetry` no longer skips the query when `maxRetries` is `undefined`; unset fields now use the defaults. Invalid numbers (negative, fractional or NaN `maxRetries`, negative or NaN delays, `initialDelay` above `maxDelay`) now throw a client error before the query runs.\n"
+    filename: 2026-11-26-7a1c4e90.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/helpers\":\n    type: patch\n---\n\n### A page past the end links back to the last page\n\n`calculatePageInfo` returned `page - 1` as `previousPage` for any page after the first, so page 7 of 3 pointed at page 6, a page with no rows. `previousPage` is now clamped to `maxPages`, and it is `null` with `hasPrevious: false` when there is no page at all. Pages inside the range are unchanged.\n"
+    filename: 2026-12-03-e6a39c07.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/query-builder\":\n    type: patch\n---\n\n### An empty `in` or `notIn` list no longer breaks the query\n\n`{ in: [] }` and `{ notIn: [] }` compiled to `\"a\" in ()` and `\"a\" not in ()`, which neither Trino nor T-SQL accepts, so the query failed at the database. An empty `in` list now matches no row (`1 = 0`) and an empty `notIn` list matches every row (`1 = 1`), on every dialect. The condition stays in the filter, so `in: []` does not turn into \"match all\".\n"
+    filename: 2026-12-03-a5d3e816.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/query-builder\":\n    type: minor\n---\n\n### Every operator of a filter field and every key of a filter object now applies\n\n`generateQuery` used to read only the first operator of a field and only the first key of an object that holds several groups, so `{ total: { gte: \"100\", lte: \"500\" } }` filtered on `gte` alone and a second group such as an `or` next to an `and` was dropped. Every operator and every key now holds. A field with no operator, or a `null` on an operator other than `eq` and `neq`, is no condition. Before, `{ total: {} }` threw a `TypeError`.\n\n### `like` matches the value as written\n\n`like`, `notLike` and the anchored variants escape `%`, `_` and `\\` in the value and add `ESCAPE '\\'`, so `like: \"50%\"` finds the text `50%` and no longer every value that starts with `50`. A `[` is not escaped, so it still starts a character class on T-SQL.\n\n### `eq: null` and `neq: null` become `IS NULL` and `IS NOT NULL`\n\nThey compiled to `= NULL` and `!= NULL`, which no row satisfies.\n\n### Group keys are case insensitive in the normalizers\n\n`normalizeUserQuery` and `normalizeFilter` accept `AND` and `OR` like the query builder does, split their entries the same way, and return lower-case keys. Before, `{ AND: [{ a, b }] }` kept only `a`. `generateQuery` normalizes the filter once and builds both CTEs from the result.\n"
+    filename: 2026-12-03-d82f6a15.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/query-builder\":\n    type: patch\n---\n\n### An unknown filter operator throws\n\n`getFieldQuery` and `generateQuery` used to compile an operator they do not know into an equality, so `{ status: { typo: \"x\" } }` meant `status = 'x'`. They now throw an `Error` that names the operator, `Unknown filter operator \"typo\"`. The GraphQL comparison input types only allow known operators, so this only affects direct callers of the query builder.\n\n### `normalizeFilter` no longer accepts a missing filter\n\n`normalizeFilter(null)` and `normalizeFilter(undefined)` used to return their input. `Where` is not nullable, so they now throw like `normalizeUserQuery` does.\n"
+    filename: 2026-12-03-f4b17c93.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/response-transformer\":\n    type: patch\n---\n\n### Keep API names such as `__proto__` as keys of the result\n\n`transformRecords` now defines each result field as an own property. Before, a field map node named `__proto__` silently lost its value, and an object value under that name replaced the prototype of the result record. Endpoint definitions already reject the name, so this only affected field maps built by hand.\n"
+    filename: 2026-12-03-b4e17a92.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/response-transformer\":\n    type: patch\n---\n\n### `transformRecords` keeps every value that is not a plain object\n\nWhere the schema expects an object, `transformRecords` rebuilt a `Date`, a `Map` or a class instance as an object of `null` fields. It now keeps any value that is not a plain object as it is, like it already did for a scalar or an array. An object made by a literal, by JSON or by `Object.create(null)` is still transformed.\n\n### `transformRecords` rejects keys that differ only in case\n\nWhen a record has no key that matches a column exactly and several keys that differ from it only in case, the result depended on the order of the keys. It now throws an `Error` in the style of the other adapter response errors, `Malformed adapter response: column \"name\" matches several keys that differ only in case: \"NAME\", \"Name\"`. The endpoint validator already rejects columns that differ only in case, so only a malformed adapter response is affected. An exact match still wins.\n"
+    filename: 2026-12-03-c07a4e58.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/schema-generator\":\n    type: patch\n---\n\n### An endpoint definition rejects top-level fields named `and` or `or`\n\nThe generated filter input of an endpoint adds the group keys `and` and `or` next to the filterable fields, so a top-level field with one of these names produced a generated file with a duplicate property that did not type-check, and a field named `And` or `OR` failed at query time because the query builder reads such a key as a group. The endpoint definition schema now rejects a top-level field named `and` or `or`, in any case, with `fields.<i>.name: A top-level field name must not be one of \"and\", \"or\" (compared case-insensitively): ...`. Nested fields may keep the names, and a column with that name can be exposed through a different `name` and `column`. The `@lakeql/cli` and Studio print the issue through the existing schema issue path.\n"
+    filename: 2026-12-03-d1f48b6e.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/storage\":\n    type: patch\n---\n\n### Partition values are escaped in the directory name\n\nA partition by a plain column wrote the raw value into the path, so a value such as `EU/West` added a directory level, `..` and `=` changed how the path reads, and a value with a line break broke the key. The value is now escaped the way Hive does it: reserved characters become `%` and their two-digit hex code, so `EU/West` is written as `region=EU%2FWest`. Trino and other Hive readers decode it again. Values without a reserved character, including umlauts and spaces, keep the same path. Files written earlier under a raw value that contains a reserved character stay where they are and are not found under the new path.\n"
+    filename: 2026-12-04-b18c5d3a.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/storage\":\n    type: patch\n---\n\n### Partition dates must exist in the calendar and are read as UTC\n\n`parseISODate` rounded a day that the calendar does not have to the next valid one, so `2026-02-30` was written to the partition of 2 March. It now returns `null` for such a value and for a time that does not exist (`24:00`), and a date partition segment reports it as `invalid_date`. A datetime without an offset (`2026-06-15T10:30:00`) was read in the time zone of the server, so the same value could land in a different day directory on another machine. It is now read as UTC. The GraphQL `Date` and `DateTime` scalars already reject both forms, so this applies to callers that use `@lakeql/storage` directly.\n"
+    filename: 2026-12-04-d4a7f9e2.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/storage\":\n    type: patch\n---\n\n### Empty batch no longer wipes the table on full_load\n\n`executeWritePipeline` now treats an empty `records` array as a no-op for `full_load` and `full_load_append`, like the insert strategy. The table is not recreated and existing files are not deleted.\n"
+    filename: 2026-12-07-b3f1c7a4.md
+    v: 0.0.0
+  - content: "---\npackages:\n  \"@lakeql/studio\":\n    type: major\n---\n\n### Endpoint Builder\n\n`@lakeql/studio` is the UI and logic package of the LakeQL Endpoint Builder. It exports a React `EndpointBuilder` component and a precompiled stylesheet (`@lakeql/studio/styles.css`), so a consumer renders the builder without any Tailwind configuration. The package ships a library build (ESM and types) and a standalone static bundle from the same source. It had no earlier npm version, so its first published version is 2.0.0.\n\nThe builder authors a LakeQL endpoint definition (`version: \"2.0\"`). It validates the live state continuously with the same validator as the CLI, so an export is never a file the CLI would reject.\n\n- Author the table metadata, add and nest fields of every supported type, set per-field options and validations, and configure the mutation.\n- Import an existing JSON definition (for example one written by `lakeql-cli export`) to keep editing it. A rejected import changes nothing and raises an error toast that lists why.\n- Work is kept across reloads through local autosave. A degraded autosave raises a warning toast.\n- The active view lives in the URL hash (`#settings`, `#fields`, `#validations`, `#output`), so reloads and shared links open the same view.\n\nThe shell has an icon rail (General Settings, Fields, Validations, Output), a contextual secondary sidebar and a header with Import and Export. A command palette (⌘K or Ctrl-K) navigates to any view, runs Import and Export, jumps to open validations, adds a field of any type from a sub-view (Escape or \"Back\" returns), and resets the editor behind a confirmation. A theme toggle switches between light, dark and system.\n\nThe editor supports desktop widths only. Below 768px a \"Desktop only\" notice replaces it, and the editor stays mounted underneath, so the draft and the undo history survive a temporary resize. Pass `desktopOnly={false}` to `EndpointBuilder` to render the responsive layout, where the rail and the secondary navigation open from header triggers.\n\n### Output and Export\n\nThe Output view shows the definition as JSON (copy and download) or as `defineEndpoint` TypeScript (copy), selected in its side navigation. The header Export button opens it. Export is gated on a valid definition: for a state that is not valid, the view shows a notice instead of a preview, and copy and download are disabled.\n\n### Fields Canvas\n\nFields are authored on a drag-and-drop canvas with a field-type palette, nested field cards and a properties panel. Drag a type from the palette to add a field, and drag cards to reorder them within a level or to move them into and out of `Object` and `Array`-of-`Object` containers. Impossible drops (into a non-container, an array of arrays, or a field's own descendant) are rejected with a reason and change nothing. Reordering is pointer-only. Adding a field from the palette, undo and redo (toolbar and shortcuts) and the command palette work by keyboard. Focus lands in the field's name input after a keyboard add or a jump from the Validations view. Validation changes are announced through a live region.\n\n### Column Names\n\nEvery field has a \"Column name\" input for the real column in the data source. The field card shows the column, and `column` is carried through import, export and drafts. When you rename an imported field that has no `column`, or move it to another level, the builder asks how to treat the column (\"Keep column\" or \"Use the new name as column\", and \"Keep column anyway\" or \"Treat as new column\" for a move). Export, including copy, stays blocked until you choose. Duplicate columns are reported per field.\n\n### Validation\n\nThe Validations view lists every current issue readably, with fields named by their nesting context. Activating an entry selects and focuses the offending field. For table name, catalog, schema, data source, base path and partitioning issues it switches to Settings and focuses the matching input. Field cards show an issue badge that clears when the issue is fixed. The Validations icon on the rail shows a filled counter (`99+` above 99). The Table name, Catalog and Schema inputs show an error state and \"is required\" while empty. An unnamed field reports only \"Field name is invalid\", not a duplicate as well.\n\n### Mutation, Write Method and Adapter\n\nEnabling the mutation starts with partitioning off and the write method set to storage. The Write method control switches between Storage and Insert. Insert hides the base path, the partitioning controls and the write-timestamp helper, and the export omits `basePath` and `partitioning`. Switching from storage to insert asks for confirmation when it would remove a base path, partitioning or auto-fill options, lists what is lost, and applies everything as one undo step. Import reads an absent method as storage, and export always writes it.\n\nThe metadata form starts with an Adapter select. Trino is selectable. Microsoft Fabric, ClickHouse and DuckDB are listed but disabled. The choice only shapes the editor and is not part of the exported definition. The fields follow in the order Data source, Catalog, Schema, Table name.\n\n### Partitioning and Auto-Fill\n\nPartitioning is either Off or By fields. With By fields, \"Add partition field\" opens a searchable popover above its button. Each field shows its type, and the search matches every typed word as part of a name, component or type, so \"event year\" finds `event → year`. A non-date field adds a bare segment that partitions by its raw value. `Date` and `DateTime` fields open a sub-page with a combined \"year / month / day\" option and the single components. A `Date` field offers year, month and day, and a `DateTime` field adds hour, minute and second. Escape, or Backspace on an empty search, goes back. Chosen segments are removable, reorderable badges whose order is the exported partition path.\n\nSegments reference fields by a stable id, so renaming a field keeps its segments attached, and two fields with the same name do not make a segment ambiguous. Segments in an imported file whose name is missing or shared are kept, written back unchanged and reported as validation issues. An empty selection is reported once: \"Choose at least one partition field, or set partitioning to \"Off\"\". Removing a partitioned field, or changing its type so a segment becomes invalid, asks for confirmation and names the affected segments. Confirming applies the change and removes only those segments, in one undo step.\n\nA write-timestamp column is an ordinary auto-fill field. \"Add write-timestamp field\" adds a top-level `DateTime` field with `options.autoFill: \"write_timestamp\"` (default name `load_timestamp`, at most 122 characters) and confirms with a toast that offers \"Show field\". With By fields selected and no segments chosen yet, it also sets the partition path to the field's year, month and day, and one undo reverts both. The validity gate mirrors the schema's auto-fill rules: reserved companion names, top-level `DateTime` only, an enabled `append` or `full_load_append` mutation, and no partition segment on a derived companion column. Importing a definition with `version: \"1.0\"` fails with a \"version no longer supported\" message.\n"
+    filename: 2026-11-26-576ce63b.md
     v: 0.0.0
 core:packages:
   - id: npm:lakeql
     updated: false
+  - id: npm:editor
+    updated: true
   - id: npm:docs
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-12-01-4b7e2d58.md
+      - 2026-12-01-7c2e9b41.md
+      - 2026-12-01-a42d7e19.md
+      - 2026-12-01-e2a9f713.md
+      - 2026-12-03-b91e5d27.md
+      - 2026-12-07-f6a2c9d1.md
+      - 2026-12-08-c7e41b5a.md
     id: npm:@lakeql/adapter-fabric
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-11-25-0ef44dc2.md
+      - 2026-11-26-21162123.md
+      - 2026-11-26-c55f4d0d.md
+      - 2026-12-01-4b7e2d58.md
+      - 2026-12-01-5d81b3e6.md
+      - 2026-12-01-7c2e9b41.md
+      - 2026-12-01-a42d7e19.md
+      - 2026-12-01-e2a9f713.md
+      - 2026-12-03-f31b6c52.md
+      - 2026-12-04-a7c3e1.md
+      - 2026-12-07-4b8e2f95.md
+      - 2026-12-08-c7e41b5a.md
     id: npm:@lakeql/adapter-trino
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-11-25-0ef44dc2.md
+      - 2026-11-25-64372350.md
+      - 2026-11-25-708a0e00.md
+      - 2026-11-25-7f690785.md
+      - 2026-11-25-8d3f61a2.md
+      - 2026-11-25-a036af7a.md
+      - 2026-12-01-0f521c6f.md
+      - 2026-12-01-0f5b7c39.md
+      - 2026-12-04-c5d2e8b1.md
+      - 2026-12-06-41c8d0f5.md
+      - 2026-12-06-5b2e9f17.md
+      - 2026-12-06-9c4a1e63.md
+      - 2026-12-07-a1f4c2d9.md
+      - 2026-12-08-7c3d9a41.md
+      - 2026-12-08-c5d9e3a7.md
     id: npm:@lakeql/api
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-11-09-96b9165b.md
+      - 2026-11-25-8d3f61a2.md
+      - 2026-11-26-21162123.md
+      - 2026-11-26-c55f4d0d.md
+      - 2026-11-29-3f8a1c7e.md
+      - 2026-12-01-4b7e2d58.md
+      - 2026-12-01-6c1d84f0.md
+      - 2026-12-01-9e4c2a17.md
+      - 2026-12-01-a42d7e19.md
+      - 2026-12-01-b37f05d2.md
+      - 2026-12-02-a7c41e90.md
+      - 2026-12-04-6e2b8c41.md
+      - 2026-12-05-3e9b7a14.md
+      - 2026-12-05-a7c3e9d4.md
+      - 2026-12-07-a7c35d19.md
+      - 2026-12-08-7c3d9a41.md
     id: npm:@lakeql/cli
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-12-01-0f5b7c39.md
+      - 2026-12-07-4b8e2f95.md
     id: npm:@lakeql/column-parser
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
-    id: npm:@lakeql/config
-    updated: true
-  - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-11-29-3f8a1c7e.md
+      - 2026-12-01-0f521c6f.md
+      - 2026-12-01-4b7e2d58.md
+      - 2026-12-01-6c1d84f0.md
+      - 2026-12-04-c5d2e8b1.md
+      - 2026-12-06-5b2e9f17.md
+      - 2026-12-06-e7d3b218.md
+      - 2026-12-07-a1f4c2d9.md
+      - 2026-12-08-7c3d9a41.md
     id: npm:@lakeql/create-app
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-11-26-21162123.md
+      - 2026-11-26-c55f4d0d.md
+      - 2026-12-01-7c2e9b41.md
+      - 2026-12-01-a42d7e19.md
+      - 2026-12-01-e2a9f713.md
+      - 2026-12-04-a7c3e1.md
+      - 2026-12-08-c7e41b5a.md
     id: npm:@lakeql/datasource
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-11-29-3f8a1c7e.md
+      - 2026-12-01-4b7e2d58.md
+      - 2026-12-01-a42d7e19.md
+      - 2026-12-01-e2a9f713.md
+    id: npm:@lakeql/endpoint
+    updated: true
+  - changelogIds:
+      - 2026-11-26-7a1c4e90.md
+      - 2026-12-01-7c2e9b41.md
+      - 2026-12-01-e2a9f713.md
     id: npm:@lakeql/fabric-client
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-11-26-21162123.md
+      - 2026-11-26-c55f4d0d.md
+      - 2026-12-01-6c1d84f0.md
+      - 2026-12-01-a42d7e19.md
+      - 2026-12-02-a7c41e90.md
+      - 2026-12-05-a7c3e9d4.md
     id: npm:@lakeql/file-generator
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-12-01-0f5b7c39.md
+      - 2026-12-03-e6a39c07.md
     id: npm:@lakeql/helpers
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-12-01-0f5b7c39.md
     id: npm:@lakeql/logger
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-12-01-0f5b7c39.md
+      - 2026-12-07-4b8e2f95.md
     id: npm:@lakeql/parquet
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-11-25-8d3f61a2.md
+      - 2026-12-01-0f5b7c39.md
+      - 2026-12-04-c5d2e8b1.md
+      - 2026-12-07-4b8e2f95.md
+    id: npm:@lakeql/config
+    updated: true
+  - changelogIds:
+      - 2026-11-25-0ef44dc2.md
+      - 2026-12-01-7c2e9b41.md
+      - 2026-12-01-a42d7e19.md
+      - 2026-12-01-e2a9f713.md
+      - 2026-12-03-a5d3e816.md
+      - 2026-12-03-b91e5d27.md
+      - 2026-12-03-d82f6a15.md
+      - 2026-12-03-f4b17c93.md
+      - 2026-12-07-f6a2c9d1.md
+      - 2026-12-08-c7e41b5a.md
     id: npm:@lakeql/query-builder
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-12-01-a42d7e19.md
+      - 2026-12-01-e2a9f713.md
+      - 2026-12-03-b4e17a92.md
+      - 2026-12-03-c07a4e58.md
+      - 2026-12-07-4b8e2f95.md
     id: npm:@lakeql/response-transformer
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-11-25-7f690785.md
+      - 2026-12-01-0f5b7c39.md
+      - 2026-12-06-e7d3b218.md
+      - 2026-12-08-7c3d9a41.md
     id: npm:@lakeql/scaffold
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-11-26-21162123.md
+      - 2026-11-26-c55f4d0d.md
+      - 2026-11-29-3f8a1c7e.md
+      - 2026-12-01-4b7e2d58.md
+      - 2026-12-01-6c1d84f0.md
+      - 2026-12-01-a42d7e19.md
+      - 2026-12-01-b37f05d2.md
+      - 2026-12-01-e2a9f713.md
+      - 2026-12-03-d1f48b6e.md
+      - 2026-12-07-4b8e2f95.md
     id: npm:@lakeql/schema-generator
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
-    id: npm:@lakeql/sql-read-strategy
-    updated: true
-  - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-11-25-0ef44dc2.md
+      - 2026-11-26-c55f4d0d.md
+      - 2026-12-01-a42d7e19.md
+      - 2026-12-01-e2a9f713.md
+      - 2026-12-03-f31b6c52.md
+      - 2026-12-04-b18c5d3a.md
+      - 2026-12-04-d4a7f9e2.md
+      - 2026-12-07-4b8e2f95.md
+      - 2026-12-07-b3f1c7a4.md
     id: npm:@lakeql/storage
     updated: true
   - changelogIds:
-      - 2026-11-08-readme-oidc.md
+      - 2026-11-25-708a0e00.md
+      - 2026-12-01-7c2e9b41.md
+      - 2026-12-01-a42d7e19.md
+      - 2026-12-01-e2a9f713.md
+      - 2026-12-07-f6a2c9d1.md
+    id: npm:@lakeql/sql-read-strategy
+    updated: true
+  - changelogIds:
+      - 2026-11-26-7a1c4e90.md
+      - 2026-12-01-e2a9f713.md
+      - 2026-12-04-c5d2e8b1.md
     id: npm:@lakeql/trino-client
+    updated: true
+  - changelogIds:
+      - 2026-11-26-576ce63b.md
+      - 2026-12-05-3e9b7a14.md
+    id: npm:@lakeql/studio
+    updated: true
+  - id: npm:lakeql-app
     updated: true
   - id: npm:@lakeql/integration-tests
     updated: false
@@ -93,38 +371,39 @@ core:packages:
     updated: false
   - id: npm:@lakeql/type-tests
     updated: false
-  - id: npm:@lakeql/tsconfig
-    updated: false
   - id: npm:@lakeql/vitest-config
     updated: false
-  - id: npm:lakeql-app
-    updated: true
+  - id: npm:@lakeql/tsconfig
+    updated: false
 npm:packages:
   - id: npm:lakeql
+  - id: npm:editor
   - id: npm:docs
   - id: npm:@lakeql/adapter-fabric
   - id: npm:@lakeql/adapter-trino
   - id: npm:@lakeql/api
   - id: npm:@lakeql/cli
   - id: npm:@lakeql/column-parser
-  - id: npm:@lakeql/config
   - id: npm:@lakeql/create-app
   - id: npm:@lakeql/datasource
+  - id: npm:@lakeql/endpoint
   - id: npm:@lakeql/fabric-client
   - id: npm:@lakeql/file-generator
   - id: npm:@lakeql/helpers
   - id: npm:@lakeql/logger
   - id: npm:@lakeql/parquet
+  - id: npm:@lakeql/config
   - id: npm:@lakeql/query-builder
   - id: npm:@lakeql/response-transformer
   - id: npm:@lakeql/scaffold
   - id: npm:@lakeql/schema-generator
-  - id: npm:@lakeql/sql-read-strategy
   - id: npm:@lakeql/storage
+  - id: npm:@lakeql/sql-read-strategy
   - id: npm:@lakeql/trino-client
+  - id: npm:@lakeql/studio
+  - id: npm:lakeql-app
   - id: npm:@lakeql/integration-tests
   - id: npm:@lakeql/test-data
   - id: npm:@lakeql/type-tests
-  - id: npm:@lakeql/tsconfig
   - id: npm:@lakeql/vitest-config
-  - id: npm:lakeql-app
+  - id: npm:@lakeql/tsconfig

@@ -1,3 +1,36 @@
+## @lakeql/trino-client@2.0.0
+
+### Validate retry configuration
+
+`withRetry` no longer skips the query when `maxRetries` is `undefined`; unset fields now use the defaults. Invalid numbers (negative, fractional or NaN `maxRetries`, negative or NaN delays, `initialDelay` above `maxDelay`) now throw a client error before the query runs.
+
+### Changes for Adapter Authors and Package Users
+
+- `DataSourceReadInput.fields` and `ResponseNormalizationInput.fields` (`EndpointFieldNode[]`) replace `transformFields` and `dateFields`. Select, filter and sort names are API names. They resolve to columns through the map.
+- `QueryDialect.toUnixTimestamp(column)` takes a column and quotes it in every dialect.
+- `QueryProps.parameters` carries the bind values of a compiled query, in placeholder order. An adapter binds them and never splices them into the statement text. `@lakeql/fabric-client` accepts the same `parameters` and binds them as TDS request parameters; the Trino dialect compiles `?` placeholders.
+- Adapters deliver nested values as objects keyed by field name. Lookups from a stored name to its field node are case-insensitive.
+- `ColumnTypeNode` (a closed set of scalar types, arrays and rows) replaces string column types in DDL. `ManagedTableDefinition.columns[].type` in `@lakeql/storage` is a `ColumnTypeNode`, and the Trino adapter renders it with quoted field names. A nested column name with `-` fails before any upload, because the Hive metastore rejects it.
+- `jsonSchemaToColumns` moved from `@lakeql/storage` to `@lakeql/datasource`, next to `ColumnTypeNode`, together with the `ColumnSchema` and `ColumnDefinition` types. `@lakeql/storage` does not export it anymore.
+- The partitioning of the storage write config is a list of `{ column, component? }` segments instead of a string. The Trino storage strategy rejects the old string form.
+- `generateModel` in `@lakeql/schema-generator` takes the definition fields plus the JSON Schema fragment of each level. `sanitizeFieldName` and `ensureUniqueFieldName` moved to `@lakeql/schema-generator/field-name`.
+- `generateJsonSchemaFromFields` keys its properties by the effective column.
+- `@lakeql/schema-generator/hive-table` is removed.
+- `@lakeql/endpoint` exports `endpointFieldMap`, `endpointJsonSchema` and `toColumns`.
+- In `@lakeql/trino-client`, `ClientTypeSignatureParameter` has the wire shape: `kind` is `TYPE`, `NAMED_TYPE` or `LONG`, and the payload is in `value`. `ClientNamedTypeSignature` describes a named row field.
+
+### Runtime fixes
+
+`graphqlPath` is now honored by the GraphQL server, so a custom path no longer answers 404. A synchronous throw in the `onError` hook is swallowed like a rejected promise. Streaming a Trino result checks the abort signal before every row. `create-lakeql-app --dry-run` writes nothing.
+
+### The App Image Runs From `dist` Alone
+
+The scaffolded app now bundles `lakeql.config.ts` into `dist/lakeql.config.mjs`, next to `dist/src`, and starts `dist/src/index.mjs`. The template Dockerfile copies only `dist`, `node_modules` and `package.json`, and the container starts. Before, the image had no config and the server failed at startup.
+
+`createLakeQLApp` accepts a `configDir` option, the directory `loadConfig()` searches for the config. The scaffolded entry file sets it one level above itself, so the same code finds the config in development and in a build, from any working directory.
+
+`loadConfig()` reports a missing config as `No config file found`, instead of an unsupported `.config` extension.
+
 ## @lakeql/trino-client@1.0.1
 
 ### Package metadata and publishing
