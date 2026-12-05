@@ -161,16 +161,46 @@ jobs:
               log_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
             });
 
+  # Decides which apps have previews to remove. Labels may have been removed since the
+  # deployment, so the GitHub deployments of the pull request are the source of truth.
+  plan-cleanup:
+    name: Plan cleanup
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.plan.outputs.apps }}
+    steps:
+      - name: Select apps with deployments
+        id: plan
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const apps = [];
+            for (const app of ["docs", "editor"]) {
+              const { data: deployments } = await github.rest.repos.listDeployments({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                environment: `preview-pr-${context.payload.pull_request.number}-${app}`,
+                per_page: 1,
+              });
+              if (deployments.length > 0) {
+                apps.push(app);
+              }
+            }
+            core.info(`Apps with previews: ${JSON.stringify(apps)}`);
+            core.setOutput("apps", JSON.stringify(apps));
+
   cleanup:
     name: Remove preview (${{ matrix.app }})
-    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: plan-cleanup
+    if: needs.plan-cleanup.outputs.apps != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        app: [docs, editor]
+        app: ${{ fromJSON(needs.plan-cleanup.outputs.apps) }}
     env:
-      VERCEL_PROJECT_ID: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_PROJECT_ID || secrets.VERCEL_EDITOR_PROJECT_ID }}
       VERCEL_TOKEN: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_DEPLOYMENT_TOKEN || secrets.VERCEL_EDITOR_DEPLOYMENT_TOKEN }}
       DEPLOYMENT_ENVIRONMENT: preview-pr-${{ github.event.pull_request.number }}-${{ matrix.app }}
     steps:
