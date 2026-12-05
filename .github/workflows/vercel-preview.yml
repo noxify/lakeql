@@ -174,11 +174,6 @@ jobs:
       VERCEL_TOKEN: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_DEPLOYMENT_TOKEN || secrets.VERCEL_EDITOR_DEPLOYMENT_TOKEN }}
       DEPLOYMENT_ENVIRONMENT: preview-pr-${{ github.event.pull_request.number }}-${{ matrix.app }}
     steps:
-      # Only pnpm is needed to run the Vercel CLI, no dependency install.
-      - uses: actions/checkout@v7
-
-      - uses: pnpm/action-setup@v6
-
       # Every push created its own GitHub deployment, so all preview URLs of this
       # pull request can be found in the deployment statuses.
       - name: Find preview URLs
@@ -216,11 +211,24 @@ jobs:
         if: steps.find.outputs.urls != ''
         env:
           PREVIEW_URLS: ${{ steps.find.outputs.urls }}
+        # The REST API is used instead of `vercel remove`: the CLI looks up the current
+        # user, which the scoped deployment tokens are not allowed to do.
         run: |
           failed=0
           while IFS= read -r url; do
             [ -z "$url" ] && continue
-            pnpm dlx vercel@${{ env.VERCEL_CLI_VERSION }} remove "$url" --confirm-name "$url" || failed=1
+            host="${url#https://}"
+            status="$(curl -sS -o /tmp/response.json -w '%{http_code}' -X DELETE \
+              -H "Authorization: Bearer $VERCEL_TOKEN" \
+              "https://api.vercel.com/v13/deployments/ignored?url=$host")"
+            case "$status" in
+              200) echo "Removed $host" ;;
+              404) echo "$host is already removed" ;;
+              *)
+                echo "::error::Removing $host failed with HTTP $status: $(cat /tmp/response.json)"
+                failed=1
+                ;;
+            esac
           done <<< "$PREVIEW_URLS"
           exit "$failed"
 
