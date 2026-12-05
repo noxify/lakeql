@@ -67,7 +67,11 @@ jobs:
       VERCEL_TOKEN: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_DEPLOYMENT_TOKEN || secrets.VERCEL_EDITOR_DEPLOYMENT_TOKEN }}
       TURBO_TOKEN: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_DEPLOYMENT_TOKEN || secrets.VERCEL_EDITOR_DEPLOYMENT_TOKEN }}
     steps:
+      # Check out the PR head instead of the temporary merge commit, so Vercel shows
+      # the real commit message rather than "Merge <sha> into <base>".
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Setup
         uses: ./.github/setup
@@ -88,7 +92,9 @@ jobs:
           COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
           COMMIT_REF: ${{ github.event.pull_request.head.ref }}
         run: |
+          commit_message="$(git log -1 --pretty=%s)"
           url="$(pnpm dlx vercel@${{ env.VERCEL_CLI_VERSION }} deploy --prebuilt \
+            --meta "githubCommitMessage=$commit_message" \
             --meta "githubCommitSha=$COMMIT_SHA" \
             --meta "githubCommitRef=$COMMIT_REF")"
           echo "url=$url" >> "$GITHUB_OUTPUT"
