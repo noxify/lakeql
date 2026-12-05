@@ -6,9 +6,10 @@ name: Vercel Preview
 # that pull request redeploys it as long as the label stays set.
 # Labels: `preview` deploys docs and editor, `preview:docs` and `preview:editor`
 # deploy a single app.
+# When the pull request is merged or closed, its preview deployments are removed.
 on:
   pull_request:
-    types: [labeled, synchronize, reopened]
+    types: [labeled, synchronize, reopened, closed]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
@@ -29,7 +30,7 @@ jobs:
     name: Preview (${{ matrix.app }})
     # Skip forks (no access to secrets), other labels, and pull requests without the label.
     if: >-
-      github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'preview') || contains(github.event.pull_request.labels.*.name, format('preview:{0}', matrix.app))) && (github.event.action != 'labeled' || github.event.label.name == 'preview' || github.event.label.name == format('preview:{0}', matrix.app))
+      github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'preview') || contains(github.event.pull_request.labels.*.name, format('preview:{0}', matrix.app))) && (github.event.action != 'labeled' || github.event.label.name == 'preview' || github.event.label.name == format('preview:{0}', matrix.app))
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -110,3 +111,68 @@ jobs:
                 body,
               });
             }
+
+  cleanup:
+    name: Remove preview (${{ matrix.app }})
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [docs, editor]
+    env:
+      VERCEL_PROJECT_ID: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_PROJECT_ID || secrets.VERCEL_EDITOR_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_DEPLOYMENT_TOKEN || secrets.VERCEL_EDITOR_DEPLOYMENT_TOKEN }}
+    steps:
+      # Only pnpm is needed to run the Vercel CLI, no dependency install.
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - name: Find preview comment
+        id: find
+        uses: actions/github-script@v9
+        env:
+          APP: ${{ matrix.app }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const identifier = `<!-- lakeql-vercel-preview-${process.env.APP} -->`;
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const existing = comments.find((comment) => comment.body?.includes(identifier));
+            const url = existing?.body?.match(/https:\/\/[\w.-]+\.vercel\.app/u)?.[0] ?? "";
+
+            core.setOutput("url", url);
+            core.setOutput("comment_id", existing?.id ?? "");
+
+      - name: Remove deployment
+        if: steps.find.outputs.url != ''
+        env:
+          PREVIEW_URL: ${{ steps.find.outputs.url }}
+        run: pnpm dlx vercel@${{ env.VERCEL_CLI_VERSION }} remove "$PREVIEW_URL" --confirm-name "$PREVIEW_URL"
+
+      - name: Update preview comment
+        if: steps.find.outputs.url != ''
+        uses: actions/github-script@v9
+        env:
+          APP: ${{ matrix.app }}
+          COMMENT_ID: ${{ steps.find.outputs.comment_id }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const app = process.env.APP;
+            await github.rest.issues.updateComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              comment_id: Number(process.env.COMMENT_ID),
+              body: [
+                `<!-- lakeql-vercel-preview-${app} -->`,
+                `### Vercel preview: \`${app}\``,
+                "",
+                "_Preview removed because the pull request was closed._",
+              ].join("\n"),
+            });
