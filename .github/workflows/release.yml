@@ -23,8 +23,13 @@ jobs:
       - name: Setup
         uses: ./.github/setup
 
+      # The Turborepo remote cache token is only passed to the build step, not to the
+      # publish step below.
       - name: Build packages
         run: pnpm build:pkg
+        env:
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
 
       - name: Version & publish packages
         run: pnpm tegami ci
