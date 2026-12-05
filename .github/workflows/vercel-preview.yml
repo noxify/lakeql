@@ -1,0 +1,112 @@
+name: Vercel Preview
+
+# Preview deployments are opt-in. The Vercel Git integration only deploys `main`
+# (see `git.deploymentEnabled` in apps/*/vercel.json). Add the `preview` label to
+# a pull request to build and deploy it with the Vercel CLI; every later push to
+# that pull request redeploys it as long as the label stays set.
+# Labels: `preview` deploys docs and editor, `preview:docs` and `preview:editor`
+# deploy a single app.
+on:
+  pull_request:
+    types: [labeled, synchronize, reopened]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  FORCE_COLOR: 3
+  TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+  VERCEL_CLI_VERSION: 68.6.0
+
+jobs:
+  deploy:
+    name: Preview (${{ matrix.app }})
+    # Skip forks (no access to secrets), other labels, and pull requests without the label.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'preview') || contains(github.event.pull_request.labels.*.name, format('preview:{0}', matrix.app))) && (github.event.action != 'labeled' || github.event.label.name == 'preview' || github.event.label.name == format('preview:{0}', matrix.app))
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [docs, editor]
+    env:
+      VERCEL_PROJECT_ID: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_PROJECT_ID || secrets.VERCEL_EDITOR_PROJECT_ID }}
+      # One scoped token per project. It is also used for the Turbo Remote Cache.
+      VERCEL_TOKEN: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_DEPLOYMENT_TOKEN || secrets.VERCEL_EDITOR_DEPLOYMENT_TOKEN }}
+      TURBO_TOKEN: ${{ matrix.app == 'docs' && secrets.VERCEL_DOCS_DEPLOYMENT_TOKEN || secrets.VERCEL_EDITOR_DEPLOYMENT_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup
+        uses: ./.github/setup
+
+      # Run from the repository root: the project's Root Directory comes from the pulled settings.
+      - name: Pull Vercel environment
+        run: pnpm dlx vercel@${{ env.VERCEL_CLI_VERSION }} pull --yes --environment=preview
+
+      - name: Build workspace packages
+        run: pnpm build:pkg
+
+      - name: Build
+        run: pnpm dlx vercel@${{ env.VERCEL_CLI_VERSION }} build
+
+      - name: Deploy
+        id: deploy
+        env:
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+          COMMIT_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          url="$(pnpm dlx vercel@${{ env.VERCEL_CLI_VERSION }} deploy --prebuilt \
+            --meta "githubCommitSha=$COMMIT_SHA" \
+            --meta "githubCommitRef=$COMMIT_REF")"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Post or update preview comment
+        uses: actions/github-script@v9
+        env:
+          APP: ${{ matrix.app }}
+          PREVIEW_URL: ${{ steps.deploy.outputs.url }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const app = process.env.APP;
+            const url = process.env.PREVIEW_URL;
+            const sha = context.payload.pull_request.head.sha;
+            const identifier = `<!-- lakeql-vercel-preview-${app} -->`;
+            const body = [
+              identifier,
+              `### Vercel preview: \`${app}\``,
+              "",
+              url,
+              "",
+              `_commit: [\`${sha.slice(0, 7)}\`](https://github.com/${context.repo.owner}/${context.repo.repo}/commit/${sha})_`,
+            ].join("\n");
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const existing = comments.find((comment) => comment.body?.includes(identifier));
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
