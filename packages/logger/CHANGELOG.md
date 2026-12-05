@@ -1,3 +1,9 @@
+## @lakeql/logger@2.0.0
+
+### Released with LakeQL 2.0
+
+This package has no changes of its own. It is released as 2.0.0 so all `@lakeql/*` packages share one version. See the changelog of `@lakeql/cli` for the 2.0 changes and the upgrade steps.
+
 ## @lakeql/logger@1.0.1
 
 ### Package metadata and publishing

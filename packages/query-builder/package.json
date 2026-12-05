@@ -1,6 +1,6 @@
 {
   "name": "@lakeql/query-builder",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "Kysely-based SQL query builder that translates GraphQL queries into adapter SQL",
   "keywords": [
     "graphql",
