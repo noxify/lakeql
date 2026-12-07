@@ -26,15 +26,19 @@ export interface ReadValidationConfig {
  * query construction.
  *
  * Rules:
- * - `page`: finite integer ≥ 1.
- * - `perPage`: finite integer between 1 and `config.maxPerPage`
+ * - `page`: safe integer ≥ 1 whose offset `(page - 1) * perPage` is also a
+ *   safe integer.
+ * - `perPage`: integer between 1 and `config.maxPerPage`
  *   (default {@link DEFAULT_MAX_PER_PAGE}).
+ * - `config.maxPerPage` (when present): safe integer ≥ 1.
  * - `sorting` (when present): must be an array.
  *
  * @param paging - One-based page number, page size, and optional sorting.
  * @param config - Optional validation limits (e.g. `maxPerPage`).
  * @throws {DataSourceValidationError} When any value is out of range or of the
  *   wrong shape.
+ * @throws {RangeError} When `config.maxPerPage` is not a positive safe integer.
+ *   This is a configuration fault, not caller input.
  */
 export function validatePaging(
   paging: {
@@ -46,7 +50,12 @@ export function validatePaging(
 ): void {
   const maxPerPage = config?.maxPerPage ?? DEFAULT_MAX_PER_PAGE
 
-  if (!Number.isInteger(paging.page) || paging.page < 1) {
+  if (!Number.isSafeInteger(maxPerPage) || maxPerPage < 1) {
+    throw new RangeError(
+      `Invalid maxPerPage value: ${maxPerPage}. Must be a positive safe integer.`
+    )
+  }
+  if (!Number.isSafeInteger(paging.page) || paging.page < 1) {
     throw new DataSourceValidationError(
       `Invalid page value: ${paging.page}. Must be a positive integer.`,
       { field: "page", value: paging.page }
@@ -64,6 +73,12 @@ export function validatePaging(
     throw new DataSourceValidationError(
       `Invalid perPage value: ${paging.perPage}. Must not exceed ${maxPerPage}.`,
       { field: "perPage", value: paging.perPage }
+    )
+  }
+  if (!Number.isSafeInteger((paging.page - 1) * paging.perPage)) {
+    throw new DataSourceValidationError(
+      `Invalid page value: ${paging.page}. The offset for perPage ${paging.perPage} is too large.`,
+      { field: "page", value: paging.page }
     )
   }
 

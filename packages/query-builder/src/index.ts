@@ -7,8 +7,19 @@
  */
 import type { EndpointFieldNode } from "@lakeql/datasource"
 import { rejectControlCharsInValue } from "@lakeql/datasource"
-import type { FieldNode, GraphQLResolveInfo, SelectionNode } from "graphql"
-import { GraphQLError } from "graphql"
+import type {
+  FieldNode,
+  FragmentDefinitionNode,
+  GraphQLResolveInfo,
+  SelectionNode,
+} from "graphql"
+import {
+  GraphQLError,
+  GraphQLIncludeDirective,
+  GraphQLSkipDirective,
+  Kind,
+  getDirectiveValues,
+} from "graphql"
 import type {
   BinaryOperator,
   ExpressionBuilder,
@@ -751,41 +762,143 @@ export interface GetSelectFieldProps {
 }
 
 /**
+ * Tells whether `@skip` or `@include` removes a selection.
+ *
+ * @param selection - The selection to check.
+ * @param variableValues - The coerced operation variables.
+ * @returns True when the selection is left out of the result.
+ */
+function isExcluded(
+  selection: SelectionNode,
+  variableValues: GraphQLResolveInfo["variableValues"] | undefined
+): boolean {
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+  if (!selection.directives?.length) {
+    return false
+  }
+  if (
+    getDirectiveValues(GraphQLSkipDirective, selection, variableValues)?.if ===
+    true
+  ) {
+    return true
+  }
+  return (
+    getDirectiveValues(GraphQLIncludeDirective, selection, variableValues)
+      ?.if === false
+  )
+}
+
+/** A field found by {@link collectFields}. */
+interface CollectedField {
+  field: FieldNode
+  /** True when the field comes from a fragment or a repeated `nodes`. */
+  merged: boolean
+}
+
+/**
+ * Flattens selections into their fields. Fragment spreads and inline fragments
+ * are replaced by the fields they select, and excluded selections are dropped.
+ *
+ * @param selections - The selections to flatten.
+ * @param info - The resolve info that owns the fragments and variables.
+ * @param spreading - Names of the fragments being expanded, to stop cycles.
+ * @param merged - Whether the selections come from a fragment.
+ * @returns The fields in document order.
+ */
+function collectFields(
+  selections: readonly SelectionNode[],
+  info: GraphQLResolveInfo,
+  spreading: ReadonlySet<string> = new Set(),
+  merged = false
+): CollectedField[] {
+  return selections.flatMap((selection) => {
+    if (
+      isExcluded(
+        selection,
+        info.variableValues as GraphQLResolveInfo["variableValues"] | undefined
+      )
+    ) {
+      return []
+    }
+    if (selection.kind === Kind.FIELD) {
+      return [{ field: selection, merged }]
+    }
+    if (selection.kind === Kind.INLINE_FRAGMENT) {
+      return collectFields(
+        selection.selectionSet.selections,
+        info,
+        spreading,
+        true
+      )
+    }
+    const name = selection.name.value
+    const fragment = info.fragments[name] as FragmentDefinitionNode | undefined
+    if (fragment === undefined || spreading.has(name)) {
+      return []
+    }
+    return collectFields(
+      fragment.selectionSet.selections,
+      info,
+      new Set([...spreading, name]),
+      true
+    )
+  })
+}
+
+/**
  * Extracts selected field names from a GraphQL resolve info object.
  *
+ * Fragment spreads and inline fragments are followed through
+ * `info.fragments`, `@skip` and `@include` are honored with the operation
+ * variables, `__typename` is left out, and repeated `nodes` selections are
+ * merged. A field selected more than once through these constructs is listed
+ * once.
+ *
  * @returns An array of field names to use as SELECT columns.
+ * @throws {GraphQLError} When `withNodes` is set and no `nodes` selection is left.
  */
 export function getSelectFields({
   graphqlInfo,
   withNodes = false,
 }: GetSelectFieldProps): string[] {
   return graphqlInfo.fieldNodes.flatMap((fieldNode) => {
-    const baseSelections = fieldNode.selectionSet?.selections as SelectionNode[]
+    const baseSelections = fieldNode.selectionSet?.selections ?? []
 
-    let selections: SelectionNode[] = []
+    let fields: CollectedField[]
 
     if (withNodes) {
-      const nodesSelection = baseSelections.find(
-        (ele) => (ele as FieldNode).name.value === "nodes"
-      ) as FieldNode
+      const nodesFields = collectFields(baseSelections, graphqlInfo).filter(
+        ({ field }) => field.name.value === "nodes"
+      )
 
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-      if (!nodesSelection) {
+      if (nodesFields.length === 0) {
         throw new GraphQLError(
           "No fields to return defined. Please specify at least one field inside `nodes`.",
           // The caller can fix the selection, so it is a 400, not a 500.
           { extensions: { code: "BAD_USER_INPUT", http: { status: 400 } } }
         )
       }
-      selections = (nodesSelection.selectionSet?.selections ??
-        []) as SelectionNode[]
+      fields = nodesFields.flatMap(({ field: nodesField }, index) =>
+        collectFields(
+          nodesField.selectionSet?.selections ?? [],
+          graphqlInfo,
+          new Set(),
+          index > 0
+        )
+      )
     } else {
-      selections = (fieldNode.selectionSet?.selections ?? []) as SelectionNode[]
+      fields = collectFields(baseSelections, graphqlInfo)
     }
 
-    return selections.flatMap(
-      (selection) => (selection as FieldNode).name.value
-    )
+    const seen = new Set<string>()
+    return fields.flatMap(({ field, merged }) => {
+      const name = field.name.value
+      if (name === "__typename" || (merged && seen.has(name))) {
+        return []
+      }
+      seen.add(name)
+      return [name]
+    })
   })
 }
 

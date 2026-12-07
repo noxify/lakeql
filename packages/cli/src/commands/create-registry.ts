@@ -29,10 +29,15 @@ export default function configRegistryCommand() {
 export async function runConfigRegistryGeneration(cliOverride?: string) {
   const targetPath = await resolveSourcePath(cliOverride)
 
-  const configFiles = await globby("schemas/**/config.ts", {
+  const listedConfigFiles = await globby("schemas/**/config.ts", {
     cwd: targetPath,
     onlyFiles: true,
   })
+  // The listing order depends on the file system; sort by UTF-8 bytes of the
+  // posix path so the registry is the same on every OS.
+  const configFiles = listedConfigFiles.toSorted((a, b) =>
+    Buffer.compare(Buffer.from(a), Buffer.from(b))
+  )
 
   // generate the query schema
   const generatedConfigRegistry = generateConfigRegistry({
