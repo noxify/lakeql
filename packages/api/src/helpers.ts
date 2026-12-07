@@ -10,6 +10,18 @@ import { DataSourceGraphQLError } from "./data-source-graphql-error"
 export type { PermissionFields } from "./types"
 
 /**
+ * Whether the error is the storage write pipeline's `cleanup` failure: the
+ * write is committed and only the delete of old files failed. Matched by shape
+ * because the api does not depend on `@lakeql/storage`.
+ */
+const isCommittedCleanupFailure = (error: unknown): boolean =>
+  error instanceof Error &&
+  error.name === "WritePipelineError" &&
+  "phase" in error &&
+  error.phase === "cleanup" &&
+  "committed" in error &&
+  error.committed === true
+/**
  * Translates an error caught in a resolver into a `GraphQLError`.
  *
  * A `DataSourceError` becomes a {@link DataSourceGraphQLError}: the client
@@ -17,7 +29,9 @@ export type { PermissionFields } from "./types"
  * engine message. A `GraphQLError` is re-thrown unchanged. A
  * `DataSourceValidationError` (invalid paging, for
  * example) becomes a 400 {@link BadUserInputError} with its message, because
- * the caller can fix it. Any other error is re-thrown as a 500 `UNKNOWN`
+ * the caller can fix it. A committed write whose old-file cleanup failed
+ * (`WritePipelineError`, phase `cleanup`) becomes a 500 `WRITE_CLEANUP_FAILED`
+ * error that tells the caller not to resend. Any other error is re-thrown as a 500 `UNKNOWN`
  * `GraphQLError` that keeps it as `cause`, so masked errors (the
  * default) show the client only "Unexpected error.".
  *
@@ -42,6 +56,18 @@ export const handleErrorResponse = (error: unknown): never => {
     })
   }
 
+  if (isCommittedCleanupFailure(error)) {
+    // No cause or originalError, so the masked-errors setting passes it through.
+    throw new GraphQLError(
+      "Data written, old files could not be removed. Do not resend.",
+      {
+        extensions: {
+          code: "WRITE_CLEANUP_FAILED",
+          http: { status: 500 },
+        },
+      }
+    )
+  }
   // Non-DataSourceError: wrap as a generic internal error
   const message = error instanceof Error ? error.message : "Unknown exception"
   throw new GraphQLError(message, {

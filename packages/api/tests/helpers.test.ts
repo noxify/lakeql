@@ -155,6 +155,35 @@ describe(handleErrorResponse, () => {
     })
   })
 
+  it("tells the client a committed write only failed its cleanup, with status 500", () => {
+    // The api does not depend on @lakeql/storage, so the error is matched by shape.
+    const error = Object.assign(new Error("delete boom"), {
+      name: "WritePipelineError",
+      phase: "cleanup",
+      committed: true,
+    })
+    const err = getGraphQLError(() => handleErrorResponse(error))
+    expect(err.message).toBe(
+      "Data written, old files could not be removed. Do not resend."
+    )
+    expect(err.extensions).toStrictEqual({
+      code: "WRITE_CLEANUP_FAILED",
+      http: { status: 500 },
+    })
+    // Without an originalError, Yoga does not mask it.
+    expect(err.originalError).toBeUndefined()
+  })
+
+  it("keeps a failed write phase of a WritePipelineError as UNKNOWN", () => {
+    const error = Object.assign(new Error("upload boom"), {
+      name: "WritePipelineError",
+      phase: "upload",
+      committed: false,
+    })
+    const err = getGraphQLError(() => handleErrorResponse(error))
+    expect(err.extensions.code).toBe("UNKNOWN")
+  })
+
   it("wraps non-DataSourceError as UNKNOWN with status 500", () => {
     const err = getGraphQLError(() => handleErrorResponse(new Error("boom")))
     expect(err.message).toBe("boom")
