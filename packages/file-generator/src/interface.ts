@@ -4,8 +4,10 @@ import ts from "typescript"
 import { exportedInterface, propertySignature, typeRef } from "./ast-builders"
 
 export function generateInterface(models: Record<string, ModelResponse>) {
-  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-  const rootModel = Object.values(models).find((model) => model.root === true)!
+  const rootModel = Object.values(models).find((model) => model.root === true)
+  if (!rootModel) {
+    throw new Error("generateInterface requires exactly one root model")
+  }
 
   /**
    * Definition generated via https://ts-ast-viewer.com/

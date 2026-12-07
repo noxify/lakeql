@@ -68,7 +68,7 @@ With `--source-path`, the command does not read `lakeql.config.ts` and checks no
 | `ENDPOINT_UNSUPPORTED_VERSION` | The definition's `version` is not `"2.0"`. |
 | `ENDPOINT_DUPLICATE_FIELDS` | Two fields share a name or an effective column at one level. |
 | `ENDPOINT_RESERVED_NAME_COLLISION` | A field uses the name of a derived auto-fill companion column. |
-| `ENDPOINT_VALIDATION_FAILED` | Any other validation issue. The details list every issue. |
+| `ENDPOINT_VALIDATION_FAILED` | Any other validation issue, such as a validation that does not fit its field type or an endpoint without a filterable field. The details list every issue. |
 
 When a definition has several issues, the code follows the kind of the first issue and the details list all of them. Validation runs before the command deletes anything, so a failure leaves an existing output folder untouched. For the codes of `pull`, see [Naming and validation](/docs/cli/commands/pull#naming-and-validation).
 

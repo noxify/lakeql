@@ -69,6 +69,14 @@ Each entry in `validations` is one of six kinds:
 | `max` | `{ "type": "max", "value": number }` | Maximum numeric value or length. |
 | `regex` | `{ "type": "regex", "pattern": string }` | Validates against a custom pattern. |
 
+A validation must fit the type of its field, or the definition fails validation:
+
+- `email`, `url`, `uuid` and `regex` are valid only on `String` fields.
+- `min` and `max` are valid on `String` fields, where they bound the length, and on `Integer` and `Float` fields, where they bound the value.
+- `Boolean`, `Date`, `DateTime`, `Object` and `Array` fields take no validations.
+- `min` must not be greater than `max`.
+- A bound on an `Integer` field must be a whole number. A `Float` field accepts fractions.
+
 ```json
 {
   "name": "contactEmail",
