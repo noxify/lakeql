@@ -50,6 +50,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@lakeql/datasource": "workspace:*",
     "hyparquet-writer": "0.18.2"
   },
   "devDependencies": {

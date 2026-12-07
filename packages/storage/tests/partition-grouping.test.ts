@@ -1,3 +1,4 @@
+import { parseISODate } from "@lakeql/parquet"
 import { describe, expect, vi, it } from "vitest"
 
 // oxlint-disable vitest/prefer-import-in-mock -- vi.mock factories use inline definitions per project convention
@@ -10,7 +11,7 @@ vi.mock("node:crypto", async () => ({
 }))
 
 // oxlint-disable-next-line import/first -- vi.mock must precede imports per vitest design
-import { parseISODate, PartitionFieldError } from "../src/write-pipeline"
+import { PartitionFieldError } from "../src/write-pipeline"
 
 describe(parseISODate, () => {
   it("parses valid ISO date (YYYY-MM-DD)", () => {
