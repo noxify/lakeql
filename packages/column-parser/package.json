@@ -49,9 +49,6 @@
     "dev": "tsdown --watch",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": {
-    "json-column-parser": "2.0.0"
-  },
   "devDependencies": {
     "@lakeql/tsconfig": "workspace:*",
     "@types/node": "24.19.2",

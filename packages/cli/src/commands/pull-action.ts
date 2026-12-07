@@ -1,8 +1,9 @@
 // oxlint-disable no-await-in-loop
 import path from "node:path"
 
-import { parseColumns } from "@lakeql/column-parser"
+import { parseColumnsWithIssues } from "@lakeql/column-parser"
 import type { DataSource } from "@lakeql/datasource"
+import { warning } from "@lakeql/logger/console"
 import { validateEndpointDefinition } from "@lakeql/schema-generator/endpoint-schema"
 
 import type { SkippedPullTable } from "@/commands/skipped-tables"
@@ -113,9 +114,18 @@ export async function executePull(params: PullActionParams): Promise<void> {
         description: col.description ?? "",
       }))
 
-      const parsedColumns = parseColumns(columnRecords)
+      const { columns: parsedColumns, unreadable } =
+        parseColumnsWithIssues(columnRecords)
 
       const qualifiedName = `${catalog}.${schema}.${table}`
+      for (const column of unreadable) {
+        // oxlint-disable-next-line no-console
+        console.log(
+          warning(
+            `Table "${qualifiedName}": cannot read the type "${column.type}" of column "${column.name}"; the field is generated as String.`
+          )
+        )
+      }
       let definition: EndpointDefinitionFormat
       try {
         definition = columnsToDefinition({
@@ -125,6 +135,7 @@ export async function executePull(params: PullActionParams): Promise<void> {
           parsedColumns,
           typeMapper: dataSource.typeMapper,
           dataSource: dataSourceName,
+          unreadableColumns: unreadable.map((column) => column.name),
         })
       } catch (error) {
         if (error instanceof PullNamingError) {

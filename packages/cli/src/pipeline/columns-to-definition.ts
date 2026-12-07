@@ -141,20 +141,22 @@ function jsonArrayToItemDefinition(
  * @param columns - Map of column name to parsed column type.
  * @param typeMapper - Adapter-specific mapper for primitive engine types.
  * @param topLevel - Whether the columns are the top-level fields of the table.
+ * @param stringColumns - Top-level columns whose type could not be parsed;
+ *   they become String fields without asking the mapper.
  */
 function objectToFieldDefinitions(
   columns: Record<string, JSONType>,
   typeMapper: TypeMapper,
-  topLevel = false
+  topLevel = false,
+  stringColumns: ReadonlySet<string> = new Set()
 ): FieldDefinition[] {
   const usedNames = new Map<string, string>()
-  return Object.entries(columns).map(([columnName, columnType]) =>
-    jsonTypeToFieldDefinition(
-      nameColumn(columnName, usedNames, topLevel),
-      columnType,
-      typeMapper
-    )
-  )
+  return Object.entries(columns).map(([columnName, columnType]) => {
+    const naming = nameColumn(columnName, usedNames, topLevel)
+    return topLevel && stringColumns.has(columnName)
+      ? { ...naming, type: "String" }
+      : jsonTypeToFieldDefinition(naming, columnType, typeMapper)
+  })
 }
 
 /**
@@ -170,6 +172,8 @@ function objectToFieldDefinitions(
  * @param options.typeMapper - Adapter-specific type mapper (`dataSource.typeMapper`).
  * @param options.dataSource - Configured data-source name the table was pulled
  *   from. Recorded in the definition so regenerating `endpoint.ts` keeps it.
+ * @param options.unreadableColumns - Names of columns whose type the parser
+ *   could not read; they become String fields.
  * @returns An endpoint definition. Each field's `name` is the column
  *   sanitized for the API; `column` is set only when it differs. The result is
  *   not validated.
@@ -183,9 +187,17 @@ export function columnsToDefinition(options: {
   parsedColumns: Record<string, JSONType>
   typeMapper: TypeMapper
   dataSource?: string
+  unreadableColumns?: readonly string[]
 }): EndpointDefinitionFormat {
-  const { tableName, catalog, schema, parsedColumns, typeMapper, dataSource } =
-    options
+  const {
+    tableName,
+    catalog,
+    schema,
+    parsedColumns,
+    typeMapper,
+    dataSource,
+    unreadableColumns = [],
+  } = options
 
   return {
     version: ENDPOINT_SCHEMA_VERSION,
@@ -193,7 +205,12 @@ export function columnsToDefinition(options: {
     tableName,
     catalog,
     schema,
-    fields: objectToFieldDefinitions(parsedColumns, typeMapper, true),
+    fields: objectToFieldDefinitions(
+      parsedColumns,
+      typeMapper,
+      true,
+      new Set(unreadableColumns)
+    ),
     mutation: false,
   }
 }

@@ -77,6 +77,35 @@ describe(executePull, () => {
     )
   })
 
+  it("warns about a column type it cannot read and generates a String field", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {})
+    const skipped: SkippedPullTable[] = []
+    await executePull(
+      makePullParams(["unreadable"], skipped, () =>
+        Promise.resolve([
+          { name: "broken", type: "bigint)" },
+          { name: "ok", type: "bigint" },
+        ])
+      )
+    )
+    const output = log.mock.calls.flat().join("\n")
+    log.mockRestore()
+    expect(output).toContain("hive.analytics.unreadable")
+    expect(output).toContain('"broken"')
+    expect(output).toContain("bigint)")
+    expect(skipped).toStrictEqual([])
+    expect(mockGenerateEndpoint).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        definition: expect.objectContaining({
+          fields: [
+            { name: "broken", type: "String" },
+            { name: "ok", type: "Integer" },
+          ],
+        }),
+      })
+    )
+  })
+
   it("records the pulled data source in the definition", async () => {
     await executePull({
       ...makePullParams(["good"], []),
