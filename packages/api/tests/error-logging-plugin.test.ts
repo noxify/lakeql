@@ -28,11 +28,12 @@ function fakeLogger() {
 function runWithErrors(
   plugin: ReturnType<typeof createErrorLoggingPlugin>,
   errors: GraphQLError[],
-  contextValue: Record<string, unknown> = {}
+  contextValue: Record<string, unknown> = {},
+  operationName?: string
 ): void {
   // onExecute returns the { onExecuteDone } hook object.
   const hooks = (plugin.onExecute as (args: unknown) => unknown)({
-    args: { contextValue },
+    args: { contextValue, operationName },
   }) as {
     onExecuteDone: (payload: { result: { errors: GraphQLError[] } }) => void
   }
@@ -86,6 +87,16 @@ describe(createErrorLoggingPlugin, () => {
 
     expect(onError).toHaveBeenCalledWith(
       expect.objectContaining({ error: err, dataSourceError: dsError })
+    )
+  })
+
+  it("passes the request's operationName to the onError hook", () => {
+    const { logger } = fakeLogger()
+    const onError = vi.fn<(context: unknown) => void>()
+    const plugin = createErrorLoggingPlugin(logger, onError)
+    runWithErrors(plugin, [new GraphQLError("boom")], {}, "MyOp")
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ operationName: "MyOp" })
     )
   })
 
