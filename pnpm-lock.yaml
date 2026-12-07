@@ -1030,18 +1030,12 @@ importers:
 
   packages/logger:
     dependencies:
-      '@loglayer/plugin-redaction':
-        specifier: 4.1.0
-        version: 4.1.0
       '@loglayer/transport-winston':
         specifier: 3.3.0
         version: 3.3.0(winston@3.19.0)
       '@t3-oss/env-core':
         specifier: 0.13.11
         version: 0.13.11(typescript@6.0.3)(valibot@1.4.2(typescript@6.0.3))(zod@4.6.7)
-      fast-redact:
-        specifier: 3.5.0
-        version: 3.5.0
       kleur:
         specifier: 4.1.5
         version: 4.1.5
@@ -1064,9 +1058,6 @@ importers:
       '@lakeql/vitest-config':
         specifier: workspace:*
         version: link:../../tooling/vitest
-      '@types/fast-redact':
-        specifier: 3.0.4
-        version: 3.0.4
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
@@ -2644,10 +2635,6 @@ packages:
     resolution: {integrity: sha512-tkiKKa5yBnWqCLUWFZraNAotaHxGlb8yqTUpYS1o5Qv3XeTPoNkI87oDwI8V8m63yvKLPrXsZtNas2pIiFldCQ==}
     engines: {node: '>=18'}
 
-  '@loglayer/plugin-redaction@4.1.0':
-    resolution: {integrity: sha512-FXECl72ZwpjDe2xjk7DaJ1VQmPYxy8Lc+UOBoi5jDE+Zh2cUIvSxf79DyAeX7qBgAPAWGc68SWEmfpf3saLlVQ==}
-    engines: {node: '>=18'}
-
   '@loglayer/plugin@3.3.0':
     resolution: {integrity: sha512-qSEgukxOXrQsUPPUbcrOBGymowBfobTK+vC3+eDRx1dEqlhCl1YxTn8zIJjQKV+nZJyCRTzgPTvEfvceFO+QnQ==}
     engines: {node: '>=18'}
@@ -3724,9 +3711,6 @@ packages:
   '@types/estree@1.0.9':
     resolution: {integrity: sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg==}
 
-  '@types/fast-redact@3.0.4':
-    resolution: {integrity: sha512-tgGJaXucrCH4Yx2l/AI6e/JQksZhKGIQsVwBMTh+nxUhQDv5tXScTs5DHTw+qSKDXnHL2dTAh1e2rd5pcFQyNQ==}
-
   '@types/hast@3.0.5':
     resolution: {integrity: sha512-rp/ezSWaD1m44dPKICGhiskI13nVr7qTloFwDa/IYkhhf5nzwP+zIQcIJh3WIFSBOy/H1PzB40jPjMDksN4F+g==}
 
@@ -4676,10 +4660,6 @@ packages:
 
   fast-ignore@2.0.0:
     resolution: {integrity: sha512-41OOPBgTDyVjF2oytGXvmqm56a38znzWLTQhvD3gp3FPCs37+j7qYjWDnL2WEA0P/Z80W53MKAXNJxc0JT8Tpw==}
-
-  fast-redact@3.5.0:
-    resolution: {integrity: sha512-dwsoQlS7h9hMeYUq1W++23NDcBLV4KqONnITDV9DjfS3q1SgDGVrBdvvTLUotWtPSD7asWDV9/CmsZPy8Hf70A==}
-    engines: {node: '>=6'}
 
   fast-string-truncated-width@3.0.3:
     resolution: {integrity: sha512-0jjjIEL6+0jag3l2XWWizO64/aZVtpiGE3t0Zgqxv0DPuxiMjvB3M24fCyhZUO4KomJQPj3LTSUnDP3GpdwC0g==}
@@ -8428,11 +8408,6 @@ snapshots:
     dependencies:
       '@loglayer/shared': 4.4.0
 
-  '@loglayer/plugin-redaction@4.1.0':
-    dependencies:
-      '@loglayer/plugin': 3.3.0
-      fast-redact: 3.5.0
-
   '@loglayer/plugin@3.3.0':
     dependencies:
       '@loglayer/shared': 4.4.0
@@ -9266,8 +9241,6 @@ snapshots:
       '@types/estree': 1.0.9
 
   '@types/estree@1.0.9': {}
-
-  '@types/fast-redact@3.0.4': {}
 
   '@types/hast@3.0.5':
     dependencies:
@@ -10245,8 +10218,6 @@ snapshots:
     dependencies:
       grammex: 3.1.13
       string-escape-regex: 1.0.1
-
-  fast-redact@3.5.0: {}
 
   fast-string-truncated-width@3.0.3: {}
 

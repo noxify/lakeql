@@ -49,7 +49,6 @@ const mocks = vi.hoisted(() => {
     MockWinstonTransport,
     createWinstonLogger: vi.fn<() => MockResult>(() => ({})),
     format,
-    redactionPlugin: vi.fn<() => MockResult>(() => ({})),
   }
 })
 
@@ -85,16 +84,6 @@ vi.mock(import("@loglayer/transport-winston"), async (importOriginal) => {
     ...actual,
     WinstonTransport:
       mocks.MockWinstonTransport as unknown as typeof actual.WinstonTransport,
-  }
-})
-
-vi.mock(import("@loglayer/plugin-redaction"), async (importOriginal) => {
-  const actual = await importOriginal()
-
-  return {
-    ...actual,
-    redactionPlugin:
-      mocks.redactionPlugin as unknown as typeof actual.redactionPlugin,
   }
 })
 
