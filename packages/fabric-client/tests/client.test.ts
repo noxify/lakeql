@@ -345,14 +345,24 @@ describe(FabricClient, () => {
       )
     })
 
-    it("retries a ConnectionError that carries a network error code", async () => {
+    it("retries a ConnectionError shaped like the real mssql/tedious one", async () => {
       let calls = 0
       mockState.queryImpl = () => {
         calls += 1
         if (calls === 1) {
+          // mssql: code ESOCKET, driver error in originalError; tedious: code
+          // ESOCKET with the socket error (ECONNREFUSED) as its cause.
+          const socketError = Object.assign(new Error("connect ECONNREFUSED"), {
+            code: "ECONNREFUSED",
+          })
+          const tediousError = Object.assign(new Error("Failed to connect"), {
+            code: "ESOCKET",
+            cause: socketError,
+          })
           return Promise.reject(
-            Object.assign(new mocks.ConnectionError("socket closed"), {
-              code: "ECONNRESET",
+            Object.assign(new mocks.ConnectionError("Failed to connect"), {
+              code: "ESOCKET",
+              originalError: tediousError,
             })
           )
         }
@@ -362,6 +372,24 @@ describe(FabricClient, () => {
 
       await expect(client.query({ sql: "SELECT 1" })).resolves.toStrictEqual([])
       expect(calls).toBe(2)
+    })
+
+    it("does not retry a ConnectionError without a network code", async () => {
+      let calls = 0
+      mockState.queryImpl = () => {
+        calls += 1
+        return Promise.reject(
+          Object.assign(new mocks.ConnectionError("Login failed"), {
+            code: "ELOGIN",
+          })
+        )
+      }
+      const client = new FabricClient(bearerProps(), { initialDelay: 0 })
+
+      await expect(client.query({ sql: "SELECT 1" })).rejects.toThrow(
+        "Connection error"
+      )
+      expect(calls).toBe(1)
     })
 
     it("wraps unknown errors as FabricClientError", async () => {
