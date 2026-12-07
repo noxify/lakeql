@@ -5,6 +5,15 @@ export interface JsonSchema {
   format?: string
   properties?: Record<string, JsonSchema>
   items?: JsonSchema
+  /**
+   * Required property names, or `true` to require every property.
+   *
+   * A required property whose `type` also lists `"null"` (for example
+   * `["string", "null"]`) is still written as an OPTIONAL column: the
+   * nullable type wins over `required`. A required property with a
+   * non-nullable type is a REQUIRED column, and a missing or `null` value
+   * for it fails the write.
+   */
   required?: string[] | boolean
 }
 

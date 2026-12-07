@@ -7,7 +7,7 @@ description: The two writeConfig shapes the Trino adapter supports — INSERT an
 The Trino adapter offers two write strategies, selected by the data source's `writeConfig`:
 
 - **Storage** (default) serializes records, uploads them to object storage, and registers them through Hive DDL. Select it when `strategy` is `"storage"` or omitted.
-- **INSERT** writes via `INSERT INTO` with no object storage. Select it with `strategy: "insert"`. It supports batching (`batchSize`), optional `autoCreateTable`, and `tableProperties`.
+- **INSERT** writes via `INSERT INTO` with no object storage. Select it with `strategy: "insert"`. It supports batching (`batchSize`) and optional `autoCreateTable`. The `tableProperties` option is not supported yet, and a config that sets it is rejected.
 
 ## Matching the endpoint
 
