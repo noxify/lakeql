@@ -168,4 +168,43 @@ export default [
       await expect(import(pathToFileURL(configPath).href)).rejects.toThrow()
     })
   })
+  describe("duplicate tables", () => {
+    it("rejects a table listed twice in one entry", () => {
+      expect(() =>
+        validateBulkPullConfig([
+          { dataSource: "trino", schema: "s1", tables: ["t", "u", "t"] },
+        ])
+      ).toThrow(/is listed more than once/u)
+    })
+
+    it("rejects the same table in two entries with the same coordinates", () => {
+      expect(() =>
+        validateBulkPullConfig([
+          { dataSource: "trino", catalog: "hive", schema: "s1", tables: ["t"] },
+          { dataSource: "trino", catalog: "hive", schema: "s1", tables: ["t"] },
+        ])
+      ).toThrow(/is listed more than once/u)
+    })
+
+    it("accepts the same table name under different coordinates", () => {
+      expect(
+        validateBulkPullConfig([
+          { dataSource: "trino", catalog: "hive", schema: "s1", tables: ["t"] },
+          { dataSource: "trino", catalog: "hive", schema: "s2", tables: ["t"] },
+          {
+            dataSource: "trino",
+            catalog: "iceberg",
+            schema: "s1",
+            tables: ["t"],
+          },
+          {
+            dataSource: "fabric",
+            catalog: "hive",
+            schema: "s1",
+            tables: ["t"],
+          },
+        ])
+      ).toHaveLength(4)
+    })
+  })
 })

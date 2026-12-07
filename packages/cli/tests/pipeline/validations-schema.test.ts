@@ -458,4 +458,31 @@ describe(generateValidationsSchema, () => {
     expect(output).toContain("metadata: z.object(")
     expect(output).toContain("homepage: z.string().url()")
   })
+
+  it.each([
+    ["min", -1, "min(-1)"],
+    ["max", -0.5, "max(-0.5)"],
+    ["min", -1e21, "min(-1e+21)"],
+    ["max", 1e21, "max(1e+21)"],
+  ] as const)(
+    "prints a %s bound of %s as a valid literal",
+    (type, value, call) => {
+      const fields: FieldDefinition[] = [
+        {
+          name: "n",
+          type: "Float",
+          options: { validations: [{ type, value }] },
+        },
+      ]
+      const result = generateValidationsSchema(fields)
+      expect(result).not.toBeNull()
+      const output = printNodes(result as ts.Node[])
+      expect(output).toContain(`z.number().${call}`)
+      const parsed = ts.transpileModule(output, {
+        reportDiagnostics: true,
+        compilerOptions: { target: ts.ScriptTarget.Latest },
+      })
+      expect(parsed.diagnostics).toHaveLength(0)
+    }
+  )
 })
