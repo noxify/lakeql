@@ -5,6 +5,10 @@ import { ADAPTERS, DEFAULT_DS_NAMES } from "../features/adapters"
 
 const VALID_ADAPTER_IDS = ADAPTERS.filter((a) => a.available).map((a) => a.id)
 
+const DS_NAME_REGEX = /^[a-z][a-z0-9_]*$/u
+const DS_NAME_MESSAGE =
+  "Must start with a letter and contain only lowercase letters, numbers, and underscores"
+
 export async function promptAdapters(): Promise<AdapterDefinition[]> {
   const result = await multiselect({
     message: "Which adapters do you want to use?",
@@ -80,8 +84,8 @@ export async function promptDataSourceNames(
         if (!value) {
           return "Name is required"
         }
-        if (!/^[a-z][a-z0-9_]*$/u.test(value)) {
-          return "Must start with a letter and contain only lowercase letters, numbers, and underscores"
+        if (!DS_NAME_REGEX.test(value)) {
+          return DS_NAME_MESSAGE
         }
       },
     })
@@ -106,6 +110,12 @@ export function resolveAdaptersFromFlag(ids: string[]): AdapterDefinition[] {
     process.exit(1)
   }
 
+  const duplicates = ids.filter((id, i) => ids.indexOf(id) !== i)
+  if (duplicates.length > 0) {
+    cancel(`Duplicate adapter(s): ${[...new Set(duplicates)].join(", ")}`)
+    process.exit(1)
+  }
+
   return ids
     .map((id) => ADAPTERS.find((a) => a.id === id))
     .filter((a): a is AdapterDefinition => a !== undefined && a.available)
@@ -122,6 +132,13 @@ export function resolveDsNamesFromFlag(
     process.exit(1)
   }
 
+  const invalid = names.filter((name) => !DS_NAME_REGEX.test(name))
+  if (invalid.length > 0) {
+    cancel(
+      `Invalid --ds-names entry ${invalid.map((name) => JSON.stringify(name)).join(", ")}. ${DS_NAME_MESSAGE}`
+    )
+    process.exit(1)
+  }
   const result: Record<string, string> = {}
   for (const [i, adapter] of adapters.entries()) {
     result[adapter.id] = names[i] ?? adapter.id
