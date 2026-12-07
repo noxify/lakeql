@@ -36,6 +36,14 @@ const DEFAULT_URI_SCHEME = "s3a://"
  */
 let autoDerivationWarned = false
 
+/** Counter that keeps retained shadow table names unique within one process. */
+let shadowSequence = 0
+
+function nextShadowSequence(): number {
+  shadowSequence += 1
+  return shadowSequence
+}
+
 /**
  * Resets the one-time auto-derivation warning flag. Exposed for tests to
  * assert the warning fires exactly once.
@@ -58,7 +66,8 @@ export interface HiveTableManagerConfig {
    * Override for Hive external_location prefix.
    * Auto-derived from `files.adapter.name` + `files.adapter.bucket` for known providers.
    * Recommended to set explicitly for production/Azure/custom Hadoop connectors.
-   * When provided, used verbatim as the prefix for `buildExternalLocation`.
+   * When provided, used as the prefix for `buildExternalLocation`, which joins it
+   * to the path with exactly one slash.
    */
   externalLocationPrefix?: string
   /** When true, shadow tables are not dropped after successful recreation. Default: false. */
@@ -212,8 +221,7 @@ export function createHiveTableManager(
     const shadowName = keepShadowTables
       ? `${definition.tableName}__shadow_${new Date()
           .toISOString()
-          .replaceAll(/[-:]/gu, "")
-          .replace(/\.\d+Z$/u, "Z")}`
+          .replaceAll(/[-:.]/gu, "")}_${nextShadowSequence()}`
       : `${definition.tableName}__shadow`
 
     const shadowDef: ManagedTableDefinition = {
@@ -422,7 +430,7 @@ export function createHiveTableManager(
   }
 
   function buildExternalLocation(path: string): string {
-    return `${prefix}/${path}`
+    return `${prefix.replace(/\/+$/u, "")}/${path.replace(/^\/+/u, "")}`
   }
 
   return {

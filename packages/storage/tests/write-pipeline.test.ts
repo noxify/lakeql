@@ -136,7 +136,7 @@ describe(executeWritePipeline, () => {
       await executeWritePipeline(createInput({ loadStrategy: "full_load" }))
 
       expect(mockListPrefix).toHaveBeenCalledWith(
-        "warehouse/analytics/users/latest.parquet"
+        "warehouse/analytics/users/latest.parquet/"
       )
     })
 
@@ -172,7 +172,7 @@ describe(executeWritePipeline, () => {
         expect.objectContaining({})
       )
       expect(mockListPrefix).toHaveBeenCalledWith(
-        "warehouse/analytics/users/latest.orc"
+        "warehouse/analytics/users/latest.orc/"
       )
     })
 
@@ -406,7 +406,7 @@ describe(executeWritePipeline, () => {
         "deleteKeys",
       ])
       expect(mockListPrefix).toHaveBeenCalledWith(
-        "warehouse/analytics/users/latest.parquet"
+        "warehouse/analytics/users/latest.parquet/"
       )
       expect(mockUpload).toHaveBeenCalledWith(
         expect.any(Uint8Array),
