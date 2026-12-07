@@ -1,3 +1,6 @@
+import fs from "node:fs"
+import path from "node:path"
+
 import { Node, Project, SyntaxKind } from "ts-morph"
 
 /**
@@ -700,7 +703,130 @@ async function _resolveFileExportsImpl(
 }
 
 /**
- * Resolves re-exported declarations from `export { X } from "./module"` statements.
+ * Name of the package that owns a file, read from the nearest `package.json`.
+ * Falls back to the file path when none is found.
+ */
+function owningPackageName(filePath: string): string {
+  let dir = path.dirname(filePath)
+
+  for (;;) {
+    const manifest = path.join(dir, "package.json")
+
+    if (fs.existsSync(manifest)) {
+      try {
+        const { name } = JSON.parse(fs.readFileSync(manifest, "utf-8"))
+
+        if (typeof name === "string") {
+          return name
+        }
+      } catch {
+        // Unreadable manifest: keep walking up.
+      }
+    }
+
+    const parent = path.dirname(dir)
+
+    if (parent === dir) {
+      return filePath
+    }
+
+    dir = parent
+  }
+}
+
+const NO_DECLARATION =
+  "no interface, type, function, class, enum or variable declaration was found"
+
+/**
+ * Builds the build-failing error for a re-export the analysis cannot resolve.
+ * Names the package, the export and the module it comes from.
+ */
+function unresolvedReExportError(
+  // oxlint-disable-next-line typescript/no-explicit-any
+  sourceFile: any,
+  exportName: string,
+  specifier: string,
+  reason: string
+): Error {
+  const filePath: string = sourceFile.getFilePath()
+
+  return new Error(
+    `API reference: cannot resolve re-export "${exportName}" from "${specifier}" ` +
+      `in package ${owningPackageName(filePath)} (${filePath}): ${reason}. ` +
+      `The page would silently omit it.`
+  )
+}
+
+/**
+ * Resolves a name a module exports through the checker's alias resolution.
+ * Covers declaration files whose exports are imported under other names from
+ * a shared chunk (`export { A as B }` over an `import { x as A }`), which the
+ * by-name lookup in {@link resolveNamedExportFromSource} cannot see.
+ */
+function resolveExportedDeclaration(
+  name: string,
+  // oxlint-disable-next-line typescript/no-explicit-any
+  sourceFile: any
+): ResolvedExport | undefined {
+  const decl = sourceFile.getExportedDeclarations().get(name)?.[0]
+
+  if (!decl) {
+    return undefined
+  }
+
+  const declPath: string = decl.getSourceFile().getFilePath()
+
+  if (Node.isInterfaceDeclaration(decl)) {
+    return resolveInterfaceExport(decl, declPath)
+  }
+
+  if (Node.isTypeAliasDeclaration(decl)) {
+    return resolveTypeAliasExport(decl, declPath)
+  }
+
+  if (Node.isFunctionDeclaration(decl)) {
+    return resolveFunctionExport(decl, declPath)
+  }
+
+  if (Node.isClassDeclaration(decl)) {
+    return resolveClassExport(decl, declPath)
+  }
+
+  if (Node.isEnumDeclaration(decl)) {
+    return resolveEnumExport(decl, declPath)
+  }
+
+  if (Node.isVariableDeclaration(decl)) {
+    return resolveVariableExport(decl, decl.getVariableStatement(), declPath)
+  }
+
+  // oxlint-disable-next-line unicorn/no-useless-undefined
+  return undefined
+}
+
+/**
+ * Resolves one name exported by a re-exported module: by declaration name
+ * first, then through the module's export aliases.
+ */
+function resolveReExportedName(
+  name: string,
+  // oxlint-disable-next-line typescript/no-explicit-any
+  sourceFile: any,
+  filePath: string
+): ResolvedExport | undefined {
+  return (
+    resolveNamedExportFromSource(name, sourceFile, filePath) ??
+    resolveExportedDeclaration(name, sourceFile)
+  )
+}
+
+/**
+ * Resolves re-exported declarations from `export { X } from "./module"`,
+ * `export type { X } from "pkg"` and `export * from "./module"` statements.
+ *
+ * Throws for forms it cannot resolve (an unresolvable module, a named export
+ * with no declaration, `export * as ns`) so the page build fails instead of
+ * omitting them.
  */
 function resolveReExports(
   // oxlint-disable-next-line typescript/no-explicit-any
@@ -708,28 +834,95 @@ function resolveReExports(
   results: ResolvedExport[]
 ) {
   for (const exportDecl of sourceFile.getExportDeclarations()) {
+    const specifier: string | undefined = exportDecl.getModuleSpecifierValue()
+
+    // Local `export { x }` has no module to resolve.
+    if (specifier === undefined) {
+      continue
+    }
+
+    const namedExports = exportDecl.getNamedExports()
+    const namespaceName: string | undefined = exportDecl
+      .getNamespaceExport?.()
+      ?.getName()
     const moduleSpecifier = exportDecl.getModuleSpecifierSourceFile()
 
     if (!moduleSpecifier) {
-      continue
+      const exportNames =
+        namedExports.length > 0
+          ? namedExports.map((n: { getName: () => string }) => n.getName())
+          : [namespaceName ?? "*"]
+
+      throw unresolvedReExportError(
+        sourceFile,
+        exportNames.join(", "),
+        specifier,
+        "the module does not resolve"
+      )
+    }
+
+    if (namespaceName !== undefined) {
+      throw unresolvedReExportError(
+        sourceFile,
+        namespaceName,
+        specifier,
+        "`export * as` namespace re-exports are not supported"
+      )
     }
 
     const reExportedFilePath = moduleSpecifier.getFilePath()
     const reExportedSource = getSourceFile(reExportedFilePath)
-    const namedExports = exportDecl.getNamedExports()
+
+    if (namedExports.length === 0) {
+      // `export * from "./module"`: every named export except `default`.
+      const taken = new Set(results.map((r) => r.name))
+
+      for (const name of reExportedSource.getExportedDeclarations().keys()) {
+        if (name === "default" || taken.has(name)) {
+          continue
+        }
+
+        const resolved = resolveReExportedName(
+          name,
+          reExportedSource,
+          reExportedFilePath
+        )
+
+        if (!resolved) {
+          throw unresolvedReExportError(
+            sourceFile,
+            name,
+            specifier,
+            NO_DECLARATION
+          )
+        }
+
+        taken.add(name)
+        results.push({ ...resolved, name })
+      }
+
+      continue
+    }
 
     for (const namedExport of namedExports) {
       const exportName =
         namedExport.getAliasNode()?.getText() ?? namedExport.getName()
-      const resolved = resolveNamedExportFromSource(
+      const resolved = resolveReExportedName(
         namedExport.getName(),
         reExportedSource,
         reExportedFilePath
       )
 
-      if (resolved) {
-        results.push({ ...resolved, name: exportName })
+      if (!resolved) {
+        throw unresolvedReExportError(
+          sourceFile,
+          exportName,
+          specifier,
+          NO_DECLARATION
+        )
       }
+
+      results.push({ ...resolved, name: exportName })
     }
   }
 }
