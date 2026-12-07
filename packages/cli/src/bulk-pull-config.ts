@@ -59,7 +59,29 @@ const bulkPullEntrySchema = z
     }
   })
 
-export const bulkPullConfigSchema = z.array(bulkPullEntrySchema)
+export const bulkPullConfigSchema = z
+  .array(bulkPullEntrySchema)
+  .superRefine((entries, ctx) => {
+    const seen = new Set<string>()
+    for (const [entryIndex, entry] of entries.entries()) {
+      for (const [tableIndex, table] of (entry.tables ?? []).entries()) {
+        const key = JSON.stringify([
+          entry.dataSource,
+          entry.catalog,
+          entry.schema,
+          table,
+        ])
+        if (seen.has(key)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Table "${table}" is listed more than once for the same data source, catalog and schema.`,
+            path: [entryIndex, "tables", tableIndex],
+          })
+        }
+        seen.add(key)
+      }
+    }
+  })
 
 export function validateBulkPullConfig(input: unknown): BulkPullConfig {
   return bulkPullConfigSchema.parse(input)
