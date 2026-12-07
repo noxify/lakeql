@@ -235,6 +235,21 @@ function getBaseZodType(fieldType: FieldDefinition["type"]): ts.Expression {
 }
 
 /**
+ * Builds the literal for a numeric bound. The TypeScript factory refuses a
+ * negative numeric literal, so a negative value is a minus applied to its
+ * magnitude.
+ */
+function numberLiteral(value: number): ts.Expression {
+  if (value < 0) {
+    return ts.factory.createPrefixUnaryExpression(
+      ts.SyntaxKind.MinusToken,
+      ts.factory.createNumericLiteral(-value)
+    )
+  }
+  return ts.factory.createNumericLiteral(value)
+}
+
+/**
  * Applies a single validation refinement to a Zod expression chain.
  */
 function applyValidationRefinement(
@@ -254,14 +269,10 @@ function applyValidationRefinement(
       return methodCall(expression, "uuid")
     }
     case "min": {
-      return methodCall(expression, "min", [
-        ts.factory.createNumericLiteral(validation.value),
-      ])
+      return methodCall(expression, "min", [numberLiteral(validation.value)])
     }
     case "max": {
-      return methodCall(expression, "max", [
-        ts.factory.createNumericLiteral(validation.value),
-      ])
+      return methodCall(expression, "max", [numberLiteral(validation.value)])
     }
     case "regex": {
       return methodCall(expression, "regex", [
