@@ -157,14 +157,13 @@ export class TrinoClient {
         // eslint-disable-next-line no-await-in-loop
         const next = await this.fetchNext<TRow>(nextUri, signal)
         if (next.data) {
-          if (transform) {
+          const pageColumns = next.columns ?? columns
+          for (const row of next.data) {
             allData.push(
-              ...next.data.map((row) =>
-                transform(row as unknown[], next.columns ?? columns)
-              )
+              transform
+                ? transform(row as unknown[], pageColumns)
+                : (row as TRow)
             )
-          } else {
-            allData.push(...next.data)
           }
         }
         ;({ nextUri } = next)

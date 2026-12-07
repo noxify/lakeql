@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
@@ -34,6 +34,29 @@ describe(loadSchema, () => {
     await expect(loadSchema({ schemaPath: emptyDir })).rejects.toThrow(
       /schemaPath/u
     )
+  })
+
+  it("does not cache a rejected load", async () => {
+    await expect(loadSchema({ schemaPath: emptyDir })).rejects.toBeInstanceOf(
+      SchemaFilesNotFoundError
+    )
+    // The failure must not stick: once a schema file exists the load retries.
+    await writeFile(path.join(emptyDir, "query-schema.mjs"), "export {}\n")
+    await expect(loadSchema({ schemaPath: emptyDir })).resolves.toBeDefined()
+  })
+
+  it("never imports schema files under node_modules", async () => {
+    const dep = path.join(emptyDir, "node_modules", "some-dep")
+    const marker = path.join(emptyDir, "IMPORTED")
+    await mkdir(dep, { recursive: true })
+    await writeFile(
+      path.join(dep, "query-schema.mjs"),
+      `import { writeFileSync } from "node:fs"\nwriteFileSync(${JSON.stringify(marker)}, "x")\n`
+    )
+    await expect(loadSchema({ schemaPath: emptyDir })).rejects.toBeInstanceOf(
+      SchemaFilesNotFoundError
+    )
+    await expect(access(marker)).rejects.toThrow(/ENOENT/u)
   })
 
   it("resolves the schema dir from baseDir when schemaPath is omitted", async () => {

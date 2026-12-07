@@ -237,7 +237,7 @@ export function createErrorLoggingPlugin(
                     error,
                     dataSourceError: dsError,
                     authorizationError: authError,
-                    operationName: undefined,
+                    operationName: payload.args.operationName ?? undefined,
                     ...ids,
                   })
                 ).catch(() => {
