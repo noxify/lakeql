@@ -313,3 +313,33 @@ describe("control characters in typed and row values", () => {
     expect((error as DataSourceValidationError).field).toBe("notes")
   })
 })
+
+describe("timestamp strings", () => {
+  const at: ColumnDefinition[] = [{ name: "at", type: scalar("TIMESTAMP(3)") }]
+
+  it("reads a datetime without an offset as UTC", () => {
+    expect(renderRow({ at: "2026-01-01T00:00:00" }, at)).toBe(
+      "(TIMESTAMP '2026-01-01 00:00:00.000')"
+    )
+  })
+
+  it("keeps an explicit offset", () => {
+    expect(renderRow({ at: "2026-01-01T00:00:00+02:00" }, at)).toBe(
+      "(TIMESTAMP '2025-12-31 22:00:00.000')"
+    )
+  })
+
+  it.each([
+    "2026-02-30T00:00:00Z",
+    "2026-01-01T24:00:00",
+    "1",
+    "Mar 5",
+    "12/31/2026",
+    " 2026",
+    "2026-01-01 00:00:00",
+  ])("rejects %j and names the column", (value) => {
+    const error = thrown(() => renderRow({ at: value }, at))
+    expect(error).toBeInstanceOf(DataSourceValidationError)
+    expect((error as DataSourceValidationError).field).toBe("at")
+  })
+})

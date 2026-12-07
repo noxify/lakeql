@@ -1082,6 +1082,9 @@ importers:
 
   packages/parquet:
     dependencies:
+      '@lakeql/datasource':
+        specifier: workspace:*
+        version: link:../datasource
       hyparquet-writer:
         specifier: 0.18.2
         version: 0.18.2

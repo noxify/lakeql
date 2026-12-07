@@ -19,6 +19,7 @@ import {
   DataSourceValidationError,
   rejectControlCharsInValue,
 } from "@lakeql/datasource"
+import { parseISODate } from "@lakeql/parquet"
 
 import { renderColumnType } from "./column-type"
 import { escapeLiteral, isPlainObject } from "./sql-helpers"
@@ -237,7 +238,10 @@ function assertScalarShape(
   }
 }
 
-/** Parses an ISO string for a `TIMESTAMP(3)` column; other values pass through. */
+/**
+ * Parses an ISO 8601 string for a `TIMESTAMP(3)` column; other values pass
+ * through. A datetime without an offset is read as UTC.
+ */
 function coerceTimestamp(
   value: unknown,
   type: Extract<ColumnTypeNode, { kind: "scalar" }>,
@@ -246,10 +250,10 @@ function coerceTimestamp(
   if (type.name !== "TIMESTAMP(3)" || typeof value !== "string") {
     return value
   }
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) {
+  const date = parseISODate(value)
+  if (date === null) {
     throw new DataSourceValidationError(
-      `Cannot write "${value}" to timestamp column "${path.join(".")}": not a valid date-time`,
+      `Cannot write "${value}" to timestamp column "${path.join(".")}": not a valid ISO 8601 date-time`,
       { field: path.join(".") }
     )
   }

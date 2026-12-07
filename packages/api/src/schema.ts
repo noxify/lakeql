@@ -142,6 +142,7 @@ async function buildSchema(schemaDir: string): Promise<LoadedSchema> {
     {
       absolute: true,
       cwd: schemaDir,
+      ignore: ["**/node_modules/**"],
       onlyFiles: true,
     }
   )
@@ -178,8 +179,15 @@ function loadCached(options: SchemaLoadOptions): Promise<LoadedSchema> {
 
   let loaded = schemaCache.get(schemaDir)
   if (!loaded) {
-    loaded = buildSchema(schemaDir)
-    schemaCache.set(schemaDir, loaded)
+    const pending = buildSchema(schemaDir)
+    loaded = pending
+    schemaCache.set(schemaDir, pending)
+    // A rejected load must not stay cached; a later call retries.
+    pending.catch(() => {
+      if (schemaCache.get(schemaDir) === pending) {
+        schemaCache.delete(schemaDir)
+      }
+    })
   }
   return loaded
 }

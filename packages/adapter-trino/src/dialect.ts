@@ -34,6 +34,20 @@ class TrinoQueryCompiler extends PostgresQueryCompiler {
 }
 
 /**
+ * Guards a value interpolated into raw pagination SQL.
+ *
+ * @param name - Argument name used in the error message.
+ * @param value - Value to check.
+ * @throws {RangeError} When `value` is not a non-negative safe integer.
+ */
+function assertRowCount(name: string, value: unknown): void {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(
+      `Invalid pagination ${name}: ${String(value)}. Must be a non-negative safe integer.`
+    )
+  }
+}
+/**
  * Trino query dialect implementing the neutral {@link QueryDialect} contract.
  *
  * Uses Kysely's Postgres adapter and compiler since Trino's SQL dialect is
@@ -48,10 +62,15 @@ export const trinoDialect: QueryDialect = {
   createQueryCompiler: () => new TrinoQueryCompiler(),
   createIntrospector: (db) => new PostgresIntrospector(db),
   toUnixTimestamp: (column) => sql`to_unixtime(${sql.id(column)})`,
-  pagination: (limit, offset) =>
-    offset && offset > 0
+  pagination: (limit, offset) => {
+    assertRowCount("limit", limit)
+    if (offset !== undefined) {
+      assertRowCount("offset", offset)
+    }
+    return offset && offset > 0
       ? sql.raw(`FETCH NEXT ${limit} ROWS ONLY`)
-      : sql.raw(`FETCH FIRST ${limit} ROWS ONLY`),
+      : sql.raw(`FETCH FIRST ${limit} ROWS ONLY`)
+  },
   trueLiteral: () => sql.raw("TRUE"),
   qualifiedTable: (config) =>
     quoteQualifiedIdentifier(config.catalog, config.schema, config.tableName),
