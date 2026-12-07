@@ -110,7 +110,10 @@ export interface TrinoInsertWriteConfig {
    * @default false
    */
   autoCreateTable?: boolean
-  /** Optional table properties applied on table creation. */
+  /**
+   * Not supported yet. Validation rejects any value, so the option has no
+   * effect on table creation.
+   */
   tableProperties?: Record<string, string>
 }
 
@@ -128,9 +131,6 @@ const INSERT_WRITE_FIELDS = new Set([
   "autoCreateTable",
   "tableProperties",
 ])
-
-/** Matches a safe SQL identifier for table-property keys. */
-const SAFE_IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_]*$/u
 
 /**
  * Validates the Trino adapter `writeConfig` and narrows it by `strategy`.
@@ -208,18 +208,9 @@ export function validateTrinoWriteConfig(
   }
 
   if (tableProperties !== undefined) {
-    if (!isPlainObject(tableProperties)) {
-      throw new Error(
-        'Invalid Trino writeConfig: "tableProperties" must be a plain object'
-      )
-    }
-    for (const key of Object.keys(tableProperties)) {
-      if (!SAFE_IDENTIFIER_RE.test(key)) {
-        throw new Error(
-          `Invalid Trino writeConfig: table property key "${key}" is not a safe identifier`
-        )
-      }
-    }
+    throw new Error(
+      'Invalid Trino writeConfig: "tableProperties" is not supported yet; remove it'
+    )
   }
 }
 
