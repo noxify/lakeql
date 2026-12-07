@@ -32,6 +32,7 @@ function ownValue(record: Record<string, unknown>, key: string): unknown {
  * - `date-time` string → `Date`, strict ISO 8601; a datetime without an
  *   offset is read as UTC
  * - `Date` in a `format: "date"` string column → `YYYY-MM-DD` in UTC
+ * - a string with a lone surrogate is rejected
  * - `integer` → `BigInt`
  * - `object` → recursively coerced record
  * - `array` → element-wise coerced array (per `items` schema)
@@ -42,7 +43,8 @@ function ownValue(record: Record<string, unknown>, key: string): unknown {
  * @param schema - The field schema.
  * @param path - Column names from the top-level column down, for errors.
  * @throws {DataSourceValidationError} When a `date-time` string is not a valid
- *   ISO 8601 datetime, or a `Date` in a `date` column is invalid; the message
+ *   ISO 8601 datetime, a `Date` in a `date` column is invalid, or a string
+ *   contains a lone surrogate; the message
  *   and `field` name the dotted column path.
  */
 export function coerceValue(
@@ -95,7 +97,16 @@ function coerceString(
     }
     return value.toISOString().slice(0, 10)
   }
+  if (typeof value === "string" && !isWellFormed(value)) {
+    throw invalidValue(path, "text without a lone surrogate")
+  }
   return value
+}
+/** Whether `value` has no lone surrogate. */
+function isWellFormed(value: string): boolean {
+  return !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(
+    value
+  )
 }
 
 /** Builds the error for a value that does not fit its column; the value is not echoed. */

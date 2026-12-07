@@ -226,6 +226,16 @@ export function injectAutoFillValues(
 }
 
 /**
+ * Why a record's partition field was rejected: `invalid_value` is a value that
+ * is not a string, number, `bigint` or boolean, or a string with a lone
+ * surrogate.
+ */
+export type PartitionFieldReason =
+  | "missing"
+  | "null"
+  | "invalid_date"
+  | "invalid_value"
+/**
  * Error thrown when a record's partition field is missing, null, or invalid.
  *
  * It is invalid caller input, so it is a {@link DataSourceValidationError}
@@ -234,12 +244,12 @@ export function injectAutoFillValues(
 export class PartitionFieldError extends DataSourceValidationError {
   /** The real column name of the partition segment. */
   readonly fieldName: string
-  readonly reason: "missing" | "null" | "invalid_date"
+  readonly reason: PartitionFieldReason
   readonly recordIndex: number
 
   constructor(
     fieldName: string,
-    reason: "missing" | "null" | "invalid_date",
+    reason: PartitionFieldReason,
     recordIndex: number,
     value?: unknown
   ) {
@@ -248,8 +258,10 @@ export class PartitionFieldError extends DataSourceValidationError {
         ? `Partition field "${fieldName}" not found in record at index ${recordIndex}`
         : reason === "null"
           ? `Partition field "${fieldName}" is null/empty in record at index ${recordIndex}`
-          : `Partition field "${fieldName}" has invalid date value "${value}" in record at index ${recordIndex}`,
-      { field: fieldName, value }
+          : reason === "invalid_value"
+            ? `Partition field "${fieldName}" must be a well-formed string, number or boolean in record at index ${recordIndex}`
+            : `Partition field "${fieldName}" has invalid date value "${value}" in record at index ${recordIndex}`,
+      { field: fieldName, ...(reason === "invalid_value" ? {} : { value }) }
     )
     this.name = "PartitionFieldError"
     this.fieldName = fieldName
@@ -296,9 +308,45 @@ export function escapePartitionValue(value: string): string {
   return escaped
 }
 
-/** One `column=value` path segment for a raw (non-date) partition value. */
-function rawSegment(column: string, value: unknown): string {
-  return `${column}=${escapePartitionValue(String(value))}`
+/**
+ * One `column=value` path segment for a raw (non-date) partition value.
+ *
+ * Only a string without lone surrogates, a number, a `bigint` or a boolean is
+ * accepted; their `String(value)` is the same on every server. An array,
+ * object or `Date` has no stable text form.
+ */
+function rawSegment(
+  column: string,
+  value: unknown,
+  recordIndex: number
+): string {
+  const text = rawText(value)
+  if (text === undefined) {
+    throw new PartitionFieldError(column, "invalid_value", recordIndex)
+  }
+  return `${column}=${escapePartitionValue(text)}`
+}
+/** The text of an accepted raw partition value, or `undefined` when it is rejected. */
+function rawText(value: unknown): string | undefined {
+  switch (typeof value) {
+    case "string": {
+      return isWellFormed(value) ? value : undefined
+    }
+    case "number":
+    case "bigint":
+    case "boolean": {
+      return String(value)
+    }
+    default: {
+      return undefined
+    }
+  }
+}
+/** Whether `value` has no lone surrogate. */
+function isWellFormed(value: string): boolean {
+  return !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(
+    value
+  )
 }
 
 /**
@@ -375,7 +423,7 @@ export function generateCustomPartitionPath(
       pathParts.push(`${segment.component}=${componentValue}`)
     } else {
       // Raw value extraction
-      pathParts.push(rawSegment(segment.column, value))
+      pathParts.push(rawSegment(segment.column, value, recordIndex))
     }
   }
 
@@ -424,7 +472,7 @@ export function groupRecordsByCustomPartition(
         const componentValue = extractDateComponent(date, segment.component)
         keyParts.push(`${segment.component}=${componentValue}`)
       } else {
-        keyParts.push(rawSegment(segment.column, value))
+        keyParts.push(rawSegment(segment.column, value, i))
       }
     }
 

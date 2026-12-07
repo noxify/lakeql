@@ -1,3 +1,4 @@
+import { DataSourceValidationError } from "@lakeql/datasource"
 import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 
@@ -94,5 +95,45 @@ describe("partition value escaping", () => {
       }),
       { numRuns: 500 }
     )
+  })
+})
+describe("partition values that are not valid text or not primitive", () => {
+  it.each(["a\uD800b", "\uDC00"])(
+    "rejects the lone surrogate %j with a 400 that names the field",
+    (value) => {
+      const error = (() => {
+        try {
+          generateCustomPartitionPath({ region: value }, segments)
+        } catch (error_) {
+          return error_
+        }
+      })()
+      expect(error).toBeInstanceOf(DataSourceValidationError)
+      expect((error as DataSourceValidationError).field).toBe("region")
+      expect(() =>
+        groupRecordsByCustomPartition([{ region: value }], segments)
+      ).toThrow(DataSourceValidationError)
+    }
+  )
+
+  it.each([[[]], [["a"]], [{}], [{ a: 1 }], [new Date(0)], [Symbol("x")]])(
+    "rejects %j for a non-date segment",
+    (value) => {
+      expect(() =>
+        generateCustomPartitionPath({ region: value }, segments)
+      ).toThrow(DataSourceValidationError)
+      expect(() =>
+        groupRecordsByCustomPartition([{ region: value }], segments)
+      ).toThrow(DataSourceValidationError)
+    }
+  )
+
+  it.each([
+    ["EU", "region=EU"],
+    [7, "region=7"],
+    [true, "region=true"],
+    [10n, "region=10"],
+  ])("accepts %s", (value, expected) => {
+    expect(directory({ region: value })).toBe(expected)
   })
 })
