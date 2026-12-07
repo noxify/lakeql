@@ -35,7 +35,7 @@ For an endpoint whose data source uses `writeConfig.strategy: "insert"`, set `mu
 
 <Step>Regenerate every endpoint folder</Step>
 
-Run [`pull`](/docs/cli/commands/pull) again for pulled tables. `pull` skips a table whose columns collide after sanitizing or whose definition is invalid. It then ends with the error `BULK_PULL_PARTIAL_FAILURE`, which lists the skipped tables.
+Run [`pull`](/docs/cli/commands/pull) again for pulled tables. A new `pull` also names fields from non-German accented and non-Latin columns: `café` becomes `cafe` instead of `caf`, `Привет` becomes `Privet` instead of `field`, and names longer than 128 characters are cut. Names of German columns stay the same, and definitions you pulled earlier keep their stored names. `pull` skips a table whose columns collide after sanitizing or whose definition is invalid. It then ends with the error `BULK_PULL_PARTIAL_FAILURE`, which lists the skipped tables.
 
 For a custom endpoint, the old folder holds an `endpoint.json` with `"version": "1.0"`. `create-endpoint` replaces the folder, and that deletes an input file inside it. Handle the file in this order:
 
@@ -95,6 +95,7 @@ These changes affect code that imports package exports directly. A generated pro
 - `generateModel` in `@lakeql/schema-generator` takes the definition fields plus the JSON Schema fragment of each level. `sanitizeFieldName` and `ensureUniqueFieldName` moved to `@lakeql/schema-generator/field-name`.
 - `generateJsonSchemaFromFields` keys its properties by the effective column.
 - `@lakeql/schema-generator/hive-table` is removed.
+- `@lakeql/helpers/special-characters` is removed. `sanitizeFieldName` in `@lakeql/schema-generator/field-name` transliterates with the `transliteration` package instead.
 - `@lakeql/endpoint` exports `endpointFieldMap`, `endpointJsonSchema` and `toColumns`. See [Helpers](/docs/lakeql/endpoints/code-first#helpers).
 - `handleErrorResponse` throws a `DataSourceGraphQLError` with a fixed message per category, see [Error Mapping](/docs/api/customization/error-handling#error-mapping). Its extensions no longer carry `dataSource` and `adapter`. Read them from `dataSourceError` in the `onError` hook.
 - Invalid input (argument validation, `DataSourceValidationError`) reaches the client as `BAD_USER_INPUT` with status 400 and its message, see [Invalid Input](/docs/api/customization/error-handling#invalid-input). It was a masked 500 before. The read-time adapter mismatch in `@lakeql/sql-read-strategy` now throws a plain `Error`, since it is a server configuration error.
