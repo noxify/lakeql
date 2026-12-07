@@ -1,7 +1,7 @@
 import * as fc from "fast-check"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { parseISODate } from "../src/write-pipeline"
+import { parseISODate } from "../src/iso-date"
 
 const pad = (value: number, length = 2): string =>
   String(value).padStart(length, "0")

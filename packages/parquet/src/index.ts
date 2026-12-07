@@ -15,3 +15,4 @@ export {
 } from "./streaming"
 export type { ColumnDef, WriteParquetStreamingOptions } from "./streaming"
 export { transformRecord, transformRows } from "./row-transform"
+export { parseISODate } from "./iso-date"
