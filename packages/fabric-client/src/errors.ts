@@ -10,9 +10,10 @@ export class FabricClientError extends Error {
   /**
    * @param message - Human-readable error message.
    * @param statusCode - HTTP status code from the Fabric response.
+   * @param options - Standard error options; `cause` is the original error.
    */
-  constructor(message: string, statusCode?: number) {
-    super(message)
+  constructor(message: string, statusCode?: number, options?: ErrorOptions) {
+    super(message, options)
     this.name = "FabricClientError"
     this.statusCode = statusCode
   }

@@ -165,15 +165,42 @@ function isRetryable(error: unknown): boolean {
   if (error instanceof FabricClientError && error.statusCode !== undefined) {
     return [429, 500, 502, 503, 504].includes(error.statusCode)
   }
+  // Network failures are recognised by their error code (on the error or down
+  // its cause and originalError chain), never by message text: a server error can echo client input.
+  if (error instanceof FabricQueryError) {
+    return false
+  }
+  return hasNetworkCode(error)
+}
+
+const NETWORK_ERROR_CODES: ReadonlySet<string> = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+])
+
+const MAX_CAUSE_DEPTH = 5
+
+/**
+ * Looks for a network error code on the error and down its `cause` and
+ * `originalError` chain (mssql keeps the driver error in `originalError`, the
+ * driver keeps the socket error in `cause`). The walk is bounded.
+ */
+function hasNetworkCode(error: unknown, depth = 0): boolean {
+  if (typeof error !== "object" || error === null || depth > MAX_CAUSE_DEPTH) {
+    return false
+  }
   if (
-    error instanceof Error &&
-    (error.message.includes("ECONNRESET") ||
-      error.message.includes("ECONNREFUSED") ||
-      error.message.includes("ETIMEDOUT"))
+    "code" in error &&
+    typeof error.code === "string" &&
+    NETWORK_ERROR_CODES.has(error.code)
   ) {
     return true
   }
-  return false
+  return (
+    ("cause" in error && hasNetworkCode(error.cause, depth + 1)) ||
+    ("originalError" in error && hasNetworkCode(error.originalError, depth + 1))
+  )
 }
 
 function sleep(ms: number): Promise<void> {

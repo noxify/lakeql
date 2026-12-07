@@ -233,7 +233,11 @@ export class FabricClient {
       )
     }
     if (error instanceof sql.ConnectionError) {
-      return new FabricClientError(`Connection error: ${error.message}`)
+      return new FabricClientError(
+        `Connection error: ${error.message}`,
+        undefined,
+        { cause: error }
+      )
     }
     return new FabricClientError(
       `Query failed: ${FabricClient.messageOf(error)}`
