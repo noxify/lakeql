@@ -39,7 +39,6 @@ describe(validateTrinoWriteConfig, () => {
           strategy: "insert",
           batchSize: 500,
           autoCreateTable: true,
-          tableProperties: { format: "PARQUET" },
         })
       ).not.toThrow()
     })
@@ -71,22 +70,12 @@ describe(validateTrinoWriteConfig, () => {
       ).toThrow(/autoCreateTable/iu)
     })
 
-    it("rejects non-object tableProperties", () => {
-      expect(() =>
-        validateTrinoWriteConfig({
-          strategy: "insert",
-          tableProperties: "x",
-        })
-      ).toThrow(/tableProperties/iu)
-    })
-
-    it("rejects unsafe table property keys", () => {
-      expect(() =>
-        validateTrinoWriteConfig({
-          strategy: "insert",
-          tableProperties: { "bad key": "v" },
-        })
-      ).toThrow(/safe identifier/iu)
+    it("rejects tableProperties because it is not supported yet", () => {
+      for (const tableProperties of [{ format: "PARQUET" }, {}, "x", null]) {
+        expect(() =>
+          validateTrinoWriteConfig({ strategy: "insert", tableProperties })
+        ).toThrow(/"tableProperties" is not supported yet/iu)
+      }
     })
   })
 })
