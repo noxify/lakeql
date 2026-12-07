@@ -1,5 +1,5 @@
 import type { FieldNode, GraphQLResolveInfo, SelectionNode } from "graphql"
-import { GraphQLError, Kind } from "graphql"
+import { GraphQLError, Kind, buildSchema, graphql } from "graphql"
 import { describe, expect, it } from "vitest"
 
 import { getSelectFields } from "../src"
@@ -318,5 +318,126 @@ describe("getSelectFields without nodes", () => {
       code: "BAD_USER_INPUT",
       http: { status: 400 },
     })
+  })
+})
+
+describe("getSelectFields with a real GraphQL execution", () => {
+  const schema = buildSchema(`
+    type Addr { street: String }
+    type User { name: String id: Int address: Addr }
+    type Conn { nodes: [User] totalCount: Int }
+    type Query { users: Conn }
+  `)
+
+  const select = async (
+    source: string,
+    variableValues?: Record<string, unknown>
+  ) => {
+    let result: string[] | undefined
+    let thrown: unknown
+    const response = await graphql({
+      schema,
+      source,
+      variableValues,
+      rootValue: {
+        users: (_args: unknown, _ctx: unknown, info: GraphQLResolveInfo) => {
+          try {
+            result = getSelectFields({ graphqlInfo: info, withNodes: true })
+          } catch (error) {
+            thrown = error
+          }
+          return { nodes: [], totalCount: 0 }
+        },
+      },
+    })
+    expect(response.errors).toBeUndefined()
+    if (thrown !== undefined) {
+      throw thrown
+    }
+    return result
+  }
+
+  it("keeps plain selections unchanged", async () => {
+    await expect(
+      select("{ users { nodes { name id } } }")
+    ).resolves.toStrictEqual(["name", "id"])
+  })
+
+  it("skips __typename", async () => {
+    await expect(
+      select("{ users { __typename nodes { __typename name } } }")
+    ).resolves.toStrictEqual(["name"])
+  })
+
+  it("expands a named fragment", async () => {
+    await expect(
+      select("{ users { nodes { ...F } } } fragment F on User { name id }")
+    ).resolves.toStrictEqual(["name", "id"])
+  })
+
+  it("expands an inline fragment", async () => {
+    await expect(
+      select("{ users { nodes { ... on User { name } id } } }")
+    ).resolves.toStrictEqual(["name", "id"])
+  })
+
+  it("finds nodes inside a fragment on the connection", async () => {
+    await expect(
+      select("{ users { ...C } } fragment C on Conn { nodes { name } }")
+    ).resolves.toStrictEqual(["name"])
+  })
+
+  it("merges repeated nodes selections", async () => {
+    await expect(
+      select("{ users { nodes { name } nodes { id } } }")
+    ).resolves.toStrictEqual(["name", "id"])
+  })
+
+  it("lists a field once when fragments overlap", async () => {
+    await expect(
+      select("{ users { nodes { name ...F } } } fragment F on User { name id }")
+    ).resolves.toStrictEqual(["name", "id"])
+  })
+
+  it("honors @include and @skip with literals", async () => {
+    await expect(
+      select(
+        "{ users { nodes { name id @include(if: false) address @skip(if: true) { street } } } }"
+      )
+    ).resolves.toStrictEqual(["name"])
+  })
+
+  it("honors @skip and @include with variables", async () => {
+    const source = `query($s: Boolean!, $i: Boolean!) {
+      users { nodes { name id @skip(if: $s) address @include(if: $i) { street } } }
+    }`
+    await expect(select(source, { s: true, i: true })).resolves.toStrictEqual([
+      "name",
+      "address",
+    ])
+    await expect(select(source, { s: false, i: false })).resolves.toStrictEqual(
+      ["name", "id"]
+    )
+  })
+
+  it("honors directives on fragment spreads, inline fragments and nodes", async () => {
+    await expect(
+      select(
+        `{ users { nodes { name ...F @skip(if: true) ... on User @include(if: false) { address { street } } } } }
+         fragment F on User { id }`
+      )
+    ).resolves.toStrictEqual(["name"])
+    await expect(
+      select("{ users { nodes @skip(if: true) { name } nodes { id } } }")
+    ).resolves.toStrictEqual(["id"])
+  })
+
+  it("still rejects a selection without nodes with the 400 error", async () => {
+    await expect(select("{ users { totalCount } }")).rejects.toThrow(
+      "No fields to return defined. Please specify at least one field inside `nodes`."
+    )
+    await expect(
+      select("{ users { nodes @skip(if: true) { name } totalCount } }")
+    ).rejects.toThrow(GraphQLError)
   })
 })
