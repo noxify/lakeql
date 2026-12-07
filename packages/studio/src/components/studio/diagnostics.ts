@@ -56,7 +56,9 @@ export function summarizeDiagnostics(validation: ValidationResult): string[] {
         ? `Partition field "${bad.name}" does not exist`
         : bad.reason === "ambiguous"
           ? `Partition field "${bad.name}" matches more than one field`
-          : `Partition field "${bad.name}" is an ${bad.reason} field and cannot be a partition source`
+          : bad.reason === "nested"
+            ? `Partition field "${bad.name}" is nested and must be top-level`
+            : `Partition field "${bad.name}" is an ${bad.reason} field and cannot be a partition source`
     ),
   ]
 }

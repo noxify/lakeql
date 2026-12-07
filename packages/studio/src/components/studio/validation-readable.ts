@@ -294,7 +294,10 @@ function fromBadRegex(
     id: `regex-${index}`,
     fieldId: bad.fieldId,
     label: fieldLabel(state, bad.fieldId),
-    message: "Validation pattern is not a valid regular expression",
+    message:
+      bad.pattern === ""
+        ? "Validation pattern is empty"
+        : "Validation pattern is not a valid regular expression",
     navigable: true,
   }
 }
@@ -441,6 +444,9 @@ function unresolvedPartitionMessage(
     }
     case "ambiguous": {
       return `Partition field "${bad.name}" matches more than one field. Rename the duplicates so only one field has this name.`
+    }
+    case "nested": {
+      return `Partition field "${bad.name}" is nested inside another field, but partition fields must be top-level. Move it back to the top level or remove it from the partition fields.`
     }
     default: {
       return `Partition field "${bad.name}" is an ${bad.reason} field, which cannot be a partition source. Remove it from the partition fields.`

@@ -197,10 +197,15 @@ export interface UnresolvedPartitionDiagnostic {
   /**
    * Why the segment is unusable: `missing` when no top-level field has the
    * name, `ambiguous` when more than one does, `Object` or `Array` when the
-   * one field with the name has that container type.
+   * one field with the name has that container type, `nested` when the
+   * segment is bound to a field that now sits inside an Object or Array and
+   * so is not top-level.
    */
-  reason: "missing" | "ambiguous" | "Object" | "Array"
-  /** The `id` of the named field, present only for an `Object` / `Array` reason. */
+  reason: "missing" | "ambiguous" | "Object" | "Array" | "nested"
+  /**
+   * The `id` of the named field, present only for an `Object` / `Array` /
+   * `nested` reason.
+   */
   fieldId?: string
 }
 
@@ -244,7 +249,7 @@ export interface ValidationResult {
   companionPartition: CompanionPartitionDiagnostic[]
   /**
    * Partition segments naming no usable top-level field: missing, ambiguous,
-   * or an `Object` / `Array` field.
+   * an `Object` / `Array` field, or a field that is not top-level.
    */
   unresolvedPartition: UnresolvedPartitionDiagnostic[]
 }
@@ -411,47 +416,37 @@ function collectNonFiniteNumericBounds(
 }
 
 /**
- * Resolves the editor field that owns a given duplicate finding so the
- * diagnostic can carry its `id`. The finding's `path` is a list of field names;
- * the duplicate is the second occurrence of `name` at that level.
+ * Resolves the editor fields that own a duplicate finding so the diagnostic can
+ * carry its `id`. The finding's `path` is a list of field names; the duplicate
+ * is the second occurrence of `name` at that level. When several parents share
+ * a name, every one of them is followed, so the result holds one id per
+ * container that has the duplicate, in tree order.
  */
-function resolveDuplicateField(
+function resolveDuplicateFields(
   state: EditorState,
   name: string,
   path: string[]
-): string | undefined {
-  let fields: EditorField[] | undefined = state.fields
-
-  for (const segment of path) {
-    const parent: EditorField | undefined = fields?.find(
-      (field) => field.name === segment
-    )
-    if (parent === undefined) {
-      return undefined
+): string[] {
+  const walk = (fields: EditorField[], rest: string[]): string[] => {
+    const [head, ...tail] = rest
+    if (head === undefined) {
+      // The duplicate is the second field sharing `name` at this level.
+      const matches = fields.filter((field) => field.name === name)
+      return matches[1] === undefined ? [] : [matches[1].id]
     }
-    fields =
-      parent.type === "Object"
-        ? parent.fields
-        : parent.type === "Array" && parent.items?.type === "Object"
-          ? parent.items.fields
-          : undefined
+    return fields
+      .filter((field) => field.name === head)
+      .flatMap((parent) => {
+        const children =
+          parent.type === "Object"
+            ? parent.fields
+            : parent.type === "Array" && parent.items?.type === "Object"
+              ? parent.items.fields
+              : undefined
+        return children === undefined ? [] : walk(children, tail)
+      })
   }
-
-  if (fields === undefined) {
-    return undefined
-  }
-
-  // The duplicate is the second (and later) field sharing `name` at this level.
-  let seen = false
-  for (const field of fields) {
-    if (field.name === name) {
-      if (seen) {
-        return field.id
-      }
-      seen = true
-    }
-  }
-  return undefined
+  return walk(state.fields, path)
 }
 
 /**
@@ -643,6 +638,72 @@ function collectCompanionPartition(
   return findings
 }
 
+/** Finds an editor field by id anywhere in the tree. */
+function findEditorFieldById(
+  fields: EditorField[],
+  fieldId: string
+): EditorField | undefined {
+  for (const field of fields) {
+    if (field.id === fieldId) {
+      return field
+    }
+    const children =
+      field.type === "Object"
+        ? field.fields
+        : field.type === "Array" && field.items?.type === "Object"
+          ? field.items.fields
+          : undefined
+    const nested =
+      children === undefined
+        ? undefined
+        : findEditorFieldById(children, fieldId)
+    if (nested !== undefined) {
+      return nested
+    }
+  }
+  return undefined
+}
+
+/**
+ * Collects empty `regex` patterns. `new RegExp("")` constructs, so the schema
+ * check passes, but the inline validation rejects an empty pattern and the gate
+ * must agree.
+ */
+function collectEmptyPatterns(
+  editorFields: EditorField[],
+  defFields: FieldDefinition[]
+): BadRegexDiagnostic[] {
+  const findings: BadRegexDiagnostic[] = []
+  const walk = (editors: EditorField[], defs: FieldDefinition[]): void => {
+    for (const [i, def] of defs.entries()) {
+      const editor = editors[i]
+      if (editor === undefined) {
+        continue
+      }
+      for (const validation of def.options?.validations ?? []) {
+        if (validation.type === "regex" && validation.pattern === "") {
+          findings.push({
+            pattern: "",
+            message: "Enter a regular expression pattern.",
+            fieldId: editor.id,
+          })
+        }
+      }
+      if (def.type === "Object" && def.fields !== undefined) {
+        walk(editor.fields ?? [], def.fields)
+      } else if (
+        def.type === "Array" &&
+        def.items?.type === "Object" &&
+        def.items.fields !== undefined
+      ) {
+        walk(editor.items?.fields ?? [], def.items.fields)
+      }
+    }
+  }
+  walk(editorFields, defFields)
+  return findings
+}
+
 /**
  * Collects the partition segments that do not point at a usable top-level
  * field, in segment order.
@@ -677,7 +738,21 @@ function collectUnresolvedPartition(
   for (const segment of mutation.partitioning) {
     if (isResolvedPartitionSegment(segment)) {
       const field = state.fields.find((entry) => entry.id === segment.fieldId)
-      if (field?.type === "Object" || field?.type === "Array") {
+      if (field === undefined) {
+        const nested = findEditorFieldById(state.fields, segment.fieldId)
+        if (nested !== undefined) {
+          findings.push({
+            name: nested.name,
+            ...(segment.component === undefined
+              ? {}
+              : { component: segment.component }),
+            reason: "nested",
+            fieldId: nested.id,
+          })
+        }
+        continue
+      }
+      if (field.type === "Object" || field?.type === "Array") {
         findings.push({
           name: field.name,
           ...(segment.component === undefined
@@ -863,21 +938,26 @@ export function evaluate(
       })
   const schemaIssues = collapseEmptyPartitionSelection(state, rawSchemaIssues)
 
+  // Findings sharing a name and level belong to different containers with the
+  // same name; the nth finding takes the nth container's duplicate.
+  const duplicateOrdinals = new Map<string, number>()
   const duplicates: DuplicateDiagnostic[] = collectDuplicateFieldIssues(
     candidate
   ).map((duplicate) => {
-    const fieldId = resolveDuplicateField(
+    const key = JSON.stringify([duplicate.name, duplicate.level])
+    const ordinal = duplicateOrdinals.get(key) ?? 0
+    duplicateOrdinals.set(key, ordinal + 1)
+    const fieldId = resolveDuplicateFields(
       state,
       duplicate.name,
       duplicate.level
-    )
+    )[ordinal]
     return {
       name: duplicate.name,
       path: duplicate.level,
       ...(fieldId === undefined ? {} : { fieldId }),
     }
   })
-
   const duplicateColumns: DuplicateColumnDiagnostic[] =
     collectDuplicateColumnIssues(candidate).map((duplicate) => {
       const field = resolveFieldByIndexPath(state, duplicate.path)
@@ -903,6 +983,7 @@ export function evaluate(
       ? []
       : [{ pattern: bad.pattern, message: bad.reason, fieldId: field.id }]
   })
+  badRegex.push(...collectEmptyPatterns(state.fields, candidate.fields))
 
   const badNumber = collectNonFiniteNumericBounds(
     state.fields,

@@ -2,6 +2,7 @@
  * File content builders that generate source strings from a Plan.
  */
 
+import { compareCodeUnits } from "./compare"
 import type { Plan } from "./ops"
 import type { TsValue } from "./ts-serializer"
 import { printKey, serializeTs } from "./ts-serializer"
@@ -38,17 +39,22 @@ export function generateEnvExample(plan: Plan): string {
 
   for (const { group, vars } of plan.envGroups) {
     const lines = Object.entries(vars)
-      .toSorted(([a], [b]) => a.localeCompare(b))
+      .toSorted(([a], [b]) => compareCodeUnits(a, b))
       .map(([key, value]) => `${key}=${value}`)
     if (lines.length > 0) {
       blocks.push([envSection(group), ...lines].join("\n"))
     }
   }
 
-  // Static API vars (always present).
-  blocks.push(
-    [envSection("GraphQL API"), `API_PORT=4000`, `API_LOGGER="warn"`].join("\n")
+  // Static API vars, unless the plan defines the key itself (the plan owns it,
+  // as in `generateEnvTs`).
+  const planKeys = new Set(plan.envGroups.flatMap((g) => Object.keys(g.vars)))
+  const apiLines = [`API_PORT=4000`, `API_LOGGER="warn"`].filter(
+    (line) => !planKeys.has(line.slice(0, line.indexOf("=")))
   )
+  if (apiLines.length > 0) {
+    blocks.push([envSection("GraphQL API"), ...apiLines].join("\n"))
+  }
 
   return `${blocks.join("\n\n")}\n`
 }
@@ -70,7 +76,7 @@ export function generateEnvTs(plan: Plan): string {
   // Each server entry sits two levels deep (inside `server: {` inside
   // `createEnv({`), i.e. 4 spaces.
   const serverLines = Object.entries(allEntries)
-    .toSorted(([a], [b]) => a.localeCompare(b))
+    .toSorted(([a], [b]) => compareCodeUnits(a, b))
     .map(([key, schema]) => `    ${key}: ${schema},`)
 
   // Build line-by-line with explicit indentation (no dedent, which mis-handles
@@ -113,7 +119,7 @@ export function generateLakeqlConfig(plan: Plan): string {
 
   // Adapter imports, sorted by package for deterministic output.
   const adapterImports = plan.adapters
-    .toSorted((a, b) => a.package.localeCompare(b.package))
+    .toSorted((a, b) => compareCodeUnits(a.package, b.package))
     .map(
       ({ definitionExport, package: pkg }) =>
         `import { ${definitionExport} } from "${pkg}"`
