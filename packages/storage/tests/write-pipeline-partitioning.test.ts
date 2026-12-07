@@ -4,6 +4,7 @@ import { describe, expect, vi, beforeEach, it } from "vitest"
 import type { Serializer, SerializerOutput } from "../src/serializer/types"
 import type { StorageOperations } from "../src/storage-operations"
 import type { ManagedTableDefinition } from "../src/table-manager/types"
+import { WritePipelineError } from "../src/write-pipeline-error"
 import { partitionSegments } from "./support/segments"
 
 // Mock crypto.randomUUID for deterministic partition paths
@@ -753,6 +754,134 @@ describe("executeWritePipeline — partitioning modes", () => {
         ),
         expect.objectContaining({})
       )
+    })
+  })
+  describe("failed upload in a partitioned write", () => {
+    const records = [
+      { name: "Alice", age: 30, customer_id: 42 },
+      { name: "Bob", age: 25, customer_id: 99 },
+    ]
+    const jsonSchema: JsonSchema = {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        age: { type: "integer" },
+        customer_id: { type: "integer" },
+      },
+      required: ["name", "customer_id"],
+    }
+    function partitionedInput(
+      loadStrategy: "append" | "full_load_append"
+    ): WritePipelineInput {
+      return {
+        records,
+        jsonSchema,
+        config: {
+          ...baseConfig,
+          loadStrategy,
+          partitioning: partitionSegments("customer_id"),
+        },
+      }
+    }
+
+    it("removes the files already uploaded when a later partition upload fails", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockReturnValue()
+      mockUpload
+        .mockResolvedValueOnce()
+        .mockRejectedValueOnce(new Error("upload boom"))
+      await expect(
+        executeWritePipeline(partitionedInput("append"))
+      ).rejects.toThrow("upload boom")
+      const firstPath = mockUpload.mock.calls[0]?.[1] as string
+      expect(mockDeleteKeys).toHaveBeenCalledExactlyOnceWith([firstPath])
+      expect(warnSpy).toHaveBeenCalledOnce()
+      expect(mockRecreateTable).not.toHaveBeenCalled()
+    })
+
+    it("removes every history file when the latest upload fails", async () => {
+      vi.spyOn(console, "warn").mockReturnValue()
+      mockUpload
+        .mockResolvedValueOnce()
+        .mockResolvedValueOnce()
+        .mockRejectedValueOnce(new Error("latest boom"))
+      await expect(
+        executeWritePipeline(partitionedInput("full_load_append"))
+      ).rejects.toThrow("latest boom")
+      const uploaded = mockUpload.mock.calls
+        .slice(0, 2)
+        .map((call) => call[1] as string)
+      expect(mockDeleteKeys).toHaveBeenCalledExactlyOnceWith(uploaded)
+      expect(mockRecreateTablePair).not.toHaveBeenCalled()
+    })
+
+    it("keeps the upload error when the removal fails too", async () => {
+      vi.spyOn(console, "warn").mockReturnValue()
+      mockUpload
+        .mockResolvedValueOnce()
+        .mockRejectedValueOnce(new Error("upload boom"))
+      mockDeleteKeys.mockRejectedValueOnce(new Error("delete boom"))
+      await expect(
+        executeWritePipeline(partitionedInput("append"))
+      ).rejects.toThrow("upload boom")
+    })
+  })
+  describe("failed delete of old files after the DDL", () => {
+    const oldKey = "warehouse/analytics/users/latest.parquet/old-file.parquet"
+    let errorSpy: ReturnType<typeof vi.spyOn>
+
+    beforeEach(() => {
+      errorSpy = vi.spyOn(console, "error").mockReturnValue()
+      mockListPrefix.mockResolvedValue([oldKey])
+    })
+
+    it.each(["full_load", "full_load_append"] as const)(
+      "%s throws a committed cleanup error after one retry and logs the leftover files",
+      async (loadStrategy) => {
+        mockDeleteKeys.mockRejectedValue(new Error("delete boom"))
+        const error = await executeWritePipeline(
+          createInput({ loadStrategy, partitioning: false })
+        ).catch((error_: unknown) => error_)
+        expect(error).toBeInstanceOf(WritePipelineError)
+        expect(error).toMatchObject({ phase: "cleanup", committed: true })
+        expect(mockDeleteKeys).toHaveBeenCalledTimes(2)
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(oldKey))
+      }
+    )
+
+    it("succeeds when the retry of the delete works", async () => {
+      mockDeleteKeys
+        .mockRejectedValueOnce(new Error("delete boom"))
+        .mockResolvedValueOnce()
+      await expect(
+        executeWritePipeline(
+          createInput({ loadStrategy: "full_load_append", partitioning: false })
+        )
+      ).resolves.toBeUndefined()
+      expect(mockDeleteKeys).toHaveBeenCalledTimes(2)
+      expect(errorSpy).not.toHaveBeenCalled()
+    })
+
+    it("throws the cleanup error for a partitioned full_load_append", async () => {
+      mockDeleteKeys.mockRejectedValue(new Error("delete boom"))
+      await expect(
+        executeWritePipeline({
+          records: [{ name: "Alice", age: 30, customer_id: 42 }],
+          jsonSchema: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              age: { type: "integer" },
+              customer_id: { type: "integer" },
+            },
+            required: ["name", "customer_id"],
+          },
+          config: {
+            ...baseConfig,
+            loadStrategy: "full_load_append",
+            partitioning: partitionSegments("customer_id"),
+          },
+        })
+      ).rejects.toMatchObject({ phase: "cleanup", committed: true })
     })
   })
 })

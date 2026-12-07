@@ -18,6 +18,7 @@ import type {
   TableManager,
   TableManagerCallOptions,
 } from "./table-manager/types"
+import { WritePipelineError } from "./write-pipeline-error"
 
 /**
  * Configuration for the write pipeline.
@@ -460,7 +461,12 @@ export function groupRecordsByCustomPartition(
  * An empty `records` array is a no-op for `full_load` and `full_load_append`:
  * nothing is uploaded, and the existing table and files stay untouched.
  *
- * @throws {Error} if any step fails (pipeline stops at first error)
+ * A failed upload in a partitioned write removes the files this call already
+ * uploaded. A failed delete of the old files after the DDL is retried once and
+ * then thrown as a `cleanup` {@link WritePipelineError} (`committed: true`).
+ *
+ * @throws {WritePipelineError} with phase `cleanup` when the old files could not be deleted
+ * @throws {Error} if any other step fails (pipeline stops at first error)
  */
 export async function executeWritePipeline(
   input: WritePipelineInput
@@ -578,9 +584,7 @@ export async function executeWritePipeline(
         }
 
         // Step 4: Delete old latest files ONLY after DDL succeeded
-        if (oldLatestKeys.length > 0) {
-          await storage.deleteKeys(oldLatestKeys)
-        }
+        await deleteOldFiles(storage, oldLatestKeys)
       } else {
         // append
         await storage.upload(output.buffer, allPath, {
@@ -613,37 +617,45 @@ export async function executeWritePipeline(
         output.extension
       )
 
-      // Files written to all.<ext>/ by this call, removed again when a
+      // Files written by this call, removed again when an upload fails or a
       // full_load_append fails at the DDL step.
       const allPaths: string[] = []
-      for (const [partPath, groupRecords] of groups) {
-        const groupOutput = await serializer.serialize(
-          groupRecords,
-          effectiveSchema
-        )
-        const allPath = `${basePath}/all.${output.extension}/${partPath}`
-        await storage.upload(groupOutput.buffer, allPath, {
-          contentType: groupOutput.contentType,
-        })
-        allPaths.push(allPath)
+      const latestDir = `${basePath}/latest.${output.extension}`
+      const latestFile = `${latestDir}/${crypto.randomUUID()}.${output.extension}`
+      let oldLatestKeys: string[] = []
+      try {
+        for (const [partPath, groupRecords] of groups) {
+          const groupOutput = await serializer.serialize(
+            groupRecords,
+            effectiveSchema
+          )
+          const allPath = `${basePath}/all.${output.extension}/${partPath}`
+          await storage.upload(groupOutput.buffer, allPath, {
+            contentType: groupOutput.contentType,
+          })
+          allPaths.push(allPath)
+        }
+
+        if (loadStrategy === "full_load_append") {
+          const latestOutput = await serializer.serialize(
+            effectiveRecords,
+            effectiveSchema
+          )
+
+          // Step 1: List existing latest files BEFORE upload
+          oldLatestKeys = await storage.listPrefix(`${latestDir}/`)
+
+          // Step 2: Upload latest file
+          await storage.upload(latestOutput.buffer, latestFile, {
+            contentType: latestOutput.contentType,
+          })
+        }
+      } catch (error) {
+        await removeUploadedFiles(storage, allPaths, error)
+        throw error
       }
 
       if (loadStrategy === "full_load_append") {
-        const latestOutput = await serializer.serialize(
-          effectiveRecords,
-          effectiveSchema
-        )
-        const latestDir = `${basePath}/latest.${output.extension}`
-        const latestFile = `${latestDir}/${crypto.randomUUID()}.${output.extension}`
-
-        // Step 1: List existing latest files BEFORE upload
-        const oldLatestKeys = await storage.listPrefix(`${latestDir}/`)
-
-        // Step 2: Upload latest file
-        await storage.upload(latestOutput.buffer, latestFile, {
-          contentType: latestOutput.contentType,
-        })
-
         // Step 3: Recreate table pair (safe DDL via shadow pattern)
         const latestDef: ManagedTableDefinition = {
           catalog: table.catalog,
@@ -676,9 +688,7 @@ export async function executeWritePipeline(
         }
 
         // Step 4: Delete old latest files ONLY after DDL succeeded
-        if (oldLatestKeys.length > 0) {
-          await storage.deleteKeys(oldLatestKeys)
-        }
+        await deleteOldFiles(storage, oldLatestKeys)
       } else {
         // append
         const tableDef: ManagedTableDefinition = {
@@ -717,6 +727,59 @@ async function removeQuietly(
     // The caller reports the primary failure.
   }
 }
+/**
+ * Removes the files this call already uploaded after a failed upload, and
+ * logs it. Nothing is removed when no file was uploaded yet. A failed removal
+ * never replaces the upload error the caller is about to rethrow.
+ */
+async function removeUploadedFiles(
+  storage: StorageOperations,
+  keys: string[],
+  cause: unknown
+): Promise<void> {
+  if (keys.length === 0) {
+    return
+  }
+  const reason = cause instanceof Error ? cause.message : String(cause)
+  // eslint-disable-next-line no-console
+  console.warn(
+    `Upload failed (${reason}); removing ${keys.length} file(s) already uploaded by this write: ${keys.join(", ")}`
+  )
+  await removeQuietly(storage, keys)
+}
+
+/**
+ * Deletes the old files after the DDL succeeded. A failed delete is retried
+ * once. When the retry fails too, the write is already committed, so it is
+ * logged with the leftover files and thrown as a `cleanup`
+ * {@link WritePipelineError}.
+ *
+ * @throws {WritePipelineError} with phase `cleanup` when both deletes fail.
+ */
+async function deleteOldFiles(
+  storage: StorageOperations,
+  keys: string[]
+): Promise<void> {
+  if (keys.length === 0) {
+    return
+  }
+  try {
+    await storage.deleteKeys(keys)
+    return
+  } catch {
+    // Retry once below.
+  }
+  try {
+    await storage.deleteKeys(keys)
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error(
+      `Write committed, but the old files could not be removed. Until the next successful write, the table also serves their rows. Leftover files: ${keys.join(", ")}`
+    )
+    throw new WritePipelineError("cleanup", error)
+  }
+}
+
 interface StrategyContext {
   storage: StorageOperations
   hiveManager: TableManager
@@ -779,7 +842,5 @@ async function executeFullLoad(ctx: StrategyContext): Promise<void> {
   }
 
   // Step 4: Delete old files ONLY after DDL succeeded
-  if (oldKeys.length > 0) {
-    await storage.deleteKeys(oldKeys)
-  }
+  await deleteOldFiles(storage, oldKeys)
 }
