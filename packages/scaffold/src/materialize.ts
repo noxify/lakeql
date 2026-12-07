@@ -4,6 +4,7 @@
  * and a dry-run mode for CI preview.
  */
 
+import { mkdirSync } from "node:fs"
 import path from "node:path"
 
 import {
@@ -37,6 +38,7 @@ function writeIfChanged(
     return
   }
 
+  mkdirSync(path.dirname(filePath), { recursive: true })
   writeFileAtomic(filePath, content)
 }
 
