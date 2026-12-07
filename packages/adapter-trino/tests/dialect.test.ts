@@ -183,4 +183,36 @@ describe("Trino Kysely dialect", () => {
       )
     })
   })
+  describe("pagination input", () => {
+    it("renders integer limit and offset", () => {
+      expect(trinoDialect.pagination(10, 0)).toBeDefined()
+      expect(trinoDialect.pagination(10, 20)).toBeDefined()
+    })
+
+    it.each([
+      ["a string", "1 ROWS ONLY; DROP TABLE x --"],
+      ["negative", -5],
+      ["fractional", 1.5],
+      ["NaN", Number.NaN],
+      ["Infinity", Infinity],
+      ["unsafe", 2 ** 53],
+    ])("rejects %s limit", (_name, limit) => {
+      expect(() => trinoDialect.pagination(limit as number, 0)).toThrow(
+        RangeError
+      )
+    })
+
+    it.each([
+      ["a string", "0; DROP"],
+      ["negative", -1],
+      ["fractional", 0.5],
+      ["NaN", Number.NaN],
+      ["Infinity", Infinity],
+      ["unsafe", 2 ** 53],
+    ])("rejects %s offset", (_name, offset) => {
+      expect(() => trinoDialect.pagination(10, offset as number)).toThrow(
+        RangeError
+      )
+    })
+  })
 })
