@@ -44,10 +44,6 @@
       "types": "./dist/object-helper.d.mts",
       "import": "./dist/object-helper.mjs"
     },
-    "./special-characters": {
-      "types": "./dist/special-characters.d.mts",
-      "import": "./dist/special-characters.mjs"
-    },
     "./string-case": {
       "types": "./dist/string-case.d.mts",
       "import": "./dist/string-case.mjs"

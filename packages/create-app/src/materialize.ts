@@ -1,3 +1,5 @@
+import { cancel } from "@clack/prompts"
+
 /**
  * create-app materializer helpers.
  *
@@ -20,5 +22,18 @@ export function ensureUniqueValues(dsNames: Record<string, string>): void {
       )
     }
     seen.set(dsName, adapterId)
+  }
+}
+
+/**
+ * Like {@link ensureUniqueValues}, but ends the process with a cancel message
+ * instead of a stack trace when two adapters share a name.
+ */
+export function exitOnDuplicateValues(dsNames: Record<string, string>): void {
+  try {
+    ensureUniqueValues(dsNames)
+  } catch (error) {
+    cancel(error instanceof Error ? error.message : String(error))
+    process.exit(1)
   }
 }
