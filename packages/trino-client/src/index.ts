@@ -55,6 +55,20 @@ export type {
   Warning,
 } from "./types"
 
+const PROPERTY_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/u
+const COLUMN_TYPE_PATTERN = /^[A-Za-z][A-Za-z0-9_ (),]*$/u
+/** Quotes an identifier for Trino SQL, doubling embedded double quotes. */
+function quoteIdentifier(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`
+}
+/** Quotes a string literal for Trino SQL, doubling embedded single quotes. */
+function quoteLiteral(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`
+}
+/** Joins identifiers into a quoted, dot-separated table path. */
+function quotePath(...parts: string[]): string {
+  return parts.map(quoteIdentifier).join(".")
+}
 /**
  * A client for interacting with a Trino cluster via its REST API.
  *
@@ -259,7 +273,7 @@ export class TrinoClient {
   /** Lists all schemas in the given catalog. */
   async schemas({ catalog }: GetSchemasProps): Promise<string[]> {
     const rows = await this.query<string[]>({
-      sql: `SHOW SCHEMAS from ${catalog}`,
+      sql: `SHOW SCHEMAS from ${quoteIdentifier(catalog)}`,
     })
     return rows.flat()
   }
@@ -267,7 +281,7 @@ export class TrinoClient {
   /** Lists all base tables in the given catalog and schema. */
   async tables({ catalog, schema }: GetTablesProps): Promise<string[]> {
     const rows = await this.query<string[]>({
-      sql: `SELECT table_name from ${catalog}.information_schema.tables WHERE table_type = 'BASE TABLE' and table_schema='${schema}'`,
+      sql: `SELECT table_name from ${quoteIdentifier(catalog)}.information_schema.tables WHERE table_type = 'BASE TABLE' and table_schema=${quoteLiteral(schema)}`,
     })
     return rows.flat()
   }
@@ -275,7 +289,7 @@ export class TrinoClient {
   /** Lists all views in the given catalog and schema. */
   async views({ catalog, schema }: GetViewsProps): Promise<string[]> {
     const rows = await this.query<string[]>({
-      sql: `SELECT table_name from ${catalog}.information_schema.tables WHERE table_type = 'VIEW' and table_schema='${schema}'`,
+      sql: `SELECT table_name from ${quoteIdentifier(catalog)}.information_schema.tables WHERE table_type = 'VIEW' and table_schema=${quoteLiteral(schema)}`,
     })
     return rows.flat()
   }
@@ -299,7 +313,7 @@ export class TrinoClient {
   > {
     if (asObject) {
       return this.query<ColumnInfo>({
-        sql: `SHOW COLUMNS from ${catalog}.${schema}.${table}`,
+        sql: `SHOW COLUMNS from ${quotePath(catalog, schema, table)}`,
         transform: (row) => ({
           name: row[0] as string,
           type: row[1] as string,
@@ -312,7 +326,7 @@ export class TrinoClient {
     return this.query<
       [name: string, type: string, extra: string, description: string]
     >({
-      sql: `SHOW COLUMNS from ${catalog}.${schema}.${table}`,
+      sql: `SHOW COLUMNS from ${quotePath(catalog, schema, table)}`,
     })
   }
 
@@ -326,7 +340,7 @@ export class TrinoClient {
    */
   async dropTable({ catalog, schema, table }: DropTableProps): Promise<void> {
     await this.query({
-      sql: `DROP TABLE IF EXISTS ${catalog}.${schema}.${table}`,
+      sql: `DROP TABLE IF EXISTS ${quotePath(catalog, schema, table)}`,
     })
   }
 
@@ -339,6 +353,8 @@ export class TrinoClient {
    * @param columns - Array of column definitions (name + type pairs)
    * @param properties - WITH clause properties (e.g., external_location, format)
    * @param ifNotExists - Whether to use IF NOT EXISTS (default: true)
+   * @throws {TrinoClientError} If a property key is not a plain identifier or a
+   * column type is not a type expression. Neither can be quoted.
    */
   async createTable({
     catalog,
@@ -349,19 +365,29 @@ export class TrinoClient {
     ifNotExists = true,
   }: CreateTableProps): Promise<void> {
     const columnDefs = columns
-      .map(({ name, type }) => `${name} ${type}`)
+      .map(({ name, type }) => {
+        if (!COLUMN_TYPE_PATTERN.test(type)) {
+          throw new TrinoClientError(`Invalid column type: ${type}`)
+        }
+        return `${quoteIdentifier(name)} ${type}`
+      })
       .join(",\n  ")
 
     const withClause = properties
       ? `\nWITH (\n  ${Object.entries(properties)
-          .map(([key, value]) => `${key} = '${value}'`)
+          .map(([key, value]) => {
+            if (!PROPERTY_KEY_PATTERN.test(key)) {
+              throw new TrinoClientError(`Invalid table property: ${key}`)
+            }
+            return `${key} = ${quoteLiteral(value)}`
+          })
           .join(",\n  ")}\n)`
       : ""
 
     const ifNotExistsClause = ifNotExists ? "IF NOT EXISTS " : ""
 
     await this.query({
-      sql: `CREATE TABLE ${ifNotExistsClause}${catalog}.${schema}.${table} (\n  ${columnDefs}\n)${withClause}`,
+      sql: `CREATE TABLE ${ifNotExistsClause}${quotePath(catalog, schema, table)} (\n  ${columnDefs}\n)${withClause}`,
     })
   }
 
