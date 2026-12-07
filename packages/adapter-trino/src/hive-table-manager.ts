@@ -39,9 +39,10 @@ let autoDerivationWarned = false
 /** Counter that keeps retained shadow table names unique within one process. */
 let shadowSequence = 0
 
-function nextShadowSequence(): number {
+function retainedShadowName(tableName: string): string {
   shadowSequence += 1
-  return shadowSequence
+  const stamp = new Date().toISOString().replaceAll(/[-:.]/gu, "")
+  return `${tableName}__shadow_${stamp}_${shadowSequence}`
 }
 
 /**
@@ -219,9 +220,7 @@ export function createHiveTableManager(
     keepShadowTables: boolean
   ): Promise<void> {
     const shadowName = keepShadowTables
-      ? `${definition.tableName}__shadow_${new Date()
-          .toISOString()
-          .replaceAll(/[-:.]/gu, "")}_${nextShadowSequence()}`
+      ? retainedShadowName(definition.tableName)
       : `${definition.tableName}__shadow`
 
     const shadowDef: ManagedTableDefinition = {
@@ -311,17 +310,11 @@ export function createHiveTableManager(
     const keepShadowTables = resolveKeep(options)
 
     const latestShadowName = keepShadowTables
-      ? `${latestDefinition.tableName}__shadow_${new Date()
-          .toISOString()
-          .replaceAll(/[-:]/gu, "")
-          .replace(/\.\d+Z$/u, "Z")}`
+      ? retainedShadowName(latestDefinition.tableName)
       : `${latestDefinition.tableName}__shadow`
 
     const allShadowName = keepShadowTables
-      ? `${allDefinition.tableName}__shadow_${new Date()
-          .toISOString()
-          .replaceAll(/[-:]/gu, "")
-          .replace(/\.\d+Z$/u, "Z")}`
+      ? retainedShadowName(allDefinition.tableName)
       : `${allDefinition.tableName}__shadow`
 
     const latestShadowDef: ManagedTableDefinition = {
