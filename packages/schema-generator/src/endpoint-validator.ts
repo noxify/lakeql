@@ -462,7 +462,7 @@ function partitionProblemMessage(
 
 /**
  * Finds partition segments that name no field, several fields, or an `Object` /
- * `Array` field.
+ * `Array` field, and segments that repeat an earlier segment's Hive key.
  *
  * @param candidate - The definition parts to check. A `mutation` that is not an
  *   object with a string `partitioning` yields no issues.
@@ -477,6 +477,7 @@ export function collectPartitionIssues(
     return []
   }
   const issues: BasicValidationIssue[] = []
+  const seenKeys = new Set<string>()
   for (const segment of mutation["partitioning"].split("/")) {
     const problem = checkPartitionSegment(candidate.fields, segment)
     if (problem !== undefined) {
@@ -485,7 +486,21 @@ export function collectPartitionIssues(
         path: ["mutation", "partitioning"],
         message: partitionProblemMessage(segment, problem),
       })
+      continue
     }
+    if (validatePartitioningString(segment) !== null) {
+      continue
+    }
+    const [name = "", component] = segment.split(":")
+    const key = component ?? name
+    if (seenKeys.has(key)) {
+      issues.push({
+        kind: "partition",
+        path: ["mutation", "partitioning"],
+        message: `Partition segment "${segment}" writes the Hive key "${key}" more than once. Each segment must produce a distinct key; remove the repeated segment.`,
+      })
+    }
+    seenKeys.add(key)
   }
   return issues
 }
