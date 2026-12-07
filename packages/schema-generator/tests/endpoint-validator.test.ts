@@ -273,6 +273,38 @@ describe("validateEndpointDefinition - semantic stage", () => {
     expect(issues[0]?.message).toContain(`${type} field "address"`)
   })
 
+  it.each([
+    ["a:year/b:year", "year"],
+    ["a:year/a:year", "year"],
+    ["year/a:year", "year"],
+    ["region/region", "region"],
+  ])("reports partitioning %s that writes the Hive key twice", (value, key) => {
+    const fields = [
+      { name: "a", type: "DateTime" },
+      { name: "b", type: "DateTime" },
+      { name: "year", type: "String" },
+      { name: "region", type: "String" },
+    ]
+    const issues = issuesOf(
+      definition({ fields, mutation: appendMutation(value) })
+    )
+    expect(issues).toHaveLength(1)
+    expect(issues[0]).toMatchObject({
+      kind: "partition",
+      path: ["mutation", "partitioning"],
+    })
+    expect(issues[0]?.message).toContain(`"${key}"`)
+    expect(issues[0]?.message).toContain("more than once")
+  })
+
+  it("accepts date components of one field that write distinct keys", () => {
+    const fields = [{ name: "a", type: "DateTime" }]
+    const result = validateEndpointDefinition(
+      definition({ fields, mutation: appendMutation("a:year/a:month") })
+    )
+    expect(result.ok).toBeTruthy()
+  })
+
   it("does not report a segment the schema stage already covers", () => {
     const fields = [
       {
