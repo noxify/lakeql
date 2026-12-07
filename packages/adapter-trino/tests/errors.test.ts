@@ -236,6 +236,21 @@ describe(classifyTrinoError, () => {
     expect(result.cause).toBe(original)
   })
 
+  it("classifies a browser-style fetch failure as NetworkError", () => {
+    const result = classifyTrinoError(new TypeError("Failed to fetch"), DS)
+
+    expect(result).toBeInstanceOf(NetworkError)
+  })
+
+  it("does not classify an unrelated TypeError as NetworkError", () => {
+    const original = new TypeError("x is not a function")
+    const result = classifyTrinoError(original, DS)
+
+    expect(result).toBeInstanceOf(QueryExecutionError)
+    expect(result.category).toBe("query")
+    expect(result.cause).toBe(original)
+  })
+
   // ── 15. Generic Error → QueryExecutionError ──────────────
 
   it("classifies generic Error as QueryExecutionError with unknown indication", () => {

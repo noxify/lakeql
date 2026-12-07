@@ -345,6 +345,25 @@ describe(FabricClient, () => {
       )
     })
 
+    it("retries a ConnectionError that carries a network error code", async () => {
+      let calls = 0
+      mockState.queryImpl = () => {
+        calls += 1
+        if (calls === 1) {
+          return Promise.reject(
+            Object.assign(new mocks.ConnectionError("socket closed"), {
+              code: "ECONNRESET",
+            })
+          )
+        }
+        return Promise.resolve({ recordset: [] })
+      }
+      const client = new FabricClient(bearerProps(), { initialDelay: 0 })
+
+      await expect(client.query({ sql: "SELECT 1" })).resolves.toStrictEqual([])
+      expect(calls).toBe(2)
+    })
+
     it("wraps unknown errors as FabricClientError", async () => {
       mockState.queryImpl = () => Promise.reject(new Error("boom"))
       const client = new FabricClient(bearerProps())

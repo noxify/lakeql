@@ -103,13 +103,55 @@ describe(withRetry, () => {
   it("retries connection-reset network errors", async () => {
     const fn = vi
       .fn<Attempt>()
-      .mockRejectedValueOnce(new Error("read ECONNRESET"))
+      .mockRejectedValueOnce(
+        Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" })
+      )
       .mockResolvedValue("ok")
 
     const result = await settle(withRetry(fn, { initialDelay: 10 }))
 
     expect(result).toBe("ok")
     expect(fn).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT"])(
+    "retries a FabricClientError caused by a %s network error",
+    async (code) => {
+      const cause = Object.assign(new Error("socket"), { code })
+      const fn = vi
+        .fn<Attempt>()
+        .mockRejectedValueOnce(
+          new FabricClientError("Connection error: socket", undefined, {
+            cause,
+          })
+        )
+        .mockResolvedValue("ok")
+
+      const result = await settle(withRetry(fn, { initialDelay: 10 }))
+
+      expect(result).toBe("ok")
+      expect(fn).toHaveBeenCalledTimes(2)
+    }
+  )
+
+  it("does not retry a server error whose message mentions a network code", async () => {
+    const error = new FabricQueryError(
+      "Query execution failed: Conversion failed for 'ETIMEDOUT'",
+      245,
+      1
+    )
+    const fn = vi.fn<Attempt>().mockRejectedValue(error)
+
+    await expect(withRetry(fn)).rejects.toBe(error)
+    expect(fn).toHaveBeenCalledOnce()
+  })
+
+  it("does not retry an error that only mentions a network code in its message", async () => {
+    const error = new FabricClientError("Query failed: ECONNREFUSED")
+    const fn = vi.fn<Attempt>().mockRejectedValue(error)
+
+    await expect(withRetry(fn)).rejects.toBe(error)
+    expect(fn).toHaveBeenCalledOnce()
   })
 
   it("caps the backoff delay at maxDelay", async () => {

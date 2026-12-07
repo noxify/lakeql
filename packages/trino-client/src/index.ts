@@ -399,6 +399,7 @@ export class TrinoClient {
     signal?: AbortSignal
   ): Promise<QueryResult<TRow>> {
     TrinoClient.checkAborted(signal)
+    TrinoClient.assertValidImpersonateAs(impersonateAs)
 
     return withRetry(async () => {
       let response: Response
@@ -484,6 +485,26 @@ export class TrinoClient {
 
       return data
     }, this.retryConfig)
+  }
+
+  /**
+   * Rejects an `impersonateAs` value that cannot be sent as an `X-Trino-User`
+   * header: whitespace only, or any character outside printable Latin-1 (and
+   * tab). Runs before the request so the failure is a non-retryable 400.
+   */
+  private static assertValidImpersonateAs(impersonateAs?: string): void {
+    if (impersonateAs === undefined || impersonateAs === "") {
+      return
+    }
+    if (
+      impersonateAs.trim() === "" ||
+      !/^[\t\u0020-\u007E\u0080-\u00FF]*$/u.test(impersonateAs)
+    ) {
+      throw new TrinoClientError(
+        "impersonateAs must not be blank and must only contain characters valid in an HTTP header (Latin-1)",
+        400
+      )
+    }
   }
 
   private static checkAborted(signal?: AbortSignal, queryId?: string): void {

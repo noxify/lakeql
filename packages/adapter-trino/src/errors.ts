@@ -42,6 +42,12 @@ const SAFE_MESSAGE_ERROR_NAMES: ReadonlySet<string> = new Set([
   "PERMISSION_DENIED",
 ])
 
+/** Messages of the `TypeError` that `fetch` throws when a request fails. */
+const FETCH_FAILURE_MESSAGES: ReadonlySet<string> = new Set([
+  "fetch failed",
+  "Failed to fetch",
+])
+
 /**
  * Builds the `QueryExecutionError` message for a Trino query failure.
  *
@@ -174,8 +180,9 @@ export function classifyTrinoError(
     }
   }
 
-  // TypeError — typically a fetch/network failure (DNS, connection refused, TLS).
-  if (error instanceof TypeError) {
+  // A fetch failure (DNS, connection refused, TLS) is a TypeError with a fixed
+  // message; any other TypeError is a bug and falls through to the unknown case.
+  if (error instanceof TypeError && FETCH_FAILURE_MESSAGES.has(error.message)) {
     return new NetworkError(
       "Trino network error",
       ADAPTER_NAME,
