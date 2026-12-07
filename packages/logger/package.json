@@ -55,10 +55,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@loglayer/plugin-redaction": "4.1.0",
     "@loglayer/transport-winston": "3.3.0",
     "@t3-oss/env-core": "0.13.11",
-    "fast-redact": "3.5.0",
     "kleur": "4.1.5",
     "loglayer": "9.4.0",
     "serialize-error": "13.1.0",
@@ -68,7 +66,6 @@
   "devDependencies": {
     "@lakeql/tsconfig": "workspace:*",
     "@lakeql/vitest-config": "workspace:*",
-    "@types/fast-redact": "3.0.4",
     "@types/node": "24.19.2",
     "globby": "16.2.4",
     "tsdown": "0.23.8",
