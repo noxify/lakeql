@@ -19,7 +19,7 @@ An endpoint field has an API name, the name GraphQL exposes, and a column, the n
 
 Adapters see the map in two places:
 
-- `DataSourceReadInput.fields` is the map for a read. The select, filter and sort names of a request are API names. The query builder resolves them to columns through the map and quotes every column reference. Only root `DateTime` fields get date conversion.
+- `DataSourceReadInput.fields` is the map for a read. The select, filter and sort names of a request are API names. The query builder resolves them to columns through the map and quotes every column reference. Only root `DateTime` fields get date conversion. A date that a JavaScript `Date` cannot hold (more than 8.64e15 milliseconds from the epoch, about year 275760) becomes `null` on purpose, so one such stored value does not fail the response.
 - `ResponseNormalizationInput.fields` is the same map for the response. Rows are keyed by the nodes' columns, and the response transformer maps them back to API names at every level.
 
 The SQL dialect receives columns, not API names: `QueryDialect.toUnixTimestamp(column)` takes the real column and quotes it itself, in every dialect.
