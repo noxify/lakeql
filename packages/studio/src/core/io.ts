@@ -69,18 +69,29 @@ export function importFromText(text: string): ImportResult {
     }
   }
 
-  const parsed = endpointDefinitionSchema.safeParse(json)
-  if (!parsed.success) {
-    return {
-      ok: false,
-      errors: flattenEndpointIssues(parsed.error).map((issue) => {
-        const path = issue.path.map(String).join(".")
-        return path === "" ? issue.message : `${path}: ${issue.message}`
-      }),
+  try {
+    const parsed = endpointDefinitionSchema.safeParse(json)
+    if (!parsed.success) {
+      return {
+        ok: false,
+        errors: flattenEndpointIssues(parsed.error).map((issue) => {
+          const path = issue.path.map(String).join(".")
+          return path === "" ? issue.message : `${path}: ${issue.message}`
+        }),
+      }
     }
+    return { ok: true, state: fromDefinition(parsed.data) }
+  } catch (error) {
+    // Input nested deeper than the call stack allows overflows the recursive
+    // parse; report it like any other unreadable file instead of throwing.
+    if (error instanceof RangeError) {
+      return {
+        ok: false,
+        errors: ["The file is nested too deeply to import."],
+      }
+    }
+    throw error
   }
-
-  return { ok: true, state: fromDefinition(parsed.data) }
 }
 
 /**
@@ -174,7 +185,9 @@ export function exportToJson(state: EditorState): ExportResult {
           ? `Partition field "${bad.name}" does not exist`
           : bad.reason === "ambiguous"
             ? `Partition field "${bad.name}" matches more than one field`
-            : `Partition field "${bad.name}" is an ${bad.reason} field and cannot be a partition source`
+            : bad.reason === "nested"
+              ? `Partition field "${bad.name}" is nested and must be top-level`
+              : `Partition field "${bad.name}" is an ${bad.reason} field and cannot be a partition source`
       ),
     ]
     return { ok: false, errors }
