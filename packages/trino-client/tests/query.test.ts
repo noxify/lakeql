@@ -47,6 +47,45 @@ describe("query()", () => {
     ])
   })
 
+  it.each([false, true])(
+    "collects a very large follow-up page (transform: %s)",
+    async (withTransform) => {
+      const rowCount = 500_000
+      const page = Array.from({ length: rowCount }, (_, i) => [i])
+      server.use(
+        http.post(`${mockUrl}/v1/statement`, () =>
+          HttpResponse.json({
+            id: "q1",
+            infoUri: `${mockUrl}/ui/query.html?q1`,
+            nextUri: `${mockUrl}/v1/statement/q1/1`,
+            stats: baseStats,
+            warnings: [],
+          } satisfies QueryResult)
+        ),
+        http.get(`${mockUrl}/v1/statement/q1/1`, () =>
+          HttpResponse.json({
+            id: "q1",
+            infoUri: `${mockUrl}/ui/query.html?q1`,
+            data: page,
+            stats: { ...baseStats, state: State.FINISHED },
+            warnings: [],
+          } satisfies QueryResult)
+        )
+      )
+      const client = createClient()
+      const result = withTransform
+        ? await client.query<number>({
+            sql: "SELECT 1",
+            transform: (row) => row[0] as number,
+          })
+        : await client.query({ sql: "SELECT 1" })
+      expect(result).toHaveLength(rowCount)
+      expect(result.at(-1)).toStrictEqual(
+        withTransform ? rowCount - 1 : [rowCount - 1]
+      )
+    }
+  )
+
   it("returns empty array when no data in response", async () => {
     server.use(
       http.post(`${mockUrl}/v1/statement`, () =>
