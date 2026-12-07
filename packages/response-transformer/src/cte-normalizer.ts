@@ -80,9 +80,21 @@ function extractTotalCount(value: unknown): number {
 }
 
 /**
+ * Largest absolute millisecond value a JavaScript `Date` can represent
+ * (about year 275760).
+ */
+const MAX_DATE_MILLISECONDS = 8.64e15
+
+/**
  * Validate and convert a date-field value from seconds to milliseconds.
  *
- * @returns The value multiplied by 1000, or `null` if the input is `null`.
+ * A value whose millisecond result lies outside the range of a JavaScript
+ * `Date` (`+/-8.64e15`) becomes `null` on purpose, so one unrepresentable
+ * stored value never fails the whole response. Values exactly at the range
+ * limits are kept.
+ *
+ * @returns The value multiplied by 1000, or `null` if the input is `null` or
+ *   the result is outside the valid date range.
  * @throws {Error} If the value is non-numeric or non-finite.
  */
 function convertDateValue(value: unknown, fieldName: string): unknown {
@@ -102,7 +114,8 @@ function convertDateValue(value: unknown, fieldName: string): unknown {
     )
   }
 
-  return value * 1000
+  const milliseconds = value * 1000
+  return Math.abs(milliseconds) > MAX_DATE_MILLISECONDS ? null : milliseconds
 }
 
 /**
@@ -156,8 +169,9 @@ export interface CteResponseNormalizerOptions {
  * The returned normalizer extracts and validates `__lakeql_total_records`, drops the
  * synthetic count-only row and the internal metadata columns, converts date
  * fields from seconds to milliseconds, and preserves all other values. Date
- * fields are the root `DateTime` fields of the field map. The
- * only adapter-specific behavior is the sentinel predicate.
+ * fields are the root `DateTime` fields of the field map. A date outside the
+ * range of a JavaScript `Date` becomes `null`. The only adapter-specific
+ * behavior is the sentinel predicate.
  *
  * @param options - Adapter name, sentinel predicate and description, and the
  *   plain-object guard.
