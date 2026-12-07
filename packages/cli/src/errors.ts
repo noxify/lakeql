@@ -30,30 +30,15 @@ export function createAbortError(message = "Aborted by user."): CliError {
 }
 
 export function isPromptAbortError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) {
-    return false
-  }
-
-  const maybeError = error as {
-    name?: string
-    code?: string
-    message?: string
-    cause?: { message?: string }
-  }
-
-  const combinedMessage =
-    `${maybeError.message ?? ""} ${maybeError.cause?.message ?? ""}`.toLowerCase()
-
+  // @topcli/prompts rejects with `AbortError("Prompt aborted")` when a prompt's
+  // signal fires. Other errors named AbortError (for example a fetch timeout)
+  // carry a different message and are real failures.
   return (
-    maybeError.name === "CancelError" ||
-    maybeError.code === "ABORT_ERR" ||
-    combinedMessage.includes("cancelled") ||
-    combinedMessage.includes("canceled") ||
-    combinedMessage.includes("aborted") ||
-    combinedMessage.includes("interrupted")
+    error instanceof Error &&
+    error.name === "AbortError" &&
+    error.message === "Prompt aborted"
   )
 }
-
 export function createDataSourceConnectionError(
   action: string,
   context: string,

@@ -5,13 +5,21 @@ import { getInvocationCwd } from "@/path-utils"
 export const DEFAULT_PULL_CONCURRENCY = 8
 
 function parsePositiveInteger(value: string) {
-  const parsed = Math.trunc(Number(value))
-
-  if (!Number.isInteger(parsed) || parsed < 1) {
+  const parsed = Number(value)
+  if (!/^[1-9][0-9]*$/u.test(value) || !Number.isSafeInteger(parsed)) {
     throw new InvalidArgumentError("must be a positive integer")
   }
-
   return parsed
+}
+
+/**
+ * Collects repeated `--table` values and rejects a table given twice.
+ */
+export function collectTable(value: string, previous: string[]): string[] {
+  if (previous.includes(value)) {
+    throw new InvalidArgumentError(`"${value}" is given more than once`)
+  }
+  return [...previous, value]
 }
 
 export function createEnvOption() {

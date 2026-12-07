@@ -6,6 +6,7 @@ import { Command, Option } from "@commander-js/extra-typings"
 
 import {
   createCatalogOption,
+  collectTable,
   createConcurrencyOption,
   createDataSourceOption,
   createSchemaOption,
@@ -47,7 +48,7 @@ export function buildPullCommandStructure() {
       createTableOption()
         .makeOptionMandatory(false)
         .default([])
-        .argParser((value, previous: string[]) => [...previous, value])
+        .argParser((value, previous: string[]) => collectTable(value, previous))
     )
     .addOption(
       new Option("--skip-registry", "Skip registry update").default(false)
