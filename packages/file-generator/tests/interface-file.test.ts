@@ -176,3 +176,13 @@ describe("interface file generator", () => {
     expect(members).toStrictEqual(["order_id", "_2023", "status"])
   })
 })
+
+describe("generateInterface without a root model", () => {
+  it("throws the same clear error as generateQuerySchema", () => {
+    expect(() =>
+      generateInterface({
+        A: { root: false, modelName: "A", interfaceName: "IA", fields: {} },
+      })
+    ).toThrow("generateInterface requires exactly one root model")
+  })
+})

@@ -1,3 +1,5 @@
+import { toCapitalize } from "@lakeql/helpers/string-case"
+
 import {
   autoFillCompanionNames,
   deriveAutoFillColumns,
@@ -46,13 +48,24 @@ export type ValidationIssueKind =
   | "reserved_name"
   | "partition"
   | "pattern"
+  | "validation_fit"
+  | "name_collision"
+  | "no_filterable_field"
 
 /**
- * An issue of kind `version`, `schema`, `partition` or `pattern`.
+ * An issue of kind `version`, `schema`, `partition`, `pattern`,
+ * `validation_fit`, `name_collision` or `no_filterable_field`.
  */
 export interface BasicValidationIssue extends FlatEndpointIssue {
   /** The stage or check that produced the issue. */
-  kind: "version" | "schema" | "partition" | "pattern"
+  kind:
+    | "version"
+    | "schema"
+    | "partition"
+    | "pattern"
+    | "validation_fit"
+    | "name_collision"
+    | "no_filterable_field"
 }
 
 /**
@@ -606,14 +619,218 @@ export function collectPatternIssues(
   )
 }
 
+/** The validation types each field type accepts; other types accept none. */
+const VALIDATIONS_BY_FIELD_TYPE: Record<string, readonly string[]> = {
+  String: ["email", "url", "uuid", "regex", "min", "max"],
+  Integer: ["min", "max"],
+  Float: ["min", "max"],
+}
+function misfitMessage(
+  fieldName: string,
+  fieldType: string,
+  validationType: string
+): string {
+  const allowed = VALIDATIONS_BY_FIELD_TYPE[fieldType]
+  const accepts =
+    allowed === undefined
+      ? `${fieldType} fields take no validations`
+      : `${fieldType} fields take only ${allowed.map((name) => `"${name}"`).join(", ")}`
+  return `Validation "${validationType}" does not fit field "${fieldName}" of type ${fieldType}: ${accepts}. Remove it.`
+}
+function collectValidationFit(
+  fields: unknown[],
+  prefix: IssuePath,
+  issues: BasicValidationIssue[]
+): void {
+  for (const [index, field] of fields.entries()) {
+    if (!isRecord(field)) {
+      continue
+    }
+    const fieldType = typeof field["type"] === "string" ? field["type"] : ""
+    const fieldName = String(field["name"])
+    const allowed = VALIDATIONS_BY_FIELD_TYPE[fieldType] ?? []
+    const { options } = field
+    const validations = isRecord(options) ? options["validations"] : undefined
+    if (Array.isArray(validations)) {
+      const validationsPath = [...prefix, index, "options", "validations"]
+      const mins: number[] = []
+      const maxes: number[] = []
+      for (const [position, validation] of validations.entries()) {
+        if (!isRecord(validation) || typeof validation["type"] !== "string") {
+          continue
+        }
+        const validationType = validation["type"]
+        if (!allowed.includes(validationType)) {
+          issues.push({
+            kind: "validation_fit",
+            path: [...validationsPath, position, "type"],
+            message: misfitMessage(fieldName, fieldType, validationType),
+          })
+          continue
+        }
+        const { value } = validation
+        if (typeof value !== "number") {
+          continue
+        }
+        if (fieldType === "Integer" && !Number.isInteger(value)) {
+          issues.push({
+            kind: "validation_fit",
+            path: [...validationsPath, position, "value"],
+            message: `Validation "${validationType}" of Integer field "${fieldName}" has the fractional bound ${value}. Use a whole number.`,
+          })
+        }
+        if (validationType === "min") {
+          mins.push(value)
+        } else {
+          maxes.push(value)
+        }
+      }
+      const min = Math.max(...mins)
+      const max = Math.min(...maxes)
+      if (min > max) {
+        issues.push({
+          kind: "validation_fit",
+          path: validationsPath,
+          message: `Field "${fieldName}" has min ${min} greater than max ${max}, so no value can pass. Fix the bounds.`,
+        })
+      }
+    }
+    const children = childFields(field)
+    if (children !== undefined) {
+      collectValidationFit(
+        children.fields,
+        [...prefix, index, ...children.segments],
+        issues
+      )
+    }
+  }
+}
 /**
- * Runs every semantic check on a candidate, in the fixed order duplicate field
- * names, duplicate columns, reserved names, partition segments, regex patterns.
- * Every issue is collected.
+ * Finds validations that do not fit their field type, `min` greater than `max`,
+ * and a fractional bound on an `Integer` field, at every nesting depth.
+ * `email`, `url`, `uuid` and `regex` fit only `String`; `min` and `max` fit
+ * `String` (length), `Integer` and `Float`; no other type takes a validation.
  *
  * @param candidate - The definition parts to check.
- * @returns The issues of all five checks, in that order.
+ * @returns One issue per offending validation, with the path
+ *   `fields.<i>.options.validations.<j>.type` (`.value` for a fractional
+ *   bound), or `fields.<i>.options.validations` for `min` greater than `max`.
  */
+export function collectValidationFitIssues(
+  candidate: EndpointCandidate
+): BasicValidationIssue[] {
+  const issues: BasicValidationIssue[] = []
+  if (Array.isArray(candidate.fields)) {
+    collectValidationFit(candidate.fields, ["fields"], issues)
+  }
+  return issues
+}
+function collectNameCollisions(
+  fields: unknown[],
+  prefix: IssuePath,
+  level: string[],
+  issues: BasicValidationIssue[]
+): void {
+  const seen = new Map<string, string>()
+  for (const [index, field] of fields.entries()) {
+    if (!isRecord(field) || typeof field["name"] !== "string") {
+      continue
+    }
+    const { name } = field
+    const children = childFields(field)
+    if (children === undefined) {
+      continue
+    }
+    const key = toCapitalize(name)
+    const first = seen.get(key)
+    if (first === undefined) {
+      seen.set(key, name)
+    } else if (first !== name) {
+      // An equal name is already reported as `duplicate_field`.
+      issues.push({
+        kind: "name_collision",
+        path: [...prefix, index, "name"],
+        message: `Field "${name}" generates the same GraphQL type name as field "${first}" at level: ${level.length > 0 ? level.join(".") : "root"}. Type names capitalize the first letter and lower-case the rest; rename one of the fields.`,
+      })
+    }
+    collectNameCollisions(
+      children.fields,
+      [...prefix, index, ...children.segments],
+      children.segments[0] === "items"
+        ? [...level, name, "items"]
+        : [...level, name],
+      issues
+    )
+  }
+}
+/**
+ * Finds `Object` and `Array`-of-`Object` fields at one level whose generated
+ * GraphQL type names collide, at every depth. The type name capitalizes the
+ * first letter and lower-cases the rest, so `address` and `Address` collide.
+ * Equal names are left to `duplicate_field`.
+ *
+ * @param candidate - The definition parts to check.
+ * @returns One issue per second and later colliding field, with the path
+ *   `fields.<i>.name` (nested like {@link collectDuplicateFieldIssues}).
+ */
+export function collectNameCollisionIssues(
+  candidate: EndpointCandidate
+): BasicValidationIssue[] {
+  const issues: BasicValidationIssue[] = []
+  if (Array.isArray(candidate.fields)) {
+    collectNameCollisions(candidate.fields, ["fields"], [], issues)
+  }
+  return issues
+}
+/**
+ * Finds an endpoint with no filterable field. Only top-level scalar fields
+ * (`String`, `Integer`, `Float`, `Boolean`, `Date`, `DateTime`) can be filtered
+ * or sorted; without one the generated sort enum is empty, which is not a valid
+ * GraphQL schema.
+ *
+ * @param candidate - The definition parts to check. Nothing is reported when
+ *   `fields` is not an array with at least one field object.
+ * @returns One issue with the path `fields`, or none.
+ */
+export function collectFilterableFieldIssues(
+  candidate: EndpointCandidate
+): BasicValidationIssue[] {
+  if (!Array.isArray(candidate.fields)) {
+    return []
+  }
+  // Report only when every entry is a well-formed container; an entry that
+  // cannot be interpreted may be a scalar once the schema accepts it.
+  const containers = candidate.fields.filter(
+    (field) =>
+      isRecord(field) &&
+      ((field["type"] === "Object" && Array.isArray(field["fields"])) ||
+        (field["type"] === "Array" && isRecord(field["items"])))
+  )
+  if (
+    containers.length === 0 ||
+    containers.length !== candidate.fields.length
+  ) {
+    return []
+  }
+  return [
+    {
+      kind: "no_filterable_field",
+      path: ["fields"],
+      message:
+        "The endpoint has no filterable field. Add a top-level String, Integer, Float, Boolean, Date or DateTime field; Array and Object fields cannot be filtered or sorted.",
+    },
+  ]
+}
+/**
+ * Runs every semantic check on a candidate, in the fixed order duplicate field
+ * names, duplicate columns, reserved names, partition segments, regex patterns,
+ * validation fit, type name collisions, filterable field. Every issue is
+ * collected.
+ *
+ * @param candidate - The definition parts to check.
+ * @returns The issues of all eight checks, in that order.
+ */
+
 export function collectSemanticIssues(
   candidate: EndpointCandidate
 ): ValidationIssue[] {
@@ -623,6 +840,9 @@ export function collectSemanticIssues(
     ...collectReservedNameIssues(candidate),
     ...collectPartitionIssues(candidate),
     ...collectPatternIssues(candidate),
+    ...collectValidationFitIssues(candidate),
+    ...collectNameCollisionIssues(candidate),
+    ...collectFilterableFieldIssues(candidate),
   ]
 }
 

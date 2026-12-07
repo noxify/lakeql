@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest"
 import { generateCode } from "../src"
 import {
   exportedConstStatement,
+  objectLiteral,
+  property,
   stringLiteral,
   importNames,
 } from "../src/ast-builders"
@@ -56,5 +58,15 @@ describe("generateCode function", () => {
     expect(result.fileName).toBe("empty.ts")
     // Empty input should produce empty or whitespace-only output
     expect(result.text.trim()).toBe("")
+  })
+
+  it("throws instead of returning source that prettier cannot format", async () => {
+    const node = exportedConstStatement(
+      "x",
+      objectLiteral([property("my-col", stringLiteral("v"))])
+    )
+    await expect(
+      generateCode({ fileName: "broken.ts", nodes: [node] })
+    ).rejects.toThrow(/broken\.ts/u)
   })
 })

@@ -1,4 +1,5 @@
 import formatCode from "@lakeql/helpers/format-code"
+import * as prettier from "prettier"
 import ts from "typescript"
 
 /**
@@ -13,6 +14,9 @@ export interface GenerateCodeProps {
 
 /**
  * Generates formatted TypeScript source from AST nodes.
+ *
+ * @throws {Error} When prettier cannot parse the printed nodes, for example because a
+ *   name is not a valid identifier. The source is never returned unformatted.
  */
 export async function generateCode({ fileName, nodes }: GenerateCodeProps) {
   const printer = ts.createPrinter({
@@ -32,6 +36,16 @@ export async function generateCode({ fileName, nodes }: GenerateCodeProps) {
     .map((node) => printer.printNode(ts.EmitHint.Unspecified, node, sourceFile))
     .join("\n\n")
 
+  // `formatCode` falls back to its input when prettier fails, which would
+  // hand back source that does not parse. Parse first and stop instead.
+  try {
+    await prettier.format(printedNodes, { parser: "typescript" })
+  } catch (error) {
+    throw new Error(
+      `Unable to format the generated code for ${fileName}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error }
+    )
+  }
   const formattedCode = await formatCode(printedNodes)
 
   // Create a source file with the formatted code

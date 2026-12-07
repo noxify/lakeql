@@ -159,6 +159,7 @@ describe("validateEndpointDefinition - semantic stage", () => {
               { name: "street", type: "String" },
             ],
           },
+          { name: "id", type: "String" },
         ],
       })
     )
@@ -186,6 +187,7 @@ describe("validateEndpointDefinition - semantic stage", () => {
               ],
             },
           },
+          { name: "id", type: "String" },
         ],
       })
     )
@@ -263,7 +265,10 @@ describe("validateEndpointDefinition - semantic stage", () => {
     ["Array", { name: "address", type: "Array", items: { type: "String" } }],
   ])("reports a partition segment naming an %s field", (type, field) => {
     const issues = issuesOf(
-      definition({ fields: [field], mutation: appendMutation("address") })
+      definition({
+        fields: [field, { name: "id", type: "String" }],
+        mutation: appendMutation("address"),
+      })
     )
     expect(issues).toHaveLength(1)
     expect(issues[0]).toMatchObject({
@@ -360,6 +365,7 @@ describe("validateEndpointDefinition - semantic stage", () => {
               },
             ],
           },
+          { name: "id", type: "String" },
         ],
       })
     )

@@ -116,4 +116,4 @@ fragment ShippingAddress on Sales_Orders_Shipping_Address {
 }
 ```
 
-Two fields on one level can map onto the same type name, because the name lowercases the rest of the field name. `address` and `Address` both give `Sales_Orders_Address`. Generation fails with the error `Two fields generate the GraphQL type "…"`. Rename one of the fields.
+Two fields on one level can map onto the same type name, because the name lowercases the rest of the field name. `address` and `Address` both give `Sales_Orders_Address`. Validation rejects the definition with an issue on the second field. Rename one of the fields.

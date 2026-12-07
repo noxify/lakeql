@@ -50,6 +50,17 @@ For a custom endpoint, the old folder holds an `endpoint.json` with `"version": 
 
 Generated folders contain only `endpoint.ts` afterwards. `create-endpoint` reads the adapter from the data source in `lakeql.config.ts` and fails when the data source is not configured. See [create-endpoint](/docs/cli/commands/create-endpoint).
 
+<Step>Fix definitions that fail validation</Step>
+
+2.0 rejects definitions that could not generate working code. 1.x accepted them. Run `create-endpoint` and fix each issue it lists:
+
+- A validation that does not fit its field type. `email`, `url`, `uuid` and `regex` are valid only on `String` fields. `min` and `max` are valid on `String`, `Integer` and `Float` fields. See [Validation refinements](/docs/lakeql/endpoints/field-types#validation-refinements).
+- `min` greater than `max`, or a fractional bound on an `Integer` field.
+- Two `Object` or `Array` of `Object` fields on one level whose names differ only in case after the first letter, such as `address` and `Address`. See [Nested Type Names](/docs/lakeql/endpoints/nested-fields#nested-type-names).
+- An endpoint whose top-level fields are all `Array` or `Object`. It needs at least one `String`, `Integer`, `Float`, `Boolean`, `Date` or `DateTime` field, because the sort enum needs a filterable field.
+
+In the packages, `generateCode` in `@lakeql/file-generator` throws when prettier cannot format the generated source, instead of returning it unformatted, and `generateInterface` throws when the models have no root model.
+
 <Step>Update GraphQL clients</Step>
 
 Two names change. Queries and fragments that use the old names fail.

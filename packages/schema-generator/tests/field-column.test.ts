@@ -292,6 +292,7 @@ describe(collectDuplicateColumnIssues, () => {
               { name: "road", column: "street-1", type: "String" },
             ],
           },
+          { name: "id", type: "String" },
         ],
       })
     )
