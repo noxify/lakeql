@@ -184,13 +184,15 @@ describe(columnsToDefinition, () => {
       expect(result.fields).toStrictEqual([{ name: column, type: "String" }])
     })
 
-    it("does not truncate a 129 character column", () => {
+    it("cuts the name of a 129 character column and keeps the column", () => {
       const column = "a".repeat(129)
       const result = columnsToDefinition({
         ...baseOptions,
         parsedColumns: { [column]: "varchar" },
       })
-      expect(result.fields).toStrictEqual([{ name: column, type: "String" }])
+      expect(result.fields).toStrictEqual([
+        { column, name: "a".repeat(128), type: "String" },
+      ])
     })
 
     it("names nested struct fields per level, in objects and array items", () => {

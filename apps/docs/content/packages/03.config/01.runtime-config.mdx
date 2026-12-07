@@ -43,7 +43,7 @@ export default defineConfig({
 
 [`loadConfig`](/docs/packages/config/api-reference#load-config) reads the config. It returns a `LoadedLakeQLProject`: the normalized `config` (serializable data-source metadata) plus the `adapters` factory list. The adapter-owned `connection` and `writeConfig` values stay opaque. They pass through to the adapter untouched and are never cloned or serialized.
 
-`loadConfig` does not run per-source validation against the adapter. That runs in `defineConfig` when the config module is evaluated, and again in the adapter factory when the data source is created. A config not authored with `defineConfig` therefore gets no per-source validation until composition.
+`loadConfig` does not run adapter validation of the `connection` and `writeConfig`. That runs in `defineConfig` when the config module is evaluated, and again in the adapter factory when the data source is created. A config not authored with `defineConfig` therefore gets no adapter validation until composition. `loadConfig` does check the shape of each entry and its paging like `defineConfig` does. A data source that is not an object, a paging value that is not a positive integer, a `defaultPerPage` above `maxRecordsPerPage` and invalid global `paging` throw a `DataSourceConfigError`, also when there are no data sources.
 
 ### Compose
 
@@ -60,7 +60,7 @@ const readStrategy = runtime.getReadStrategy("warehouse")
 
 The runtime is not global. Because composition is explicit, an application can create more than one runtime with different configs. This helps with config reloads and tests.
 
-`runtime.close()` releases all resources. It calls `close()` on every owned data source exactly once and is safe to call repeatedly. Wire it to your process's shutdown signals:
+`runtime.close()` releases all resources. It calls `close()` on every owned data source exactly once and is safe to call repeatedly. When any `close()` fails, it still closes the rest and then throws an error whose `cause` is an `AggregateError` with every close error. Wire it to your process's shutdown signals:
 
 ```ts
 process.on("SIGTERM", async () => {

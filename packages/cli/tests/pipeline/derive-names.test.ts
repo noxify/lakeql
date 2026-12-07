@@ -139,18 +139,18 @@ describe("deriveNames schema and table sanitizing", () => {
       "public",
       "日本",
       {
-        baseClassName: "Public_Field",
-        queryName: "publicField",
-        mutationName: "createpublicField",
+        baseClassName: "Public_Ri_Ben",
+        queryName: "publicRi_Ben",
+        mutationName: "createpublicRi_Ben",
       },
     ],
     [
       "1x",
       "my€",
       {
-        baseClassName: "_1X_My",
-        queryName: "_1XMy",
-        mutationName: "create_1XMy",
+        baseClassName: "_1X_MyEU",
+        queryName: "_1XMyEU",
+        mutationName: "create_1XMyEU",
       },
     ],
   ])("names %j.%j with valid GraphQL names", (schema, table, expected) => {

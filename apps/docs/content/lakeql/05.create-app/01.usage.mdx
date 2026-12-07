@@ -18,3 +18,14 @@ Run without answers, and it prompts for the project name, the adapters to includ
 The arguments and options below come from create-app's own metadata, so they always match the installed version.
 
 <CliCommandDetails command="create-app" />
+
+## Input rules
+
+create-app checks flags and prompt answers by the same rules and ends with a message when one fails.
+
+- The project name uses lowercase letters, numbers, hyphens and underscores. It must not start with `_` or `-`, must not be `node_modules` and is at most 214 characters long.
+- Each data source name, from `--ds-names` or the prompt, starts with a lowercase letter and then uses lowercase letters, numbers and underscores. The names must be unique.
+- `--adapters` must not list an adapter twice.
+- `--local` takes a path or no value. An empty string is rejected.
+
+A normal run pins `@lakeql/*` and the other template dependencies to the latest version from the npm registry. When the lookup fails, because you are offline or the registry reply has no version, the dependency stays at `*` and create-app prints a warning that it is not pinned. Pin those entries in `package.json` before you deploy.

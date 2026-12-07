@@ -1,6 +1,6 @@
 # @lakeql/helpers
 
-Shared utility functions for pagination, code formatting, object manipulation, and special character handling.
+Shared utility functions for pagination, code formatting and object manipulation.
 
 ## Installation
 

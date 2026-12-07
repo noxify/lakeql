@@ -460,13 +460,16 @@ describe("Runtime accessor and close properties", () => {
               expect(closeFn).toHaveBeenCalledOnce()
             }
 
-            // Verify the rejection preserves the first failure as cause
+            // Verify the cause aggregates the failure
             try {
               await runtime.close()
             } catch (error) {
               expect(error).toBeInstanceOf(Error)
               const err = error as Error
-              expect(err.cause).toBe(failureError)
+              expect(err.cause).toBeInstanceOf(AggregateError)
+              expect((err.cause as AggregateError).errors).toStrictEqual([
+                failureError,
+              ])
             }
           }
         ),

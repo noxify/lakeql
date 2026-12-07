@@ -63,25 +63,25 @@ describe("schema generator capitalize characterization (vs lodash-es@4.18.1)", (
     expect(models).toStrictEqual({
       Diacritics: {
         fields: {
-          caf_Field: {
+          cafeField: {
             filter: true,
             graphqlTplType: "'String'",
             graphqlType: "String",
             interfaceName: undefined,
             interfaceType: "string",
             isArray: false,
-            name: "caf_Field",
+            name: "cafeField",
             nullable: true,
             rawFieldName: "caféField",
           },
-          na_ve_obj: {
+          naive_obj: {
             filter: false,
-            graphqlTplType: "Diacritics_Na_ve_obj",
-            graphqlType: "Diacritics_Na_ve_obj",
-            interfaceName: "Diacritics_Na_ve_objInterface",
-            interfaceType: "Diacritics_Na_ve_obj",
+            graphqlTplType: "Diacritics_Naive_obj",
+            graphqlType: "Diacritics_Naive_obj",
+            interfaceName: "Diacritics_Naive_objInterface",
+            interfaceType: "Diacritics_Naive_obj",
             isArray: false,
-            name: "na_ve_obj",
+            name: "naive_obj",
             nullable: true,
             rawFieldName: "naïve_obj",
           },
@@ -90,7 +90,7 @@ describe("schema generator capitalize characterization (vs lodash-es@4.18.1)", (
         modelName: "Diacritics",
         root: true,
       },
-      Diacritics_Na_ve_obj: {
+      Diacritics_Naive_obj: {
         fields: {
           ueberCount: {
             filter: true,
@@ -104,33 +104,33 @@ describe("schema generator capitalize characterization (vs lodash-es@4.18.1)", (
             rawFieldName: "überCount",
           },
         },
-        interfaceName: "Diacritics_Na_ve_objInterface",
-        modelName: "Diacritics_Na_ve_obj",
+        interfaceName: "Diacritics_Naive_objInterface",
+        modelName: "Diacritics_Naive_obj",
         root: false,
       },
     })
   })
 
   it("capitalizes a diacritic field name into nested type references", () => {
-    // sanitizeFieldName("caféField") === "caf_Field"; lodash capitalize → "Caf_field"
+    // sanitizeFieldName("caféField") === "cafeField"; lodash capitalize → "Cafefield"
     const field = generateFieldDefinition({
       fieldDefinition: { type: "object", properties: {} },
-      fieldName: "caf_Field",
+      fieldName: "cafeField",
       parent: "Parent",
       rawFieldName: "caféField",
     })
 
-    expect(field.graphqlType).toBe("Parent_Caf_field")
-    expect(field.interfaceName).toBe("Parent_Caf_fieldInterface")
+    expect(field.graphqlType).toBe("Parent_Cafefield")
+    expect(field.interfaceName).toBe("Parent_CafefieldInterface")
     expect(field.nested).toBeTruthy()
   })
 })
 
 /**
- * Golden baseline of the 1.x naming rules, recorded before the 2.0 refactor.
- * `pull` keeps producing exactly these API names (D4).
+ * Golden baseline of the naming rules.
+ * `pull` keeps producing exactly these API names.
  */
-describe("golden baseline of API names (1.x)", () => {
+describe("golden baseline of API names", () => {
   it.each([
     ["order_id", "order_id"],
     ["Order-Line", "Order_Line"],
@@ -144,7 +144,7 @@ describe("golden baseline of API names (1.x)", () => {
     ["1abc", "_1abc"],
     ["2023", "_2023"],
     ["Größe", "Groesse"],
-    ["caféField", "caf_Field"],
+    ["caféField", "cafeField"],
     ["---", "field"],
     ["", "field"],
   ])("sanitizeFieldName(%j) = %j", (raw, expected) => {

@@ -112,6 +112,9 @@ export class LakeQLRuntimeImpl implements LakeQLRuntime {
    * again.
    *
    * @returns A promise that resolves when all owned data sources are closed.
+   * @throws {Error} When any `close()` fails, after every data source was
+   *   attempted. The error's `cause` is an `AggregateError` holding every
+   *   close error in data-source order.
    */
   close(): Promise<void> {
     if (this.closePromise !== undefined) {
@@ -131,7 +134,7 @@ export class LakeQLRuntimeImpl implements LakeQLRuntime {
 
       if (errors.length > 0) {
         throw new Error("One or more data sources failed to close", {
-          cause: errors[0],
+          cause: new AggregateError(errors, "Data source close errors"),
         })
       }
     })()

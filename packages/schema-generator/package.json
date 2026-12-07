@@ -66,6 +66,7 @@
     "@lakeql/datasource": "workspace:*",
     "@lakeql/helpers": "workspace:*",
     "es-toolkit": "1.53.2",
+    "transliteration": "2.7.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

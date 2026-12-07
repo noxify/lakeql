@@ -8,7 +8,7 @@ import pc from "picocolors"
 import terminalLink from "terminal-link"
 
 import { buildCreateAppCommandStructure } from "./command-metadata"
-import { ensureUniqueValues } from "./materialize"
+import { exitOnDuplicateValues } from "./materialize"
 import {
   promptAdapters,
   promptDataSourceNames,
@@ -58,7 +58,7 @@ async function gatherConfig(
     ? resolveDsNamesFromFlag(selectedAdapters, cliDsNames)
     : await promptDataSourceNames(selectedAdapters)
 
-  ensureUniqueValues(dsNames)
+  exitOnDuplicateValues(dsNames)
 
   const authStrategy = opts.auth
     ? resolveAuthFromFlag(opts.auth)
@@ -119,7 +119,13 @@ const program = buildCreateAppCommandStructure().action(
       intro(pc.bgCyan(pc.black(" create-lakeql-app ")))
     }
 
-    const localTemplateDir = resolveLocalTemplateDir(opts.local)
+    let localTemplateDir: string | undefined
+    try {
+      localTemplateDir = resolveLocalTemplateDir(opts.local)
+    } catch (error) {
+      cancel(error instanceof Error ? error.message : String(error))
+      return process.exit(1)
+    }
     const localMode = localTemplateDir !== undefined
 
     const config = await gatherConfig(argProjectName, opts, localMode)
