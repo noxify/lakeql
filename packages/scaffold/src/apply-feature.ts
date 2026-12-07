@@ -20,6 +20,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
+import { compareCodeUnits } from "./compare"
 import type { FeatureResult } from "./features/types"
 import { hasErrorCode, readFileIfExists, writeFileAtomic } from "./fs-utils"
 import type {
@@ -81,7 +82,10 @@ function envSection(title: string): string {
   ].join("\n")
 }
 
-/** Parse the keys already declared in an `.env.example` file. */
+/**
+ * Parse the keys already declared in an `.env.example` file. A key may carry
+ * an `export ` prefix or quotes; keys stay case-sensitive.
+ */
 function existingEnvKeys(content: string): Set<string> {
   const keys = new Set<string>()
   for (const rawLine of content.split("\n")) {
@@ -91,10 +95,41 @@ function existingEnvKeys(content: string): Set<string> {
     }
     const eq = line.indexOf("=")
     if (eq > 0) {
-      keys.add(line.slice(0, eq).trim())
+      const key = line
+        .slice(0, eq)
+        .trim()
+        .replace(/^export\s+/u, "")
+        .replace(/^(?<quote>["'])(?<inner>.*)\k<quote>$/u, "$<inner>")
+      keys.add(key)
     }
   }
   return keys
+}
+
+/** Parses a `package.json`, requiring a JSON object at the top level. */
+function parsePackageJson(
+  content: string,
+  pkgPath: string
+): Record<string, unknown> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(content)
+  } catch {
+    throw new InvalidProjectError(
+      `${pkgPath} is not valid JSON; not a valid project.`
+    )
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new InvalidProjectError(
+      `${pkgPath} does not contain a JSON object; not a valid project.`
+    )
+  }
+  return parsed as Record<string, unknown>
+}
+
+/** The indentation of the first indented line, or two spaces when none. */
+function detectIndent(content: string): string {
+  return /^(?<indent>[ \t]+)\S/mu.exec(content)?.groups?.indent ?? "  "
 }
 
 /** Apply an `addDeps` op: add only absent entries, write back sorted. */
@@ -113,9 +148,21 @@ function applyAddDeps(
   }
 
   const field = op.dev ? "devDependencies" : "dependencies"
-  const pkg = JSON.parse(pkgContent) as Record<string, unknown>
+  const bom = pkgContent.startsWith("\uFEFF") ? "\uFEFF" : ""
+  const pkg = parsePackageJson(pkgContent.slice(bom.length), pkgPath)
+  const fieldValue = pkg[field]
+  if (
+    fieldValue !== undefined &&
+    (typeof fieldValue !== "object" ||
+      fieldValue === null ||
+      Array.isArray(fieldValue))
+  ) {
+    throw new InvalidProjectError(
+      `"${field}" in ${pkgPath} is not an object; not a valid project.`
+    )
+  }
   const current: Record<string, string> = {
-    ...(pkg[field] as Record<string, string> | undefined),
+    ...(fieldValue as Record<string, string> | undefined),
   }
 
   const added: string[] = []
@@ -136,7 +183,7 @@ function applyAddDeps(
   }
 
   const sorted = Object.fromEntries(
-    Object.entries(current).toSorted(([a], [b]) => a.localeCompare(b))
+    Object.entries(current).toSorted(([a], [b]) => compareCodeUnits(a, b))
   )
 
   for (const dep of added) {
@@ -150,7 +197,10 @@ function applyAddDeps(
   }
 
   pkg[field] = sorted
-  writeFileAtomic(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`)
+  writeFileAtomic(
+    pkgPath,
+    `${bom}${JSON.stringify(pkg, null, detectIndent(pkgContent))}\n`
+  )
 }
 
 /**
@@ -171,7 +221,7 @@ function applyAddEnvVars(
 
   const missing = Object.entries(op.vars)
     .filter(([key]) => !present.has(key))
-    .toSorted(([a], [b]) => a.localeCompare(b))
+    .toSorted(([a], [b]) => compareCodeUnits(a, b))
 
   if (missing.length === 0) {
     return
@@ -240,7 +290,7 @@ function collectEnvSchemaGuidance(
   guidance: string[]
 ): void {
   const entries = Object.entries(op.schema).toSorted(([a], [b]) =>
-    a.localeCompare(b)
+    compareCodeUnits(a, b)
   )
   if (entries.length === 0) {
     return

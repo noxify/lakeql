@@ -1,3 +1,5 @@
+import { compareCodeUnits } from "./compare"
+
 /**
  * TypeScript value serializer that supports code expressions via `expr()`.
  * Used to generate lakeql.config.ts with references like `env.TRINO_HOST`
@@ -92,7 +94,7 @@ function sortEntries(entries: [string, TsValue][]): [string, TsValue][] {
     if (b === "adapter") {
       return 1
     }
-    return a.localeCompare(b)
+    return compareCodeUnits(a, b)
   })
 }
 
