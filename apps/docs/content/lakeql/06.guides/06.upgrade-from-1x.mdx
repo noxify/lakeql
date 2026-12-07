@@ -81,6 +81,16 @@ Recreate tables that the Trino insert method created with `autoCreateTable` in 1
 
 </Steps>
 
+## Changes in create-app
+
+create-app 2.0 rejects input that 1.x accepted. See [Input rules](/docs/lakeql/create-app/usage#input-rules).
+
+- `--ds-names` entries must match `^[a-z][a-z0-9_]*$`, the rule the prompt already used. Names such as `my-source`, `Trino` or an empty entry fail.
+- `--adapters` with a repeated adapter fails.
+- A project name must not start with `_` or `-`, be `node_modules` or exceed 214 characters.
+- `--local ""` fails.
+- When the npm lookup for a dependency version fails, the dependency is `*` and create-app prints a warning.
+
 ## Changes for Adapter Authors and Package Users
 
 These changes affect code that imports package exports directly. A generated project does not need them.

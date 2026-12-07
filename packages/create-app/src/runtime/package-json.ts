@@ -17,7 +17,13 @@ function previewVersion(packageName: string): string {
   return `https://pkg.pr.new/noxify/lakeql/${packageName}@${previewSha}`
 }
 
-async function getLatestVersion(packageName: string): Promise<string> {
+/**
+ * Looks up the latest published version. Returns `undefined` when the lookup
+ * fails: network error, non-OK status, or a reply without a `version`.
+ */
+async function getLatestVersion(
+  packageName: string
+): Promise<string | undefined> {
   try {
     const response = await fetch(
       `https://registry.npmjs.org/${packageName}/latest`
@@ -25,10 +31,13 @@ async function getLatestVersion(packageName: string): Promise<string> {
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`)
     }
-    const data = (await response.json()) as NpmPackageData
+    const data = (await response.json()) as Partial<NpmPackageData> | null
+    if (typeof data?.version !== "string" || data.version === "") {
+      throw new Error("registry reply has no version")
+    }
     return `^${data.version}`
   } catch {
-    return "*"
+    return undefined
   }
 }
 
@@ -38,7 +47,7 @@ export async function updatePackageJson(
   planDeps: Record<string, string>,
   planDevDeps: Record<string, string>,
   keepWorkspaceVersions = false
-): Promise<void> {
+): Promise<string[]> {
   const packageJsonPath = path.resolve(targetDir, "package.json")
   const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf-8")) as {
     dependencies?: Record<string, string>
@@ -64,6 +73,8 @@ export async function updatePackageJson(
     ...packageJson.devDependencies,
     ...planDevDeps,
   }
+
+  const unpinned: string[] = []
 
   // In local/dev mode, keep `workspace:*` so the generated project resolves
   // against the local monorepo packages. Otherwise resolve to npm versions.
@@ -92,13 +103,15 @@ export async function updatePackageJson(
     )
 
     for (const [i, { name, target }] of workspaceDeps.entries()) {
-      const version = versions[i]
-      if (version) {
-        if (target === "dependencies") {
-          filteredDeps[name] = version
-        } else {
-          mergedDevDeps[name] = version
-        }
+      // A failed lookup keeps the dependency usable but unpinned.
+      const version = versions[i] ?? "*"
+      if (versions[i] === undefined) {
+        unpinned.push(name)
+      }
+      if (target === "dependencies") {
+        filteredDeps[name] = version
+      } else {
+        mergedDevDeps[name] = version
       }
     }
   }
@@ -112,6 +125,7 @@ export async function updatePackageJson(
   delete updatedPackageJson.private
 
   writeFileSync(packageJsonPath, JSON.stringify(updatedPackageJson, null, 2))
+  return unpinned
 }
 
 /**

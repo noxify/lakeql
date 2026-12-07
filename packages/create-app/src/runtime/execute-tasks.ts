@@ -58,6 +58,8 @@ export async function executeTasks(opts: {
     )
   }
 
+  let unpinned: string[] = []
+
   await tasks([
     {
       enabled: !opts.dryRun,
@@ -71,7 +73,7 @@ export async function executeTasks(opts: {
       enabled: !opts.dryRun,
       title: "Configuring package.json",
       task: async () => {
-        await updatePackageJson(
+        unpinned = await updatePackageJson(
           opts.targetDir,
           opts.projectName,
           plan.deps,
@@ -111,4 +113,10 @@ export async function executeTasks(opts: {
       },
     },
   ])
+
+  if (unpinned.length > 0) {
+    console.warn(
+      `Could not look up the latest version of ${unpinned.join(", ")}. They are set to "*", so nothing is pinned. Pin them in package.json before you deploy.`
+    )
+  }
 }

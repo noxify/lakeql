@@ -36,6 +36,10 @@ export function resolveLocalTemplateDir(
   if (local === undefined || local === false) {
     return undefined
   }
+  if (local === "") {
+    throw new Error("--local needs a path or no value, not an empty string")
+  }
+
   if (local === true) {
     return path.resolve(cwd, "templates/app")
   }
