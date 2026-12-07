@@ -33,9 +33,11 @@ function ownValue(record: Record<string, unknown>, key: string): unknown {
  *   offset is read as UTC
  * - `Date` in a `format: "date"` string column → `YYYY-MM-DD` in UTC
  * - a string with a lone surrogate is rejected
- * - `integer` → `BigInt`
- * - `object` → recursively coerced record
- * - `array` → element-wise coerced array (per `items` schema)
+ * - `integer` → `BigInt`; accepts a safe integer, a `bigint` or a decimal
+ *   integer string (`-?\d+`), nothing else
+ * - `object` → recursively coerced record; accepts a plain object only
+ * - `array` → element-wise coerced array (per `items` schema); accepts an
+ *   array only
  * - `null`/`undefined` → `null`
  * - everything else → passed through unchanged
  *
@@ -43,9 +45,10 @@ function ownValue(record: Record<string, unknown>, key: string): unknown {
  * @param schema - The field schema.
  * @param path - Column names from the top-level column down, for errors.
  * @throws {DataSourceValidationError} When a `date-time` string is not a valid
- *   ISO 8601 datetime, a `Date` in a `date` column is invalid, or a string
- *   contains a lone surrogate; the message
- *   and `field` name the dotted column path.
+ *   ISO 8601 datetime, a `Date` in a `date` column is invalid, a string
+ *   contains a lone surrogate, or a value does not fit an `integer`, `object`
+ *   or `array` column; the message and `field` name the dotted column path.
+ *   A value is never changed silently.
  */
 export function coerceValue(
   value: unknown,
@@ -61,18 +64,47 @@ export function coerceValue(
       return coerceString(value, schema, path)
     }
     case "integer": {
-      return BigInt(value as number | string)
+      return coerceInteger(value, path)
     }
     case "object": {
-      return coerceObject(value as Record<string, unknown>, schema, path)
+      if (!isPlainObject(value)) {
+        throw invalidValue(path, "an object")
+      }
+      return coerceObject(value, schema, path)
     }
     case "array": {
-      return coerceArray(value as unknown[], schema, path)
+      if (!Array.isArray(value)) {
+        throw invalidValue(path, "an array")
+      }
+      return coerceArray(value, schema, path)
     }
     default: {
       return value
     }
   }
+}
+
+/** Coerces a value of an integer column to a `BigInt`. */
+function coerceInteger(value: unknown, path: readonly string[]): bigint {
+  if (typeof value === "bigint") {
+    return value
+  }
+  if (typeof value === "number" && Number.isSafeInteger(value)) {
+    return BigInt(value)
+  }
+  if (typeof value === "string" && /^-?\d+$/u.test(value)) {
+    return BigInt(value)
+  }
+  throw invalidValue(path, "an integer")
+}
+
+/** Whether `value` is an object literal or a null-prototype object. */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null) {
+    return false
+  }
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
 }
 
 /** Coerces a value of a string column per its `format`. */
@@ -182,13 +214,29 @@ export function transformRecord(
  *
  * @param records - The source records.
  * @param jsonSchema - The object schema describing each record.
+ * @throws {DataSourceValidationError} As {@link coerceValue}; the message is
+ *   prefixed with the zero-based row index.
  * @yields {Record<string, unknown>} Each record coerced to the Parquet-writer representation.
  */
 export function* transformRows(
   records: readonly Record<string, unknown>[],
   jsonSchema: JsonSchema
 ): Generator<Record<string, unknown>> {
+  let row = 0
   for (const record of records) {
-    yield transformRecord(record, jsonSchema)
+    let transformed: Record<string, unknown>
+    try {
+      transformed = transformRecord(record, jsonSchema)
+    } catch (error) {
+      if (error instanceof DataSourceValidationError) {
+        throw new DataSourceValidationError(`Row ${row}: ${error.message}`, {
+          field: error.field,
+          cause: error,
+        })
+      }
+      throw error
+    }
+    yield transformed
+    row += 1
   }
 }
