@@ -187,12 +187,78 @@ function createDraftCollection(draftId: string, storage: StorageLike) {
 
 type DraftCollection = ReturnType<typeof createDraftCollection>
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function isDraftField(value: unknown): boolean {
+  if (
+    !isRecord(value) ||
+    typeof value["id"] !== "string" ||
+    typeof value["name"] !== "string" ||
+    typeof value["type"] !== "string"
+  ) {
+    return false
+  }
+  const { fields, items } = value
+  if (fields !== undefined && !isDraftFields(fields)) {
+    return false
+  }
+  if (items !== undefined) {
+    if (!isRecord(items) || typeof items["type"] !== "string") {
+      return false
+    }
+    if (items["fields"] !== undefined && !isDraftFields(items["fields"])) {
+      return false
+    }
+  }
+  return true
+}
+
+function isDraftFields(value: unknown): boolean {
+  return Array.isArray(value) && value.every((field) => isDraftField(field))
+}
+
+/**
+ * Whether a stored draft has the shape of an {@link EditorState}. An unfinished
+ * draft is still accepted (empty names, no partition fields); only a structure
+ * the editor cannot hold, such as `fields: null`, is rejected. Checked before
+ * migration, so a legacy string `partitioning` is still allowed.
+ */
+function isDraftState(value: unknown): boolean {
+  if (!isRecord(value)) {
+    return false
+  }
+  const { mutation } = value
+  if (
+    typeof value["tableName"] !== "string" ||
+    !isDraftFields(value["fields"]) ||
+    !isRecord(mutation) ||
+    typeof mutation["enabled"] !== "boolean"
+  ) {
+    return false
+  }
+  if (!mutation["enabled"]) {
+    return true
+  }
+  const { partitioning } = mutation
+  return (
+    typeof mutation["loadStrategy"] === "string" &&
+    (partitioning === false ||
+      typeof partitioning === "string" ||
+      Array.isArray(partitioning))
+  )
+}
+
 /**
  * Strips the `$`-prefixed metadata that `@tanstack/db` attaches to rows so the
  * restored record is a plain {@link DraftRecord}.
  */
 function stripRowMetadata(row: Record<string, unknown>): DraftRecord {
   const { id, state, updatedAt } = row as Partial<DraftRecord>
+  if (!isDraftState(state)) {
+    throw new TypeError("The stored draft is not a valid editor state")
+  }
   return {
     id: String(id),
     // Drafts saved before partition segments were id-based hold the name
