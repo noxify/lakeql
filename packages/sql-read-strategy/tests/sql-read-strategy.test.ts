@@ -147,6 +147,59 @@ describe(createSqlReadStrategy, () => {
   })
 })
 
+function createWith(extra: {
+  defaultPerPage?: number
+  readValidation?: { maxPerPage?: number }
+}) {
+  return () =>
+    createSqlReadStrategy({
+      dataSource: fakeDataSource(ADAPTER),
+      resolveAuth: noopResolveAuth,
+      dialect: createMockDialect(ADAPTER),
+      normalizer: fakeNormalizer(ADAPTER),
+      ...extra,
+    })
+}
+
+describe("paging limit configuration", () => {
+  it.each([0, -5, 1.5, Number.NaN, Infinity, 2 ** 53])(
+    "rejects defaultPerPage %s at creation",
+    (defaultPerPage) => {
+      expect(createWith({ defaultPerPage })).toThrow(RangeError)
+    }
+  )
+
+  it.each([0, -5, 1.5, Number.NaN, Infinity, 2 ** 53])(
+    "rejects maxPerPage %s at creation",
+    (maxPerPage) => {
+      expect(createWith({ readValidation: { maxPerPage } })).toThrow(RangeError)
+    }
+  )
+
+  it("accepts valid limits", () => {
+    expect(
+      createWith({ defaultPerPage: 20, readValidation: { maxPerPage: 50 } })
+    ).not.toThrow()
+  })
+})
+describe("normalizer totalCount", () => {
+  it.each([Number.NaN, -1, 7.5, 2 ** 53, 1e300])(
+    "rejects totalCount %s without returning a result",
+    async (totalCount) => {
+      const strategy = createSqlReadStrategy({
+        dataSource: fakeDataSource(ADAPTER),
+        resolveAuth: noopResolveAuth,
+        dialect: createMockDialect(ADAPTER),
+        normalizer: fakeNormalizer(ADAPTER, { totalCount, data: [] }),
+      })
+      const error = await strategy
+        .read(validInput())
+        .catch((error_: unknown) => error_)
+      expect(error).toBeInstanceOf(RangeError)
+      expect(error).not.toBeInstanceOf(DataSourceValidationError)
+    }
+  )
+})
 // ---------------------------------------------------------------------------
 // Read-time adapter mismatch
 // ---------------------------------------------------------------------------

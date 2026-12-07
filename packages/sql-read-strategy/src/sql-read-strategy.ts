@@ -69,6 +69,8 @@ export interface SqlReadStrategyConfig {
  * @param config - Data source, auth resolver, dialect, and normalizer.
  * @returns A fully initialized {@link DataSourceReadStrategy}.
  * @throws {SqlReadStrategyConfigurationError} When adapter names do not all match.
+ * @throws {RangeError} When `defaultPerPage` or `readValidation.maxPerPage` is
+ *   set and is not a positive safe integer.
  */
 export function createSqlReadStrategy(
   config: SqlReadStrategyConfig
@@ -93,6 +95,11 @@ export function createSqlReadStrategy(
     )
   }
 
+  assertPositiveSafeInteger("defaultPerPage", defaultPerPage)
+  assertPositiveSafeInteger(
+    "readValidation.maxPerPage",
+    readValidation?.maxPerPage
+  )
   return {
     async read<T>(
       input: DataSourceReadInput
@@ -187,6 +194,16 @@ export function createSqlReadStrategy(
         fields: input.fields,
       })
 
+      // 7c. A count that is not a non-negative safe integer is a faulty
+      //     normalizer, a server fault rather than caller input.
+      if (
+        !Number.isSafeInteger(normalized.totalCount) ||
+        normalized.totalCount < 0
+      ) {
+        throw new RangeError(
+          `Normalizer returned an invalid totalCount: ${String(normalized.totalCount)}. Must be a non-negative safe integer.`
+        )
+      }
       // 8. Construct final pageInfo from actual totalCount
       const finalPageInfo = calculatePageInfo({
         totalCount: normalized.totalCount,
@@ -211,6 +228,26 @@ export function createSqlReadStrategy(
   }
 }
 
+/**
+ * Throws when an optional limit is set but is not a positive safe integer.
+ *
+ * @param name - Option name used in the error message.
+ * @param value - Configured value, or `undefined` when not set.
+ * @throws {RangeError} When `value` is defined and not a positive safe integer.
+ */
+function assertPositiveSafeInteger(
+  name: string,
+  value: number | undefined
+): void {
+  if (value === undefined) {
+    return
+  }
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new RangeError(
+      `Invalid ${name} value: ${String(value)}. Must be a positive safe integer.`
+    )
+  }
+}
 /**
  * Emits a one-off warning when a read filter is neither absent nor a plain
  * object. Filter shapes are adapter- and API-specific, so an unexpected shape

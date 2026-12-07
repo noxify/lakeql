@@ -37,7 +37,7 @@ const RECORD_PRESENT_KEY = "__lakeql_record_present"
  * Validate and extract the total count from a raw `__lakeql_total_records` value.
  *
  * @throws {Error} If the value is absent, non-numeric, negative, non-finite,
- *   or non-integral.
+ *   non-integral, or above `Number.MAX_SAFE_INTEGER`.
  */
 function extractTotalCount(value: unknown): number {
   if (value === undefined || value === null) {
@@ -67,6 +67,12 @@ function extractTotalCount(value: unknown): number {
   if (!Number.isInteger(value)) {
     throw new TypeError(
       `Malformed count metadata: __lakeql_total_records must be an integer, got ${value}`
+    )
+  }
+
+  if (!Number.isSafeInteger(value)) {
+    throw new RangeError(
+      `Malformed count metadata: __lakeql_total_records must be a safe integer, got ${value}`
     )
   }
 
