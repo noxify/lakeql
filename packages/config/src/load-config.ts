@@ -6,6 +6,7 @@ import { loadConfig as loadC12Config } from "c12"
 import { createJiti } from "jiti"
 
 import { resolvePaging } from "./define-config/resolve-paging"
+import { DataSourceConfigError } from "./errors/data-source-config-error"
 import type { LoadedLakeQLProject, RuntimeDataSourceDefinition } from "./types"
 
 /**
@@ -123,16 +124,20 @@ function resolveAdapterFactories(adapters: unknown): readonly AdapterFactory[] {
  * Resolves per-source paging for a hand-authored or defineConfig-produced
  * `dataSources` map.
  *
- * Entries that already carry a resolved `paging` object (as produced by
- * `defineConfig`) are passed through untouched. Entries without one are
- * resolved via {@link resolvePaging} using guarded numeric reads of the raw
- * object's `defaultPerPage`/`maxRecordsPerPage` and the config-level globals.
+ * Every entry is checked like `defineConfig` checks it: a `null` or non-object
+ * entry is rejected, and paging goes through {@link resolvePaging}. Entries
+ * that already carry a complete `paging` object (as produced by
+ * `defineConfig`) have that object re-validated and keep its values. Other
+ * entries are resolved from the raw `defaultPerPage`/`maxRecordsPerPage`
+ * fields and the config-level globals. With no entries at all, the
+ * config-level globals are still validated.
  *
  * @param rawDataSources - The raw, untyped `dataSources` map from the config module.
  * @param globalDefaults - Config-level paging defaults, or `undefined`.
  * @returns A new map where every entry carries a resolved `paging` value.
- * @throws {DataSourceConfigError} When a per-source or global paging value is
- *   invalid, or the resolved invariant is violated.
+ * @throws {DataSourceConfigError} When an entry is not a non-null object, or a
+ *   per-source or global paging value is invalid, or the resolved invariant is
+ *   violated.
  */
 function resolveDataSourcesPaging(
   rawDataSources: Record<string, unknown>,
@@ -144,44 +149,59 @@ function resolveDataSourcesPaging(
   const resolved: Record<string, RuntimeDataSourceDefinition> =
     Object.create(null)
 
-  for (const [sourceName, rawEntry] of Object.entries(rawDataSources)) {
+  const entries = Object.entries(rawDataSources)
+  if (entries.length === 0) {
+    // Nothing else would validate the global defaults.
+    resolvePaging({
+      sourceName: "<global>",
+      adapterName: undefined,
+      perSource: {},
+      globalDefaults,
+    })
+  }
+  for (const [sourceName, rawEntry] of entries) {
+    if (
+      rawEntry === null ||
+      typeof rawEntry !== "object" ||
+      Array.isArray(rawEntry)
+    ) {
+      throw new DataSourceConfigError(
+        `Data source "${sourceName}" must be a non-null object`,
+        sourceName,
+        undefined,
+        new TypeError("data source entry must be a non-null object")
+      )
+    }
     const entry = rawEntry as RuntimeDataSourceDefinition & {
-      paging?: unknown
+      paging?: {
+        defaultPerPage?: unknown
+        maxRecordsPerPage?: unknown
+      } | null
       defaultPerPage?: unknown
       maxRecordsPerPage?: unknown
     }
-
-    if (
+    const adapterName =
+      typeof entry.adapter === "string" ? entry.adapter : undefined
+    // defineConfig-produced entries carry complete resolved paging; validate
+    // it again. Otherwise read the raw per-source fields.
+    const source =
       typeof entry.paging === "object" &&
       entry.paging !== null &&
       "defaultPerPage" in entry.paging &&
       "maxRecordsPerPage" in entry.paging
-    ) {
-      // defineConfig-produced entry: already resolved.
-      resolved[sourceName] = entry as RuntimeDataSourceDefinition
-      continue
-    }
-
+        ? entry.paging
+        : entry
     const paging = resolvePaging({
       sourceName,
-      adapterName:
-        typeof entry.adapter === "string" ? entry.adapter : undefined,
+      adapterName,
       perSource: {
-        defaultPerPage:
-          typeof entry.defaultPerPage === "number"
-            ? entry.defaultPerPage
-            : undefined,
-        maxRecordsPerPage:
-          typeof entry.maxRecordsPerPage === "number"
-            ? entry.maxRecordsPerPage
-            : undefined,
+        defaultPerPage: source.defaultPerPage as number | undefined,
+        maxRecordsPerPage: source.maxRecordsPerPage as number | undefined,
       },
       globalDefaults,
     })
-
     resolved[sourceName] = { ...entry, paging }
   }
-
   return resolved
 }
 
