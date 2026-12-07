@@ -36,6 +36,15 @@ const DEFAULT_URI_SCHEME = "s3a://"
  */
 let autoDerivationWarned = false
 
+/** Counter that keeps retained shadow table names unique within one process. */
+let shadowSequence = 0
+
+function retainedShadowName(tableName: string): string {
+  shadowSequence += 1
+  const stamp = new Date().toISOString().replaceAll(/[-:.]/gu, "")
+  return `${tableName}__shadow_${stamp}_${shadowSequence}`
+}
+
 /**
  * Resets the one-time auto-derivation warning flag. Exposed for tests to
  * assert the warning fires exactly once.
@@ -58,7 +67,8 @@ export interface HiveTableManagerConfig {
    * Override for Hive external_location prefix.
    * Auto-derived from `files.adapter.name` + `files.adapter.bucket` for known providers.
    * Recommended to set explicitly for production/Azure/custom Hadoop connectors.
-   * When provided, used verbatim as the prefix for `buildExternalLocation`.
+   * When provided, used as the prefix for `buildExternalLocation`, which joins it
+   * to the path with exactly one slash.
    */
   externalLocationPrefix?: string
   /** When true, shadow tables are not dropped after successful recreation. Default: false. */
@@ -210,10 +220,7 @@ export function createHiveTableManager(
     keepShadowTables: boolean
   ): Promise<void> {
     const shadowName = keepShadowTables
-      ? `${definition.tableName}__shadow_${new Date()
-          .toISOString()
-          .replaceAll(/[-:]/gu, "")
-          .replace(/\.\d+Z$/u, "Z")}`
+      ? retainedShadowName(definition.tableName)
       : `${definition.tableName}__shadow`
 
     const shadowDef: ManagedTableDefinition = {
@@ -303,17 +310,11 @@ export function createHiveTableManager(
     const keepShadowTables = resolveKeep(options)
 
     const latestShadowName = keepShadowTables
-      ? `${latestDefinition.tableName}__shadow_${new Date()
-          .toISOString()
-          .replaceAll(/[-:]/gu, "")
-          .replace(/\.\d+Z$/u, "Z")}`
+      ? retainedShadowName(latestDefinition.tableName)
       : `${latestDefinition.tableName}__shadow`
 
     const allShadowName = keepShadowTables
-      ? `${allDefinition.tableName}__shadow_${new Date()
-          .toISOString()
-          .replaceAll(/[-:]/gu, "")
-          .replace(/\.\d+Z$/u, "Z")}`
+      ? retainedShadowName(allDefinition.tableName)
       : `${allDefinition.tableName}__shadow`
 
     const latestShadowDef: ManagedTableDefinition = {
@@ -422,7 +423,7 @@ export function createHiveTableManager(
   }
 
   function buildExternalLocation(path: string): string {
-    return `${prefix}/${path}`
+    return `${prefix.replace(/\/+$/u, "")}/${path.replace(/^\/+/u, "")}`
   }
 
   return {

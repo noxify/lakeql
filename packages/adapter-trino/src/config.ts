@@ -103,8 +103,9 @@ export interface TrinoInsertWriteConfig {
    */
   maxStatementLength?: number
   /**
-   * When `true`, issue `CREATE TABLE IF NOT EXISTS` before appending, and use
-   * a pending-table swap for `full_load`.
+   * When `true`, issue `CREATE TABLE IF NOT EXISTS` before appending. A
+   * `full_load` always runs through a pending-table swap, with or without
+   * this option.
    *
    * @default false
    */

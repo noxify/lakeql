@@ -536,7 +536,7 @@ export async function executeWritePipeline(
         const latestFile = `${latestDir}/${crypto.randomUUID()}.${output.extension}`
 
         // Step 1: List existing latest files BEFORE upload
-        const oldLatestKeys = await storage.listPrefix(latestDir)
+        const oldLatestKeys = await storage.listPrefix(`${latestDir}/`)
 
         // Step 2: Upload both files (latest + all)
         await storage.upload(output.buffer, latestFile, {
@@ -637,7 +637,7 @@ export async function executeWritePipeline(
         const latestFile = `${latestDir}/${crypto.randomUUID()}.${output.extension}`
 
         // Step 1: List existing latest files BEFORE upload
-        const oldLatestKeys = await storage.listPrefix(latestDir)
+        const oldLatestKeys = await storage.listPrefix(`${latestDir}/`)
 
         // Step 2: Upload latest file
         await storage.upload(latestOutput.buffer, latestFile, {
@@ -755,7 +755,7 @@ async function executeFullLoad(ctx: StrategyContext): Promise<void> {
   const latestFile = `${latestDir}/${crypto.randomUUID()}.${extension}`
 
   // Step 1: List existing files BEFORE upload (captures orphans from prior failed runs)
-  const oldKeys = await storage.listPrefix(latestDir)
+  const oldKeys = await storage.listPrefix(`${latestDir}/`)
 
   // Step 2: Upload new file (coexists with old files briefly)
   await storage.upload(buffer, latestFile, { contentType })

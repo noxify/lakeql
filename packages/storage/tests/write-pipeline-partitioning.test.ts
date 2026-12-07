@@ -506,7 +506,7 @@ describe("executeWritePipeline — partitioning modes", () => {
 
       // Should still use full_load behavior: listPrefix → upload → recreateTable
       expect(mockListPrefix).toHaveBeenCalledWith(
-        "warehouse/analytics/users/latest.parquet"
+        "warehouse/analytics/users/latest.parquet/"
       )
       expect(mockUpload).toHaveBeenCalledWith(
         expect.any(Uint8Array),
@@ -525,7 +525,7 @@ describe("executeWritePipeline — partitioning modes", () => {
       )
 
       expect(mockListPrefix).toHaveBeenCalledWith(
-        "warehouse/analytics/users/latest.parquet"
+        "warehouse/analytics/users/latest.parquet/"
       )
       expect(mockUpload).toHaveBeenCalledWith(
         expect.any(Uint8Array),

@@ -132,6 +132,22 @@ describe(createHiveTableManager, () => {
       )
     })
 
+    it("joins the prefix and the path with exactly one slash", () => {
+      const trailing = createHiveTableManager({
+        dataSource: mockDataSource,
+        files: createMockFiles("s3", "my-bucket"),
+        externalLocationPrefix: "s3a://b/",
+      })
+      expect(trailing.buildExternalLocation("a/b/")).toBe("s3a://b/a/b/")
+      expect(trailing.buildExternalLocation("/a/b/")).toBe("s3a://b/a/b/")
+      const bare = createHiveTableManager({
+        dataSource: mockDataSource,
+        files: createMockFiles("s3", "my-bucket"),
+        externalLocationPrefix: "s3a://b",
+      })
+      expect(bare.buildExternalLocation("/a/b/")).toBe("s3a://b/a/b/")
+    })
+
     it.each(["constructor", "__proto__", "toString"])(
       "defaults to s3a:// for the inherited member name %s",
       (name) => {
@@ -550,6 +566,32 @@ describe(createHiveTableManager, () => {
       ).rejects.toThrow("Shadow table")
     })
 
+    it("gives two retained shadow tables created in the same millisecond different names", async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date("2026-01-02T03:04:05.678Z"))
+      try {
+        const manager = createHiveTableManager({
+          dataSource: mockDataSource,
+          files: createMockFiles("s3", "my-bucket"),
+          keepShadowTables: true,
+        })
+        await manager.recreateTable(createTableDefinition())
+        await manager.recreateTable(createTableDefinition())
+        const sqls = vi
+          .mocked(mockDataSource.query)
+          .mock.calls.map((call) => (call[0] as { sql: string }).sql)
+          .filter((sql) => sql.includes("__shadow_"))
+        const names = sqls.map(
+          (sql) => /"(?<name>events__shadow_[^"]+)"/u.exec(sql)?.groups?.name
+        )
+        expect(names).toHaveLength(2)
+        expect(new Set(names).size).toBe(2)
+        expect(names[0]).toContain("20260102T030405678Z")
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it("retains shadow tables when keepShadowTables is true", async () => {
       const manager = createHiveTableManager({
         dataSource: mockDataSource,
@@ -628,6 +670,36 @@ describe(createHiveTableManager, () => {
   // ─── recreateTablePair ───────────────────────────────────────────────────
 
   describe("recreateTablePair", () => {
+    it("gives retained pair shadow tables created in the same millisecond different names", async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date("2026-01-02T03:04:05.678Z"))
+      try {
+        const manager = createHiveTableManager({
+          dataSource: mockDataSource,
+          files: createMockFiles("s3", "my-bucket"),
+          keepShadowTables: true,
+        })
+        const latestDef = createTableDefinition({ tableName: "events_latest" })
+        const allDef = createTableDefinition({ tableName: "events_all" })
+        await manager.recreateTablePair(latestDef, allDef)
+        await manager.recreateTablePair(latestDef, allDef)
+        const names = vi
+          .mocked(mockDataSource.query)
+          .mock.calls.map(
+            (call) =>
+              /"(?<name>events_\w+__shadow_[^"]+)"/u.exec(
+                (call[0] as { sql: string }).sql
+              )?.groups?.name
+          )
+          .filter((name) => name !== undefined)
+        expect(names).toHaveLength(4)
+        expect(new Set(names).size).toBe(4)
+        expect(names[0]).toContain("20260102T030405678Z")
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it("creates shadows for both tables, drops both originals, creates both real tables, then cleans up shadows", async () => {
       const manager = createHiveTableManager({
         dataSource: mockDataSource,
