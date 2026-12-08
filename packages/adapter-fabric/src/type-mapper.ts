@@ -1,5 +1,5 @@
 /**
- * Fabric type mapping between T-SQL / Fabric SQL types and LakeQL primitive
+ * Fabric type mapping from T-SQL / Fabric SQL types to LakeQL primitive
  * types.
  *
  * @module
@@ -39,18 +39,7 @@ const FABRIC_TO_PRIMITIVE: Record<string, PrimitiveType> = {
   time: "DateTime",
 }
 
-/** Maps LakeQL {@link PrimitiveType}s to Fabric / T-SQL type strings. */
-const PRIMITIVE_TO_FABRIC: Record<PrimitiveType, string> = {
-  String: "NVARCHAR(MAX)",
-  Integer: "BIGINT",
-  Float: "FLOAT",
-  Boolean: "BIT",
-  Date: "DATE",
-  DateTime: "DATETIME2(3)",
-}
-
 /** Shared {@link TypeMapper} for Fabric / T-SQL types. */
 export const fabricTypeMapper = createTypeMapper({
   toPrimitive: FABRIC_TO_PRIMITIVE,
-  toEngine: PRIMITIVE_TO_FABRIC,
 })

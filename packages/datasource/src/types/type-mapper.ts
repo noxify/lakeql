@@ -21,7 +21,7 @@ export type PrimitiveType =
   | "DateTime"
 
 /**
- * Maps between an adapter's engine-specific data types and LakeQL
+ * Maps an adapter's engine-specific data types to LakeQL
  * {@link PrimitiveType}s.
  *
  * Each adapter provides its own implementation that understands its engine's
@@ -39,13 +39,4 @@ export interface TypeMapper {
    * @returns The corresponding LakeQL primitive type.
    */
   toPrimitiveType: (engineType: string) => PrimitiveType
-
-  /**
-   * Converts a LakeQL {@link PrimitiveType} to the engine's native type string.
-   *
-   * @param primitiveType - The LakeQL primitive type to convert.
-   * @returns The corresponding engine-specific type string (e.g. `"VARCHAR"`,
-   *   `"BIGINT"`).
-   */
-  toEngineType: (primitiveType: PrimitiveType) => string
 }

@@ -1,5 +1,5 @@
 /**
- * Shared factory for building a {@link TypeMapper} from two lookup records.
+ * Shared factory for building a {@link TypeMapper} from a lookup record.
  *
  * @module
  */
@@ -7,7 +7,7 @@
 import type { PrimitiveType, TypeMapper } from "./types/type-mapper"
 
 /**
- * Lookup tables that define an adapter's type mapping in both directions.
+ * Lookup table that defines an adapter's type mapping.
  */
 export interface TypeMapperTables {
   /**
@@ -15,8 +15,6 @@ export interface TypeMapperTables {
    * {@link PrimitiveType}. Unknown engine types fall back to `"String"`.
    */
   toPrimitive: Record<string, PrimitiveType>
-  /** Maps each LakeQL {@link PrimitiveType} to the engine's native type string. */
-  toEngine: Record<PrimitiveType, string>
 }
 
 /**
@@ -39,18 +37,17 @@ function normalize(engineType: string): string {
 }
 
 /**
- * Builds a {@link TypeMapper} from an adapter's engine↔primitive lookup tables.
+ * Builds a {@link TypeMapper} from an adapter's engine-to-primitive lookup table.
  *
  * The returned `toPrimitiveType` normalizes its input before the lookup and
  * falls back to `"String"` for unknown engine types. Only own keys of the
- * table count, so a name such as `constructor` is unknown. `toEngineType`
- * reads the mapping for the closed {@link PrimitiveType} union.
+ * table count, so a name such as `constructor` is unknown.
  *
- * @param tables - The adapter's bidirectional type-mapping tables.
+ * @param tables - The adapter's type-mapping table.
  * @returns A {@link TypeMapper} backed by the supplied tables.
  */
 export function createTypeMapper(tables: TypeMapperTables): TypeMapper {
-  const { toPrimitive, toEngine } = tables
+  const { toPrimitive } = tables
   return {
     toPrimitiveType(engineType: string): PrimitiveType {
       const key = normalize(engineType)
@@ -58,9 +55,6 @@ export function createTypeMapper(tables: TypeMapperTables): TypeMapper {
         ? toPrimitive[key]
         : undefined
       return mapped ?? "String"
-    },
-    toEngineType(primitiveType: PrimitiveType): string {
-      return toEngine[primitiveType]
     },
   }
 }

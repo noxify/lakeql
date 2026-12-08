@@ -4,15 +4,6 @@ import { describe, expect, it } from "vitest"
 
 import { createTypeMapper } from "../src/type-mapper-factory"
 
-const toEngine = {
-  String: "VARCHAR",
-  Integer: "BIGINT",
-  Float: "DOUBLE",
-  Boolean: "BOOLEAN",
-  Date: "DATE",
-  DateTime: "TIMESTAMP",
-} as const
-
 const mapper = createTypeMapper({
   toPrimitive: {
     varchar: "String",
@@ -20,7 +11,6 @@ const mapper = createTypeMapper({
     row: "Integer",
     "timestamp with time zone": "DateTime",
   },
-  toEngine,
 })
 
 /** The normalization before the change, kept as the reference. */
@@ -52,7 +42,6 @@ describe(createTypeMapper, () => {
         // A lookup hit proves equal keys; probe with the reference as table key.
         const probe = createTypeMapper({
           toPrimitive: { [reference]: "Boolean" },
-          toEngine,
         })
         expect(probe.toPrimitiveType(input)).toBe("Boolean")
       }),
@@ -81,7 +70,6 @@ describe(createTypeMapper, () => {
   it("maps an own __proto__ key to its value", () => {
     const own = createTypeMapper({
       toPrimitive: Object.fromEntries([["__proto__", "Integer"]]),
-      toEngine,
     })
     expect(own.toPrimitiveType("__proto__")).toBe("Integer")
     expect(own.toPrimitiveType("__PROTO__")).toBe("Integer")

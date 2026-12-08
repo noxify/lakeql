@@ -119,6 +119,7 @@ These changes affect code that imports package exports directly. A generated pro
 - `QueryProps.parameters` carries the bind values of a compiled query in placeholder order. See [Bind Parameters](/docs/packages/query-builder/filtering#bind-parameters).
 - Adapters deliver nested values as objects keyed by field name. Lookups from a stored name to its field node are case-insensitive.
 - `ColumnTypeNode` replaces string column types in DDL. `ManagedTableDefinition.columns[].type` in `@lakeql/storage` is a `ColumnTypeNode`.
+- `TypeMapper.toEngineType` is removed, also from `trinoTypeMapper` and `fabricTypeMapper`. `createTypeMapper` takes only the `toPrimitive` table. Remove `toEngineType` from a custom `TypeMapper` and the `toEngine` argument from a `createTypeMapper` call.
 - `jsonSchemaToColumns`, `ColumnSchema` and `ColumnDefinition` moved from `@lakeql/storage` to `@lakeql/datasource`.
 - The partitioning of the storage write config is a list of `{ column, component? }` segments instead of a string. The Trino storage strategy rejects the old string form.
 - `generateModel` in `@lakeql/schema-generator` takes the definition fields plus the JSON Schema fragment of each level. `sanitizeFieldName` and `ensureUniqueFieldName` moved to `@lakeql/schema-generator/field-name`.

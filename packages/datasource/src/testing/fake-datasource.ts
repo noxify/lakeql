@@ -35,7 +35,6 @@ export class FakeDataSource implements DataSource {
 
   readonly typeMapper: TypeMapper = {
     toPrimitiveType: (_engineType: string): PrimitiveType => "String",
-    toEngineType: (primitiveType: PrimitiveType): string => primitiveType,
   }
 
   // eslint-disable-next-line class-methods-use-this

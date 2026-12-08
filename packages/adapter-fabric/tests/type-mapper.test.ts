@@ -56,25 +56,8 @@ describe("Fabric type mapper", () => {
     })
   })
 
-  describe("toEngineType", () => {
-    it.each([
-      ["String", "NVARCHAR(MAX)"],
-      ["Integer", "BIGINT"],
-      ["Float", "FLOAT"],
-      ["Boolean", "BIT"],
-      ["Date", "DATE"],
-      ["DateTime", "DATETIME2(3)"],
-    ] as [PrimitiveType, string][])(
-      "maps %s to %s",
-      (primitiveType, expected) => {
-        expect(mapper.toEngineType(primitiveType)).toBe(expected)
-      }
-    )
-  })
-
   it("exposes the TypeMapper methods", () => {
     expect(fabricTypeMapper.toPrimitiveType).toBeTypeOf("function")
-    expect(fabricTypeMapper.toEngineType).toBeTypeOf("function")
   })
 
   it.each(["constructor", "__proto__", "toString"])(

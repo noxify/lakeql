@@ -38,6 +38,5 @@ export function trinoLikeTypeMapper(): TypeMapper {
         }
       }
     },
-    toEngineType: (primitiveType: PrimitiveType): string => primitiveType,
   }
 }
