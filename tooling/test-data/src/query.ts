@@ -1,6 +1,7 @@
 import { TrinoClient } from "@lakeql/trino-client"
 import { cli } from "cleye"
 
+import { formatCsv, formatTable } from "./format"
 import { MINITRINO } from "./seed/defaults"
 
 const parsed = cli({
@@ -36,48 +37,6 @@ function validateFormat(value: string): OutputFormat {
     process.exit(1)
   }
   return value
-}
-
-function formatTable(columns: string[], rows: unknown[][]): string {
-  if (rows.length === 0) {
-    return "(0 rows)"
-  }
-
-  // Calculate column widths
-  const widths = columns.map((col, i) =>
-    Math.max(col.length, ...rows.map((row) => String(row[i] ?? "NULL").length))
-  )
-
-  const separator = widths.map((w) => "─".repeat(w + 2)).join("┼")
-  const header = columns
-    .map((col, i) => ` ${col.padEnd(widths[i] ?? 0)} `)
-    .join("│")
-
-  const dataRows = rows.map((row) =>
-    row
-      .map((val, i) => ` ${String(val ?? "NULL").padEnd(widths[i] ?? 0)} `)
-      .join("│")
-  )
-
-  return [header, separator, ...dataRows, "", `(${rows.length} rows)`].join(
-    "\n"
-  )
-}
-
-function escape(val: unknown) {
-  const str = String(val ?? "")
-  return str.includes(",") || str.includes('"') || str.includes("\n")
-    ? `"${str.replaceAll('"', '""')}"`
-    : str
-}
-
-function formatCsv(columns: string[], rows: unknown[][]): string {
-  const lines = [
-    columns.map(escape).join(","),
-    ...rows.map((row) => row.map(escape).join(",")),
-  ]
-
-  return lines.join("\n")
 }
 
 async function main() {
