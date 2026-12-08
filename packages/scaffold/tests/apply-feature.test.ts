@@ -1,9 +1,11 @@
 import {
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -150,6 +152,29 @@ describe("applying a feature into an existing project", () => {
       expect(env).toContain("# OBO")
       expect(env).toContain("OBO_CLIENT_ID=")
       expect(env).toContain("OBO_TENANT_ID=")
+    })
+
+    it("keeps a symlinked .env.example and writes to its target", () => {
+      writePackageJson()
+      const target = path.join(projectDir, "shared.env")
+      const link = path.join(projectDir, ".env.example")
+      writeFileSync(target, "OBO_CLIENT_ID=existing\n", "utf-8")
+      symlinkSync("shared.env", link)
+      applyFeature(
+        result([
+          {
+            type: "addEnvVars",
+            group: "OBO",
+            vars: { OBO_TENANT_ID: "" },
+          },
+        ]),
+        { projectDir }
+      )
+      expect(lstatSync(link).isSymbolicLink()).toBeTruthy()
+      expect(readFileSync(target, "utf-8")).toContain("OBO_TENANT_ID=")
+      expect(
+        readdirSync(projectDir).filter((f) => f.endsWith(".tmp"))
+      ).toStrictEqual([])
     })
 
     it("appends only the missing keys to an existing file", () => {
