@@ -24,7 +24,7 @@ dataSources: {
 
 - `host` — coordinator hostname including protocol (for example, `https://trino.example.com`).
 - `port` — coordinator port (1–65535).
-- `catalog` — default catalog for queries.
+- `catalog` — default catalog for queries. `catalog`, `schema` and `source` must not be blank or contain control characters.
 - `auth` — [`TrinoAuth`](/docs/data-sources/trino/api-reference#trino-auth), see below.
 
 ## Authentication
@@ -42,7 +42,7 @@ auth: { type: "bearer", token: "..." }
 - `schema` — a default schema.
 - `source` — identifier sent as `X-Trino-Source`.
 - `timeout` — default query timeout in milliseconds.
-- `retry` — forwarded unchanged to the Trino client.
+- `retry` — forwarded to the Trino client. `maxRetries` must be a non-negative integer, `initialDelay` and `maxDelay` non-negative numbers, and `initialDelay` must not exceed `maxDelay`.
 
 <Note>
   The config is validated twice, at the `defineConfig` boundary and when the
