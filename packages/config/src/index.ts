@@ -23,6 +23,7 @@ export {
   DataSourceConfigError,
   DuplicateAdapterError,
   RuntimeConstructionError,
+  RuntimeReloadSupersededError,
   UnknownAdapterError,
   UnknownDataSourceError,
   WriteStrategyNotConfiguredError,

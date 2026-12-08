@@ -69,4 +69,18 @@ process.on("SIGTERM", async () => {
 })
 ```
 
+`RuntimeLifecycleManager` swaps the active runtime on reload. `reload()` builds the new runtime first and closes the old one only after the swap. If the build fails, the old runtime stays active and the error propagates.
+
+When reload calls overlap, the latest call wins, whatever order they finish in. A call that is no longer the newest when its runtime is built closes that runtime and rejects with `RuntimeReloadSupersededError`. It never becomes active and does not touch the active runtime. If the newest call fails, the runtime that was active before it stays active, and an older call does not take its place. Treat `RuntimeReloadSupersededError` as an expected outcome when a file watcher fires repeatedly, not as a failure.
+
+```ts
+import { RuntimeReloadSupersededError } from "@lakeql/config"
+
+try {
+  await manager.reload({ config, adapters, resolveAuth })
+} catch (error) {
+  if (!(error instanceof RuntimeReloadSupersededError)) throw error
+}
+```
+
 Accessing an unknown source throws `UnknownDataSourceError`. Requesting a write strategy from a source that has none throws `WriteStrategyNotConfiguredError`. For the full error list, see the [API reference](/docs/packages/config/api-reference).
