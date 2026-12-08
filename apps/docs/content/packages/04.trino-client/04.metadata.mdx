@@ -57,10 +57,25 @@ const columns = await client.columns({
   table: "orders",
   asObject: true,
 })
-// → [{ name, type, extra, description }, ...]
+// → [
+//     { name: "name", type: "varchar", extra: "", description: "" },
+//     { name: "colours", type: "array(varchar)", extra: "", description: "" },
+//     ...
+//   ]
 ```
 
-The `type` is the type as Trino reports it, in lowercase, for example `varchar` or `decimal(10,2)`. `extra` and `description` are empty strings when the table has no partition info or comment.
+Without `asObject`, the same columns come back as tuples:
+
+```ts
+const columns = await client.columns({
+  catalog: "hive",
+  schema: "sales",
+  table: "orders",
+})
+// → [["name", "varchar", "", ""], ["colours", "array(varchar)", "", ""], ...]
+```
+
+`type` is the type as Trino reports it, in lowercase, for example `varchar`, `decimal(10,2)` or `array(varchar)`. `extra` and `description` are empty strings when the column has no partition info or comment.
 
 A table that does not exist fails with a `TrinoQueryError` that names the table.
 
