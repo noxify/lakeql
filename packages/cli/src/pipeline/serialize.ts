@@ -19,10 +19,16 @@ import { deepSortKeys } from "@lakeql/schema-generator/json-schema"
  * - 2-space indentation
  * - LF (`\n`) line endings exclusively (no `\r\n`)
  * - Single trailing newline character
+ *
+ * @throws {TypeError} When the value has no JSON representation (for example
+ *   `undefined`, a function, or a symbol).
  */
 export function serializeDeterministic(value: unknown): string {
   const sorted = deepSortKeys(value)
-  const json = JSON.stringify(sorted, null, 2)
+  const json: string | undefined = JSON.stringify(sorted, null, 2)
+  if (json === undefined) {
+    throw new TypeError("value is not JSON-serializable")
+  }
 
   // Ensure LF line endings (replace any \r\n with \n)
   const normalized = json.replaceAll("\r\n", "\n")

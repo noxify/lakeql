@@ -157,6 +157,10 @@ function readType(source: string): JSONType {
       const row: Record<string, JSONType> = {}
       do {
         const name = readFieldName()
+        // A repeated name cannot be an object key without dropping a field.
+        if (Object.hasOwn(row, name)) {
+          fail()
+        }
         // Own-property definition: a field named `__proto__` must not hit the
         // prototype setter.
         Object.defineProperty(row, name, {
