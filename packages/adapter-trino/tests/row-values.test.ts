@@ -1,5 +1,5 @@
 import type { ClientTypeSignature } from "@lakeql/trino-client"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import { normalizeRowValue } from "../src/row-values"
 
@@ -139,6 +139,81 @@ describe(normalizeRowValue, () => {
     expect(normalizeRowValue("2026-11-26 09:00:00.123", timestamp(3))).toBe(
       "2026-11-26 09:00:00.123"
     )
+  })
+
+  describe("nested timestamp with time zone", () => {
+    const tz: ClientTypeSignature = {
+      rawType: "timestamp with time zone",
+      arguments: [{ kind: "LONG", value: 3 }],
+    }
+    const signature = row([["at", tz]])
+    const convert = (text: string | null): unknown =>
+      (normalizeRowValue([text], signature) as { at: unknown }).at
+
+    it("converts a region zone in winter, in summer and in the ambiguous hour", () => {
+      expect(convert("2026-11-26 09:00:00.123 Europe/Berlin")).toBe(
+        "2026-11-26T08:00:00.123Z"
+      )
+      expect(convert("2026-07-01 09:00:00 Europe/Berlin")).toBe(
+        "2026-07-01T07:00:00.000Z"
+      )
+      // 02:30 happens twice on 2026-10-25; the earlier instant (+02:00) wins.
+      expect(convert("2026-10-25 02:30:00 Europe/Berlin")).toBe(
+        "2026-10-25T00:30:00.000Z"
+      )
+      expect(convert("2026-10-25 03:30:00 Europe/Berlin")).toBe(
+        "2026-10-25T02:30:00.000Z"
+      )
+      expect(convert("2026-10-25 01:59:59 Europe/Berlin")).toBe(
+        "2026-10-24T23:59:59.000Z"
+      )
+    })
+
+    it("converts fixed offsets and UTC directly", () => {
+      expect(convert("2026-11-26 09:00:00.5 +05:30")).toBe(
+        "2026-11-26T03:30:00.500Z"
+      )
+      expect(convert("2026-11-26 09:00:00 -08:00")).toBe(
+        "2026-11-26T17:00:00.000Z"
+      )
+      expect(convert("2026-11-26 09:00:00.123456 UTC")).toBe(
+        "2026-11-26T09:00:00.123Z"
+      )
+    })
+
+    it("converts inside arrays and passes null through", () => {
+      expect(
+        normalizeRowValue(
+          [["2026-07-01 09:00:00 Europe/Berlin", null]],
+          row([["events", array(tz)]])
+        )
+      ).toStrictEqual({ events: ["2026-07-01T07:00:00.000Z", null] })
+    })
+
+    it("returns null and warns once per zone for an unknown zone", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      try {
+        const value = normalizeRowValue(
+          ["2026-07-01 09:00:00 Mars/Olympus"],
+          row([["at", tz]]),
+          "events"
+        ) as { at: unknown }
+        expect(value.at).toBeNull()
+        expect(warn).toHaveBeenCalledOnce()
+        const message = String(warn.mock.calls[0]?.[0])
+        expect(message).toContain("Mars/Olympus")
+        expect(message).toContain("events.at")
+
+        normalizeRowValue(
+          ["2026-07-02 09:00:00 Mars/Olympus"],
+          row([["at", tz]]),
+          "other"
+        )
+        expect(warn).toHaveBeenCalledOnce()
+      } finally {
+        warn.mockRestore()
+      }
+    })
   })
 
   it("throws when the value count does not match the field count", () => {
