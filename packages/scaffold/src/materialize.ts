@@ -12,7 +12,7 @@ import {
   generateEnvTs,
   generateLakeqlConfig,
 } from "./builders"
-import { readFileIfExists, writeFileAtomic } from "./fs-utils"
+import { assertInsideDir, readFileIfExists, writeFileAtomic } from "./fs-utils"
 import type { Plan } from "./ops"
 
 export type WriteMode = "write" | "dry-run"
@@ -44,12 +44,18 @@ function writeIfChanged(
 
 /**
  * Materialize all generated files from a Plan into the target directory.
+ *
+ * @throws {Error} When a plan file path is absolute or resolves outside
+ * `targetDir`; nothing is written in that case.
  */
 export function materializeFiles(
   targetDir: string,
   plan: Plan,
   mode: WriteMode = "write"
 ): void {
+  for (const filePath of Object.keys(plan.files)) {
+    assertInsideDir(targetDir, filePath)
+  }
   writeIfChanged(
     path.join(targetDir, ".env.example"),
     generateEnvExample(plan),

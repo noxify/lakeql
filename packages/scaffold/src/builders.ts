@@ -109,10 +109,12 @@ export function generateLakeqlConfig(plan: Plan): string {
   // Each data source is serialized at indent depth 2 (inside `dataSources: {`).
   const dsEntries = Object.entries(plan.dataSources)
     .map(([name, ds]) => {
-      const value: Record<string, TsValue> = {
-        adapter: ds.adapter,
-        ...ds.config,
-      }
+      // `adapter` stays the first key; the plan's adapter wins over an
+      // `adapter` key inside `config`.
+      const value: Record<string, TsValue> = Object.fromEntries([
+        ["adapter", ds.adapter],
+        ...Object.entries(ds.config).filter(([key]) => key !== "adapter"),
+      ])
       return `    ${printKey(name)}: ${serializeTs(value, 2)},`
     })
     .join("\n")

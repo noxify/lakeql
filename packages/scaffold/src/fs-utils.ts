@@ -15,6 +15,25 @@ import {
 } from "node:fs"
 import path from "node:path"
 
+/**
+ * Throws when `relativePath` is absolute or resolves outside `rootDir`.
+ *
+ * The check is lexical: it does not follow symlinks.
+ */
+export function assertInsideDir(rootDir: string, relativePath: string): void {
+  const relative = path.relative(rootDir, path.resolve(rootDir, relativePath))
+  if (
+    path.isAbsolute(relativePath) ||
+    relative === ".." ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  ) {
+    throw new Error(
+      `File path ${JSON.stringify(relativePath)} is outside the project directory; use a relative path inside it.`
+    )
+  }
+}
+
 /** Whether an error is a Node file-system error with the given `code`. */
 export function hasErrorCode(error: unknown, code: string): boolean {
   return (
