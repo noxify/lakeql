@@ -67,6 +67,7 @@ export type {
   AutoFillPlacementDiagnostic,
   BadNumberDiagnostic,
   BadRegexDiagnostic,
+  BoundsConflictDiagnostic,
   ColumnDecisionDiagnostic,
   CompanionPartitionDiagnostic,
   DuplicateColumnDiagnostic,

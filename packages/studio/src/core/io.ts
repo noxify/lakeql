@@ -187,8 +187,11 @@ export function exportToJson(state: EditorState): ExportResult {
             ? `Partition field "${bad.name}" matches more than one field`
             : bad.reason === "nested"
               ? `Partition field "${bad.name}" is nested and must be top-level`
-              : `Partition field "${bad.name}" is an ${bad.reason} field and cannot be a partition source`
+              : bad.reason === "duplicate-key"
+                ? `Partition field "${bad.name}" writes the same Hive key as an earlier segment`
+                : `Partition field "${bad.name}" is an ${bad.reason} field and cannot be a partition source`
       ),
+      ...result.boundsConflict.map((bad) => bad.message),
     ]
     return { ok: false, errors }
   }

@@ -869,3 +869,80 @@ describe("partition segments naming an Object or Array field", () => {
     ])
   })
 })
+
+describe("gate agrees with the shared validator", () => {
+  it("blocks a partitioning that writes the same Hive key twice", () => {
+    const result = evaluate(withPartitioning("region/region"))
+    expect(result.validForExport).toBeFalsy()
+    expect(result.unresolvedPartition).toStrictEqual([
+      expect.objectContaining({ name: "region", reason: "duplicate-key" }),
+    ])
+  })
+
+  it("accepts two segments that write distinct Hive keys", () => {
+    const state = fromDefinition({
+      version: "2.0",
+      tableName: "t",
+      catalog: "c",
+      schema: "s",
+      fields: [{ name: "at", type: "DateTime" }],
+      mutation: appendMutation("at:year/at:month"),
+    })
+    const result = evaluate(state)
+    expect(result.unresolvedPartition).toStrictEqual([])
+    expect(result.validForExport).toBeTruthy()
+  })
+
+  it("blocks a min greater than the max and keys it to the field", () => {
+    const state = fromDefinition({
+      version: "2.0",
+      tableName: "t",
+      catalog: "c",
+      schema: "s",
+      fields: [
+        {
+          name: "score",
+          type: "Integer",
+          options: {
+            validations: [
+              { type: "min", value: 10 },
+              { type: "max", value: 1 },
+            ],
+          },
+        },
+      ],
+      mutation: false,
+    })
+    const result = evaluate(state)
+    expect(result.validForExport).toBeFalsy()
+    expect(result.boundsConflict).toHaveLength(1)
+    expect(defined(result.boundsConflict[0]).fieldId).toBe(
+      defined(state.fields[0]).id
+    )
+  })
+
+  it("accepts equal min and max bounds", () => {
+    const state = fromDefinition({
+      version: "2.0",
+      tableName: "t",
+      catalog: "c",
+      schema: "s",
+      fields: [
+        {
+          name: "score",
+          type: "Integer",
+          options: {
+            validations: [
+              { type: "min", value: 5 },
+              { type: "max", value: 5 },
+            ],
+          },
+        },
+      ],
+      mutation: false,
+    })
+    const result = evaluate(state)
+    expect(result.boundsConflict).toStrictEqual([])
+    expect(result.validForExport).toBeTruthy()
+  })
+})
