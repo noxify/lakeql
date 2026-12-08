@@ -29,7 +29,7 @@ export default defineConfig({
     warehouse: {
       adapter: "trino",
       connection: {
-        host: "trino.internal",
+        host: "https://trino.internal",
         port: 8080,
         catalog: "hive",
         auth: { type: "basic", username: "svc", password: "..." },
