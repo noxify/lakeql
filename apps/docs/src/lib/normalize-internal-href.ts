@@ -14,7 +14,12 @@ export function normalizeInternalHref(href: string): string {
   const search =
     searchIndex === -1 ? "" : rawPathWithQuery.slice(searchIndex + 1)
 
-  if (!pathname || pathname.endsWith("/") || /\.[a-z0-9]+$/iu.test(pathname)) {
+  // A file extension has at least one letter, so `v1.2` is a folder and `.7z` is a file.
+  if (
+    !pathname ||
+    pathname.endsWith("/") ||
+    /\.[a-z0-9]*[a-z][a-z0-9]*$/iu.test(pathname)
+  ) {
     return href
   }
 
