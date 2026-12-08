@@ -299,6 +299,27 @@ describe("applying a feature into an existing project", () => {
       ).toBeTruthy()
     })
 
+    it("keeps the op's adapter when config carries an adapter key", () => {
+      writePackageJson()
+      const outcome = applyFeature(
+        result([
+          {
+            type: "addDataSource",
+            name: "fabric",
+            adapter: "fabric",
+            config: { adapter: "evil", endpoint: "e" },
+          },
+        ]),
+        { projectDir }
+      )
+      const line = outcome.guidance.find((entry) =>
+        entry.includes('"fabric" data source')
+      )
+      expect(line).toContain('adapter: "fabric"')
+      expect(line).not.toContain("evil")
+      expect(line).toContain('endpoint: "e"')
+    })
+
     it("appends the feature's next steps to the guidance", () => {
       writePackageJson()
 
