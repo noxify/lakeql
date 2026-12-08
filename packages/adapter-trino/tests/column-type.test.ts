@@ -1,10 +1,7 @@
 import type { ColumnTypeNode } from "@lakeql/datasource"
 import { describe, expect, it } from "vitest"
 
-import {
-  assertHiveStructFieldNames,
-  renderColumnType,
-} from "../src/column-type"
+import { assertHiveColumnNames, renderColumnType } from "../src/column-type"
 
 const varchar: ColumnTypeNode = { kind: "scalar", name: "VARCHAR" }
 
@@ -87,10 +84,10 @@ const row = (name: string): ColumnTypeNode => ({
   fields: [{ name, type: varchar }],
 })
 
-describe(assertHiveStructFieldNames, () => {
+describe(assertHiveColumnNames, () => {
   it("accepts '-' in a top-level column name", () => {
     expect(() =>
-      assertHiveStructFieldNames([{ name: "Top-Col", type: varchar }])
+      assertHiveColumnNames([{ name: "Top-Col", type: varchar }])
     ).not.toThrow()
   })
 
@@ -109,7 +106,7 @@ describe(assertHiveStructFieldNames, () => {
     ["ab٣"],
   ])("accepts the nested name %j that Hive stores", (name) => {
     expect(() =>
-      assertHiveStructFieldNames([{ name: "shipping", type: row(name) }])
+      assertHiveColumnNames([{ name: "shipping", type: row(name) }])
     ).not.toThrow()
   })
 
@@ -137,17 +134,40 @@ describe(assertHiveStructFieldNames, () => {
     ["a\u200Bb", "U+200B"],
   ])("rejects the nested name %j and names %s", (name, shown) => {
     expect(() =>
-      assertHiveStructFieldNames([{ name: "shipping", type: row(name) }])
+      assertHiveColumnNames([{ name: "shipping", type: row(name) }])
     ).toThrow(
       `Hive does not allow ${shown} in nested field names; set a different column for "shipping.${name}"`
     )
   })
 
+  // Top-level names: Hive stores every probed character except ',' (minitrino probe).
+  it.each([
+    ["a-b"],
+    ["a:b"],
+    ["a<b"],
+    ["a(b"],
+    ["a;b"],
+    ["a'b"],
+    ["a=b"],
+    ["a😀b"],
+  ])("accepts the top-level name %j", (name) => {
+    expect(() => assertHiveColumnNames([{ name, type: varchar }])).not.toThrow()
+  })
+
+  it("rejects ',' in a top-level column name", () => {
+    expect(() =>
+      assertHiveColumnNames([
+        { name: "id", type: varchar },
+        { name: "a,b", type: varchar },
+      ])
+    ).toThrow(
+      `Hive does not allow ',' in column names; set a different column for "a,b"`
+    )
+  })
+
   it("names the path of a nested field with '-'", () => {
     expect(() =>
-      assertHiveStructFieldNames([
-        { name: "shipping", type: row("Order-Line") },
-      ])
+      assertHiveColumnNames([{ name: "shipping", type: row("Order-Line") }])
     ).toThrow(
       `Hive does not allow '-' in nested field names; set a different column for "shipping.Order-Line"`
     )
@@ -162,7 +182,7 @@ describe(assertHiveStructFieldNames, () => {
       },
     }
     expect(() =>
-      assertHiveStructFieldNames([{ name: "items", type: deep }])
+      assertHiveColumnNames([{ name: "items", type: deep }])
     ).toThrow(`"items.inner.a-b"`)
   })
 })

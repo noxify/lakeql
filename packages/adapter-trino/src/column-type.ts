@@ -97,23 +97,29 @@ function findInvalidStructFieldChar(name: string): string | undefined {
 }
 
 /**
- * Rejects nested field names the Hive metastore cannot store.
+ * Rejects column and nested field names the Hive metastore cannot store.
  *
- * The metastore refuses struct field names with any character other than a
- * letter, a digit, `_`, `.`, `$` or a space, even when the name is quoted
- * (verified against Trino's Hive connector). Top-level column names are not
- * affected, so `Top-Col` works. The write paths run this check on the table
+ * Top-level column names may contain any character except `,`; Trino's Hive
+ * connector refuses a comma there. Nested struct field names are stricter:
+ * the metastore refuses any character other than a letter, a digit, `_`, `.`,
+ * `$` or a space, even when the name is quoted. Both rules were verified
+ * against Trino's Hive connector. The write paths run this check on the table
  * definition before they upload a file or create a table, so the failure is
  * clear and nothing is left behind.
  *
  * @param columns - The top-level columns of the table definition.
- * @throws {Error} Naming the first refused character and the full field
- *   path, when a nested field name contains a character Hive refuses.
+ * @throws {Error} Naming the refused character and the column or the full
+ *   field path, when a name contains a character Hive refuses.
  */
-export function assertHiveStructFieldNames(
+export function assertHiveColumnNames(
   columns: readonly { name: string; type: ColumnTypeNode }[]
 ): void {
   for (const column of columns) {
+    if (column.name.includes(",")) {
+      throw new Error(
+        `Hive does not allow ',' in column names; set a different column for "${column.name}"`
+      )
+    }
     visit(column.type, [column.name])
   }
 }

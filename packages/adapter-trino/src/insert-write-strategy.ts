@@ -27,7 +27,7 @@ import type {
 } from "@lakeql/datasource"
 import { TrinoQueryError } from "@lakeql/trino-client"
 
-import { assertHiveStructFieldNames, renderColumnType } from "./column-type"
+import { assertHiveColumnNames, renderColumnType } from "./column-type"
 import { quoteIdentifier, quoteQualifiedIdentifier } from "./sql-helpers"
 import { renderRow } from "./value-render"
 
@@ -335,9 +335,9 @@ async function createIfNotExists(
   columns: readonly ColumnDefinition[]
 ): Promise<void> {
   // The Hive metastore refuses `-` and other punctuation in struct field names
-  // (D14a). The check also refuses them for catalogs that would accept them:
-  // the generic trade-off.
-  assertHiveStructFieldNames(columns)
+  // (D14a), and `,` in column names. The check also refuses them for catalogs
+  // that would accept them: the generic trade-off.
+  assertHiveColumnNames(columns)
   const columnList = columns
     .map((c) => `${quoteIdentifier(c.name)} ${renderColumnType(c.type)}`)
     .join(", ")
@@ -471,7 +471,7 @@ async function fullLoadSwap(
 
   // Checked before the pending table exists, so a refused name leaves
   // nothing behind.
-  assertHiveStructFieldNames(prepared.columns)
+  assertHiveColumnNames(prepared.columns)
 
   // Create the pending table with typed columns derived from the schema, so
   // full_load does not require the original table to already exist.
