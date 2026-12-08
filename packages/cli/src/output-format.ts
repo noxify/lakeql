@@ -28,7 +28,7 @@ const KEYWORDS = new Set([
  * comments are matched before identifiers so their contents are not re-colored.
  */
 const TOKEN_PATTERN =
-  /(?<str>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|(?<comment>\/\/.*$)|(?<ident>[A-Za-z_$][\w$]*)|(?<num>\d[\d._]*)|(?<other>[^\w\s"'`]+|\s+)/gu
+  /(?<str>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|(?<comment>\/\/.*$)|(?<ident>[A-Za-z_$][\w$]*)|(?<num>\d[\d._]*)|(?<other>[^\w\s"'`]+|\s+|["'`])/gu
 
 /** A property name is an identifier immediately followed by a colon. */
 function isPropertyName(line: string, endIndex: number): boolean {
@@ -101,7 +101,7 @@ function terminalWidth(): number {
  */
 export function wrapText(text: string, firstPrefixWidth: number): string[] {
   const width = terminalWidth()
-  const available = Math.max(width - firstPrefixWidth, 20)
+  const available = Math.max(width - Math.max(0, firstPrefixWidth), 20)
   const words = text.split(/\s+/u)
   const lines: string[] = []
   let current = ""
@@ -120,6 +120,6 @@ export function wrapText(text: string, firstPrefixWidth: number): string[] {
     lines.push(current)
   }
 
-  const indent = " ".repeat(firstPrefixWidth)
+  const indent = " ".repeat(Math.max(0, firstPrefixWidth))
   return lines.map((line, i) => (i === 0 ? line : `${indent}${line}`))
 }
