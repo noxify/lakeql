@@ -33,7 +33,7 @@ auth: { type: "bearer", token: "..." }
 
 - `schema` — a default schema, sent as the `X-Trino-Schema` header.
 - `source` — a source identifier (`X-Trino-Source`); defaults to `"nodejs"`.
-- `timeout` — a default per-query timeout in milliseconds.
+- `timeout` — the maximum duration of one query in milliseconds (see [Timeout](#timeout)).
 - `retry` — retry configuration (see [`RetryConfig`](/docs/packages/trino-client/api-reference#retry-config) and [Retries](#retries)).
 - `allowNextUriOrigins` — a list of extra origins a `nextUri` may point to (see [Follow nextUri Behind a Proxy](#follow-next-uri-behind-a-proxy)).
 
@@ -47,6 +47,27 @@ const client = new TrinoClient({
   retry: { maxRetries: 3 },
 })
 ```
+
+## Timeout
+
+`timeout` bounds the whole query, from the initial request to the last result page. A query that exceeds it throws a `TrinoTimeoutError` with the query id. The client then cancels the query on Trino, so it does not keep running on the cluster. A timeout is not retried.
+
+```ts
+import { TrinoTimeoutError } from "@lakeql/trino-client"
+
+try {
+  await client.query({ sql: "SELECT * FROM hive.sales.orders" })
+} catch (error) {
+  if (error instanceof TrinoTimeoutError) {
+    console.error(`Query ${error.queryId} exceeded the timeout`)
+  }
+  throw error
+}
+```
+
+For [`stream`](/docs/packages/trino-client/streaming), the timeout also counts the time your code spends between rows. Set it for the whole loop, or omit it and pass a `signal` to stop the stream yourself.
+
+If the initial request itself times out, the error has no query id. Trino may have accepted the statement already, so the client cannot cancel it.
 
 ## Follow nextUri Behind a Proxy
 

@@ -2,6 +2,7 @@ import {
   TrinoClientError,
   TrinoCancellationError,
   TrinoQueryError,
+  TrinoTimeoutError,
 } from "./errors"
 import { POST_RETRYABLE_STATUS_CODES, withRetry } from "./retry"
 import type { RetryConfig } from "./retry"
@@ -154,7 +155,13 @@ export class TrinoClient {
     signal,
     transform,
   }: QueryProps<TRow>): Promise<TRow[]> {
-    const result = await this.runStatement<TRow>(sql, impersonateAs, signal)
+    const deadline = this.startDeadline()
+    const result = await this.runStatement<TRow>(
+      sql,
+      impersonateAs,
+      signal,
+      deadline
+    )
     this.activeQueries.add(result.id)
 
     try {
@@ -165,9 +172,14 @@ export class TrinoClient {
 
       let { nextUri } = result
       while (nextUri) {
-        TrinoClient.checkAborted(signal, result.id)
+        this.assertNotStopped(signal, deadline, result.id)
         // eslint-disable-next-line no-await-in-loop
-        const next = await this.fetchNext<TRow>(nextUri, signal)
+        const next = await this.fetchNext<TRow>(
+          nextUri,
+          signal,
+          deadline,
+          result.id
+        )
         if (next.data) {
           const pageColumns = next.columns ?? columns
           for (const row of next.data) {
@@ -182,6 +194,11 @@ export class TrinoClient {
       }
 
       return allData
+    } catch (error) {
+      if (error instanceof TrinoTimeoutError) {
+        await this.cancelQuietly(result.id)
+      }
+      throw error
     } finally {
       this.activeQueries.delete(result.id)
     }
@@ -190,6 +207,9 @@ export class TrinoClient {
   /**
    * Executes a SQL statement and returns an async generator that yields rows
    * one at a time as pages are fetched.
+   *
+   * The `timeout` option covers the whole stream, from this call until the
+   * last row, including the time the caller spends between rows.
    */
   async stream<TRow>({
     sql,
@@ -197,7 +217,13 @@ export class TrinoClient {
     signal,
     transform,
   }: QueryProps<TRow>): Promise<AsyncGenerator<TRow>> {
-    const result = await this.runStatement<TRow>(sql, impersonateAs, signal)
+    const deadline = this.startDeadline()
+    const result = await this.runStatement<TRow>(
+      sql,
+      impersonateAs,
+      signal,
+      deadline
+    )
     const columns = result.columns ?? []
     const initialData: TRow[] = transform
       ? (result.data ?? []).map((row) => transform(row as unknown[], columns))
@@ -205,26 +231,35 @@ export class TrinoClient {
     let { nextUri } = result
 
     const fetchNext = this.fetchNext.bind(this)
+    const assertNotStopped = this.assertNotStopped.bind(this)
+    const cancelQuietly = this.cancelQuietly.bind(this)
     const queryId = result.id
 
     async function* streamRows() {
-      for (const row of initialData) {
-        TrinoClient.checkAborted(signal, queryId)
-        yield row
-      }
-
-      while (nextUri) {
-        TrinoClient.checkAborted(signal, queryId)
-        // eslint-disable-next-line no-await-in-loop
-        const next = await fetchNext<TRow>(nextUri, signal)
-        const nextColumns = next.columns ?? columns
-        if (next.data) {
-          for (const row of next.data) {
-            TrinoClient.checkAborted(signal, queryId)
-            yield transform ? transform(row as unknown[], nextColumns) : row
-          }
+      try {
+        for (const row of initialData) {
+          assertNotStopped(signal, deadline, queryId)
+          yield row
         }
-        ;({ nextUri } = next)
+
+        while (nextUri) {
+          assertNotStopped(signal, deadline, queryId)
+          // eslint-disable-next-line no-await-in-loop
+          const next = await fetchNext<TRow>(nextUri, signal, deadline, queryId)
+          const nextColumns = next.columns ?? columns
+          if (next.data) {
+            for (const row of next.data) {
+              assertNotStopped(signal, deadline, queryId)
+              yield transform ? transform(row as unknown[], nextColumns) : row
+            }
+          }
+          ;({ nextUri } = next)
+        }
+      } catch (error) {
+        if (error instanceof TrinoTimeoutError) {
+          await cancelQuietly(queryId)
+        }
+        throw error
       }
     }
 
@@ -333,9 +368,10 @@ export class TrinoClient {
   private async runStatement<TRow>(
     sql: string,
     impersonateAs?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    deadline?: AbortSignal
   ): Promise<QueryResult<TRow>> {
-    TrinoClient.checkAborted(signal)
+    this.assertNotStopped(signal, deadline)
     TrinoClient.assertValidImpersonateAs(impersonateAs)
 
     return withRetry(
@@ -349,15 +385,11 @@ export class TrinoClient {
               ...this.getHeaders(),
               ...(impersonateAs ? { "X-Trino-User": impersonateAs } : {}),
             },
-            signal: this.createSignal(signal),
+            signal: TrinoClient.combineSignals(signal, deadline),
           })
         } catch (error) {
-          // Convert abort errors to TrinoCancellationError
-          if (signal?.aborted) {
-            throw new TrinoCancellationError(
-              signal.reason ?? "Query was aborted"
-            )
-          }
+          // An abort becomes a TrinoCancellationError or TrinoTimeoutError.
+          this.assertNotStopped(signal, deadline)
           throw error
         }
 
@@ -389,7 +421,9 @@ export class TrinoClient {
 
   private async fetchNext<TRow>(
     nextUri: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    deadline?: AbortSignal,
+    queryId?: string
   ): Promise<QueryResult<TRow>> {
     this.assertAllowedNextUri(nextUri)
     return withRetry(async () => {
@@ -398,13 +432,11 @@ export class TrinoClient {
         response = await fetch(nextUri, {
           method: "GET",
           headers: this.getHeaders(),
-          signal: this.createSignal(signal),
+          signal: TrinoClient.combineSignals(signal, deadline),
         })
       } catch (error) {
-        // Convert abort errors to TrinoCancellationError
-        if (signal?.aborted) {
-          throw new TrinoCancellationError(signal.reason ?? "Query was aborted")
-        }
+        // An abort becomes a TrinoCancellationError or TrinoTimeoutError.
+        this.assertNotStopped(signal, deadline, queryId)
         throw error
       }
 
@@ -490,31 +522,56 @@ export class TrinoClient {
     }
   }
 
-  private static checkAborted(signal?: AbortSignal, queryId?: string): void {
+  /**
+   * Throws when the caller aborted the query or its deadline passed. A
+   * caller abort wins, because it is the explicit request.
+   */
+  private assertNotStopped(
+    signal?: AbortSignal,
+    deadline?: AbortSignal,
+    queryId?: string
+  ): void {
     if (signal?.aborted) {
       throw new TrinoCancellationError(
         signal.reason ?? "Query was aborted",
         queryId
       )
     }
+    if (deadline?.aborted) {
+      throw new TrinoTimeoutError(
+        `Query exceeded the timeout of ${String(this.defaultTimeout)} ms`,
+        queryId
+      )
+    }
   }
 
-  private createSignal(externalSignal?: AbortSignal): AbortSignal | undefined {
-    if (!this.defaultTimeout && !externalSignal) {
-      return undefined
-    }
+  /**
+   * Starts the deadline of one query. All requests of the query share it, so
+   * `timeout` bounds the whole query rather than each request.
+   */
+  private startDeadline(): AbortSignal | undefined {
+    return this.defaultTimeout
+      ? AbortSignal.timeout(this.defaultTimeout)
+      : undefined
+  }
 
-    if (this.defaultTimeout && externalSignal) {
-      return AbortSignal.any([
-        AbortSignal.timeout(this.defaultTimeout),
-        externalSignal,
-      ])
+  /** Cancels a query on Trino and ignores a failure, for cleanup paths. */
+  private async cancelQuietly(queryId: string): Promise<void> {
+    try {
+      await this.cancelQuery(queryId)
+    } catch {
+      // Cleanup is best-effort; the caller reports the timeout.
     }
+  }
 
-    if (this.defaultTimeout) {
-      return AbortSignal.timeout(this.defaultTimeout)
+  /** Combines the caller signal and the query deadline for one request. */
+  private static combineSignals(
+    signal?: AbortSignal,
+    deadline?: AbortSignal
+  ): AbortSignal | undefined {
+    if (signal && deadline) {
+      return AbortSignal.any([signal, deadline])
     }
-
-    return externalSignal
+    return signal ?? deadline
   }
 }
