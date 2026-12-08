@@ -61,6 +61,7 @@ export function generateQuerySchema({
     throw new Error("generateQuerySchema requires exactly one root model")
   }
 
+  assertValidFilterFields(filterFields)
   return [
     ...generateImports({ filterTypes, models }),
     ...endpointDerivations(),
@@ -76,6 +77,24 @@ export function generateQuerySchema({
   ]
 }
 
+/**
+ * The filter input always adds its own `and` and `or` fields, so a user field
+ * with either name, or a repeated name, would emit a duplicate property.
+ */
+function assertValidFilterFields(filterFields: FilterFieldInput[]): void {
+  const seen = new Set<string>()
+  for (const { name } of filterFields) {
+    if (name === "and" || name === "or") {
+      throw new Error(
+        `generateQuerySchema: filter field name "${name}" is reserved`
+      )
+    }
+    if (seen.has(name)) {
+      throw new Error(`generateQuerySchema: duplicate filter field "${name}"`)
+    }
+    seen.add(name)
+  }
+}
 function calculateComparison(filterField: FilterFieldInput) {
   switch (filterField.type) {
     case "String": {
@@ -118,7 +137,7 @@ function generateImports({
     }),
     importNames("@lakeql/api/builder", [
       "builder",
-      ...filterTypes.map((type) => `${type}FieldComparison`),
+      ...[...new Set(filterTypes)].map((type) => `${type}FieldComparison`),
       "PageInfo",
       "Paging",
       "SortDirection",
