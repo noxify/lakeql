@@ -15,6 +15,10 @@ import { validateTrinoConfig } from "../src/config"
 /** Non-empty string that avoids trivial empty values. */
 const arbNonEmptyString = fc.string({ minLength: 1, maxLength: 64 })
 
+/** Identifier-like string: no control characters, never blank. */
+const arbName = fc.stringMatching(/^[a-z][a-z0-9_]{0,19}$/u)
+/** Host with an http(s) protocol. */
+const arbHost = arbName.map((name) => `https://${name}.example.com`)
 /** Valid port: integer in 1–65_535. */
 const arbValidPort = fc.integer({ min: 1, max: 65_535 })
 
@@ -37,12 +41,12 @@ const arbValidAuth = fc.oneof(arbBasicAuth, arbBearerAuth)
 /** Valid TrinoConnectionConfig with all required fields. */
 const arbValidConfig = fc.record(
   {
-    host: arbNonEmptyString,
+    host: arbHost,
     port: arbValidPort,
-    catalog: arbNonEmptyString,
+    catalog: arbName,
     auth: arbValidAuth,
-    schema: arbNonEmptyString,
-    source: arbNonEmptyString,
+    schema: arbName,
+    source: arbName,
     timeout: fc.double({ min: 0.001, max: 1_000_000_000, noNaN: true }),
     retry: fc.record({}),
   },
@@ -287,7 +291,7 @@ describe("Configuration validation completeness", () => {
     ]
 
     for (const auth of surplusKeys) {
-      const config = { host: "h", port: 443, catalog: "c", auth }
+      const config = { host: "https://h", port: 443, catalog: "c", auth }
       expect(() => validateTrinoConfig(config)).toThrow(/unexpected fields/iu)
     }
   })
@@ -386,7 +390,7 @@ describe("Configuration validation completeness", () => {
         // Basic auth with empty password — the error should not
         // contain the username secret value
         const basicEmptyPw = {
-          host: "h",
+          host: "https://h",
           port: 443,
           catalog: "c",
           auth: { type: "basic", username: secret, password: "" },
@@ -400,7 +404,7 @@ describe("Configuration validation completeness", () => {
 
         // Bearer auth with empty token — error references the field
         const bearerEmpty = {
-          host: "h",
+          host: "https://h",
           port: 443,
           catalog: "c",
           auth: { type: "bearer", token: "" },
@@ -445,5 +449,64 @@ describe("Configuration validation completeness", () => {
       }),
       { numRuns: 50 }
     )
+  })
+})
+
+describe("Trino config input checks", () => {
+  const base = {
+    host: "https://trino.example.com",
+    port: 443,
+    catalog: "c",
+    auth: { type: "bearer", token: "t" },
+  }
+  const configWith = (patch: Record<string, unknown>) => (): void => {
+    validateTrinoConfig({ ...base, ...patch })
+  }
+
+  it("accepts http and https hosts", () => {
+    expect(() =>
+      validateTrinoConfig({ ...base, host: "http://localhost" })
+    ).not.toThrow()
+    expect(() => validateTrinoConfig(base)).not.toThrow()
+  })
+
+  it.each(["localhost", "trino.example.com", "ftp://x", "\thttps://x"])(
+    "rejects host %j without an http(s) protocol",
+    (host) => {
+      expect(configWith({ host })).toThrow(/host/u)
+    }
+  )
+
+  it.each(["catalog", "schema", "source"])(
+    "rejects control characters and blank values in %s",
+    (field) => {
+      expect(configWith({ [field]: "a\nb" })).toThrow(new RegExp(field, "u"))
+      expect(configWith({ [field]: "a\u0000b" })).toThrow(
+        new RegExp(field, "u")
+      )
+      expect(configWith({ [field]: "   " })).toThrow(new RegExp(field, "u"))
+    }
+  )
+
+  it.each([
+    { maxRetries: -1 },
+    { maxRetries: 1.5 },
+    { initialDelay: -1 },
+    { initialDelay: Number.NaN },
+    { maxDelay: -1 },
+    { maxDelay: Number.NaN },
+    { initialDelay: 5000, maxDelay: 10 },
+    { maxRetries: "3" },
+  ])("rejects retry %j", (retry) => {
+    expect(configWith({ retry })).toThrow(/retry/u)
+  })
+
+  it("accepts a valid retry config", () => {
+    expect(() =>
+      validateTrinoConfig({
+        ...base,
+        retry: { maxRetries: 0, initialDelay: 0, maxDelay: 5 },
+      })
+    ).not.toThrow()
   })
 })

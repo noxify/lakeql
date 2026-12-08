@@ -1,3 +1,4 @@
+import { rejectControlChars } from "@lakeql/datasource"
 import type { RetryConfig } from "@lakeql/trino-client"
 
 import { isPlainObject } from "./sql-helpers"
@@ -65,6 +66,65 @@ function assertNonEmptyString(
   }
 }
 
+function assertIdentifierString(value: unknown, field: string): void {
+  assertNonEmptyString(value, field)
+  if (value.trim() === "") {
+    throw new Error(`Invalid Trino config: "${field}" must not be blank`)
+  }
+  rejectControlChars(value, `Invalid Trino config: "${field}"`)
+}
+function assertHttpHost(host: string): void {
+  if (!/^https?:\/\//u.test(host)) {
+    throw new Error(
+      'Invalid Trino config: "host" must start with http:// or https://'
+    )
+  }
+}
+function assertRetryNumber(value: unknown, field: string): void {
+  if (value !== undefined && typeof value !== "number") {
+    throw new Error(`Invalid Trino config: "retry.${field}" must be a number`)
+  }
+}
+function assertRetryConfig(retry: unknown): void {
+  if (!isPlainObject(retry)) {
+    throw new Error(
+      'Invalid Trino config: "retry" must be a non-null plain object when provided'
+    )
+  }
+  for (const field of [
+    "maxRetries",
+    "initialDelay",
+    "maxDelay",
+    "backoffMultiplier",
+  ]) {
+    assertRetryNumber(retry[field], field)
+  }
+  // Same conditions as the client's retry resolution, which applies the
+  // defaults (3 retries, 1000 ms initial delay, 30000 ms max delay).
+  const maxRetries = (retry.maxRetries as number | undefined) ?? 3
+  const initialDelay = (retry.initialDelay as number | undefined) ?? 1000
+  const maxDelay = (retry.maxDelay as number | undefined) ?? 30_000
+  if (!Number.isInteger(maxRetries) || maxRetries < 0) {
+    throw new Error(
+      'Invalid Trino config: "retry.maxRetries" must be a non-negative integer'
+    )
+  }
+  if (!Number.isFinite(initialDelay) || initialDelay < 0) {
+    throw new Error(
+      'Invalid Trino config: "retry.initialDelay" must be a non-negative number'
+    )
+  }
+  if (Number.isNaN(maxDelay) || maxDelay < 0) {
+    throw new Error(
+      'Invalid Trino config: "retry.maxDelay" must be a non-negative number'
+    )
+  }
+  if (initialDelay > maxDelay) {
+    throw new Error(
+      'Invalid Trino config: "retry.initialDelay" must not exceed "retry.maxDelay"'
+    )
+  }
+}
 /**
  * Storage (external-location + DDL) write strategy configuration.
  *
@@ -239,6 +299,7 @@ export function validateTrinoConfig(
   }
 
   assertNonEmptyString(config.host, "host")
+  assertHttpHost(config.host)
 
   const { port } = config
   if (
@@ -253,7 +314,7 @@ export function validateTrinoConfig(
     )
   }
 
-  assertNonEmptyString(config.catalog, "catalog")
+  assertIdentifierString(config.catalog, "catalog")
 
   if (!isPlainObject(config.auth)) {
     throw new Error(
@@ -294,11 +355,11 @@ export function validateTrinoConfig(
   }
 
   if (config.schema !== undefined) {
-    assertNonEmptyString(config.schema, "schema")
+    assertIdentifierString(config.schema, "schema")
   }
 
   if (config.source !== undefined) {
-    assertNonEmptyString(config.source, "source")
+    assertIdentifierString(config.source, "source")
   }
 
   if (config.timeout !== undefined) {
@@ -314,11 +375,7 @@ export function validateTrinoConfig(
     }
   }
 
-  // Individual RetryConfig fields are NOT validated here — the
-  // TrinoClient applies its own defaults for missing fields.
-  if (config.retry !== undefined && !isPlainObject(config.retry)) {
-    throw new Error(
-      'Invalid Trino config: "retry" must be a non-null plain object when provided'
-    )
+  if (config.retry !== undefined) {
+    assertRetryConfig(config.retry)
   }
 }

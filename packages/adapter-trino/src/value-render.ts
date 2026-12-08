@@ -189,6 +189,9 @@ function renderNested(
   }
 }
 
+const INT64_MIN = -(2n ** 63n)
+const INT64_MAX = 2n ** 63n - 1n
+
 /** Rejects a nested scalar whose JavaScript type does not fit the column type. */
 function assertScalarShape(
   value: unknown,
@@ -208,6 +211,13 @@ function assertScalarShape(
         !(typeof value === "number" && Number.isInteger(value))
       ) {
         throw shapeError(path, "an integer", value)
+      }
+      if (
+        typeof value === "bigint"
+          ? value < INT64_MIN || value > INT64_MAX
+          : value < -(2 ** 63) || value >= 2 ** 63
+      ) {
+        throw shapeError(path, "a 64-bit integer", value)
       }
       return
     }
