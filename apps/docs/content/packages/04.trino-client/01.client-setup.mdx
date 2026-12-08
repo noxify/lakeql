@@ -70,7 +70,7 @@ Each entry is an `http` or `https` origin. A path is ignored, and the scheme and
 The client retries a failed request with exponential backoff, as set by `retry`. The status codes that trigger a retry depend on the request:
 
 - The initial `POST /v1/statement` is retried on 429 and 503 only.
-- A `GET` of a `nextUri` is retried on 429, 500, 502, 503 and 504.
+- A `GET` of a `nextUri` is retried on 429, 500, 502, 503, and 504.
 - Network errors are retried for both requests.
 
 A 500, 502 or 504 on the initial `POST` can arrive after Trino accepted the statement. Retrying it could run an `INSERT` twice, so the client throws instead.
