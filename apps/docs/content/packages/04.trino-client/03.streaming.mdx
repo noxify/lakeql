@@ -17,3 +17,5 @@ for await (const row of rows) {
 ```
 
 `stream` accepts the same options as [`query`](/docs/packages/trino-client/executing-queries): `transform`, `impersonateAs`, and `signal`. Aborting the signal stops the generator. The next pull, whether it needs another page or only the next buffered row, throws a `TrinoCancellationError`.
+
+When you stop early, the client cancels the query on Trino. That covers an aborted signal, a `timeout`, and a `break` out of the `for await` loop. A stream you read to the end is not cancelled.

@@ -102,18 +102,26 @@ function findInvalidStructFieldChar(name: string): string | undefined {
  * Top-level column names may contain any character except `,`; Trino's Hive
  * connector refuses a comma there. Nested struct field names are stricter:
  * the metastore refuses any character other than a letter, a digit, `_`, `.`,
- * `$` or a space, even when the name is quoted. Both rules were verified
- * against Trino's Hive connector. The write paths run this check on the table
+ * `$` or a space, even when the name is quoted. Within one level, the top
+ * level or the fields of one row, two names must not differ only by case:
+ * Trino refuses such top-level columns, and Hive creates a table with such
+ * nested fields that no write can fill. The rules were verified against
+ * Trino's Hive connector. The write paths run this check on the table
  * definition before they upload a file or create a table, so the failure is
  * clear and nothing is left behind.
  *
  * @param columns - The top-level columns of the table definition.
- * @throws {Error} Naming the refused character and the column or the full
- *   field path, when a name contains a character Hive refuses.
+ * @throws {Error} Naming the refused character or the colliding name and the
+ *   column or the full field path.
  */
 export function assertHiveColumnNames(
   columns: readonly { name: string; type: ColumnTypeNode }[]
 ): void {
+  assertNoCaseCollision(
+    columns.map((column) => column.name),
+    [],
+    "Trino does not allow two columns whose names differ only by case"
+  )
   for (const column of columns) {
     if (column.name.includes(",")) {
       throw new Error(
@@ -121,6 +129,29 @@ export function assertHiveColumnNames(
       )
     }
     visit(column.type, [column.name])
+  }
+}
+
+/**
+ * Throws when two names of one level fold to the same lower-case name, the
+ * way Trino compares identifiers. `path` is the path of the level.
+ */
+function assertNoCaseCollision(
+  names: readonly string[],
+  path: readonly string[],
+  rule: string
+): void {
+  const seen = new Map<string, string>()
+  for (const name of names) {
+    const key = name.toLowerCase()
+    const first = seen.get(key)
+    if (first !== undefined && first !== name) {
+      const at = (n: string) => [...path, n].join(".")
+      throw new Error(
+        `${rule}; set a different column for "${at(name)}" ("${at(first)}" already exists)`
+      )
+    }
+    seen.set(key, first ?? name)
   }
 }
 
@@ -135,6 +166,11 @@ function visit(node: ColumnTypeNode, path: readonly string[]): void {
       return
     }
     case "row": {
+      assertNoCaseCollision(
+        node.fields.map((field) => field.name),
+        path,
+        "Hive does not allow two nested fields whose names differ only by case"
+      )
       for (const field of node.fields) {
         const fieldPath = [...path, field.name]
         const invalid = findInvalidStructFieldChar(field.name)

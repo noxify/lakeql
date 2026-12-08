@@ -1045,6 +1045,28 @@ describe("TrinoDataSource.createTable()", () => {
     expect(queryFn).not.toHaveBeenCalled()
   })
 
+  it("throws when two column names differ only by case", async () => {
+    const queryFn = vi.fn<QueryFn>(async () => [])
+    const client = createFakeClient({ queryImpl: queryFn })
+    const ds = new TrinoDataSource(client, DS)
+
+    await expect(
+      ds.createTable({
+        catalog: "cat",
+        schema: "sch",
+        table: "tbl",
+        columns: [
+          { name: "Id", type: "INTEGER" },
+          { name: "id", type: "BIGINT" },
+        ],
+      })
+    ).rejects.toThrow(
+      `CREATE TABLE: duplicate column name "id" ("Id" already exists; Trino compares column names case-insensitively)`
+    )
+
+    expect(queryFn).not.toHaveBeenCalled()
+  })
+
   // ── Invalid column type → throws ───────────────────────────
 
   it("throws when a column type is not in the scalar type whitelist", async () => {

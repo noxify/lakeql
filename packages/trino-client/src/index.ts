@@ -195,7 +195,7 @@ export class TrinoClient {
 
       return allData
     } catch (error) {
-      if (error instanceof TrinoTimeoutError) {
+      if (TrinoClient.isStop(error)) {
         await this.cancelQuietly(result.id)
       }
       throw error
@@ -236,6 +236,9 @@ export class TrinoClient {
     const queryId = result.id
 
     async function* streamRows() {
+      // Set when an error ends the stream, so `finally` only handles a
+      // caller that stops iterating early.
+      let failed = false
       try {
         for (const row of initialData) {
           assertNotStopped(signal, deadline, queryId)
@@ -256,10 +259,16 @@ export class TrinoClient {
           ;({ nextUri } = next)
         }
       } catch (error) {
-        if (error instanceof TrinoTimeoutError) {
+        failed = true
+        if (TrinoClient.isStop(error)) {
           await cancelQuietly(queryId)
         }
         throw error
+      } finally {
+        // A caller that breaks out of the loop leaves the query unfinished.
+        if (!failed && nextUri !== undefined) {
+          await cancelQuietly(queryId)
+        }
       }
     }
 
@@ -376,43 +385,26 @@ export class TrinoClient {
 
     return withRetry(
       async () => {
-        let response: Response
         try {
-          response = await fetch(`${this.host}:${this.port}/v1/statement`, {
-            method: "POST",
-            body: sql,
-            headers: {
-              ...this.getHeaders(),
-              ...(impersonateAs ? { "X-Trino-User": impersonateAs } : {}),
-            },
-            signal: TrinoClient.combineSignals(signal, deadline),
-          })
+          const response = await fetch(
+            `${this.host}:${this.port}/v1/statement`,
+            {
+              method: "POST",
+              body: sql,
+              headers: {
+                ...this.getHeaders(),
+                ...(impersonateAs ? { "X-Trino-User": impersonateAs } : {}),
+              },
+              signal: TrinoClient.combineSignals(signal, deadline),
+            }
+          )
+          return await TrinoClient.readResult<TRow>(response)
         } catch (error) {
-          // An abort becomes a TrinoCancellationError or TrinoTimeoutError.
+          // An abort, also one that hits while the body is read, becomes a
+          // TrinoCancellationError or TrinoTimeoutError.
           this.assertNotStopped(signal, deadline)
           throw error
         }
-
-        if (!response.ok) {
-          throw new TrinoClientError(
-            `${response.status} - ${response.statusText}`,
-            response.status
-          )
-        }
-
-        const data = (await response.json()) as QueryResult<TRow>
-
-        if (data.error) {
-          throw new TrinoQueryError(
-            data.error.message,
-            data.id,
-            data.error.errorCode,
-            data.error.errorName,
-            data.error.errorType
-          )
-        }
-
-        return data
       },
       this.retryConfig,
       POST_RETRYABLE_STATUS_CODES
@@ -427,40 +419,49 @@ export class TrinoClient {
   ): Promise<QueryResult<TRow>> {
     this.assertAllowedNextUri(nextUri)
     return withRetry(async () => {
-      let response: Response
       try {
-        response = await fetch(nextUri, {
+        const response = await fetch(nextUri, {
           method: "GET",
           headers: this.getHeaders(),
           signal: TrinoClient.combineSignals(signal, deadline),
         })
+        return await TrinoClient.readResult<TRow>(response)
       } catch (error) {
-        // An abort becomes a TrinoCancellationError or TrinoTimeoutError.
+        // An abort, also one that hits while the body is read, becomes a
+        // TrinoCancellationError or TrinoTimeoutError.
         this.assertNotStopped(signal, deadline, queryId)
         throw error
       }
-
-      if (!response.ok) {
-        throw new TrinoClientError(
-          `${response.status} - ${response.statusText}`,
-          response.status
-        )
-      }
-
-      const data = (await response.json()) as QueryResult<TRow>
-
-      if (data.error) {
-        throw new TrinoQueryError(
-          data.error.message,
-          data.id,
-          data.error.errorCode,
-          data.error.errorName,
-          data.error.errorType
-        )
-      }
-
-      return data
     }, this.retryConfig)
+  }
+
+  /**
+   * Reads one statement response: rejects a non-2xx status, parses the body
+   * and throws the query error Trino reports in it.
+   */
+  private static async readResult<TRow>(
+    response: Response
+  ): Promise<QueryResult<TRow>> {
+    if (!response.ok) {
+      throw new TrinoClientError(
+        `${response.status} - ${response.statusText}`,
+        response.status
+      )
+    }
+
+    const data = (await response.json()) as QueryResult<TRow>
+
+    if (data.error) {
+      throw new TrinoQueryError(
+        data.error.message,
+        data.id,
+        data.error.errorCode,
+        data.error.errorName,
+        data.error.errorType
+      )
+    }
+
+    return data
   }
 
   /**
@@ -555,12 +556,23 @@ export class TrinoClient {
       : undefined
   }
 
+  /**
+   * Whether `error` means the client stopped the query (caller abort or
+   * deadline). Trino keeps running such a query until it is cancelled.
+   */
+  private static isStop(error: unknown): boolean {
+    return (
+      error instanceof TrinoCancellationError ||
+      error instanceof TrinoTimeoutError
+    )
+  }
+
   /** Cancels a query on Trino and ignores a failure, for cleanup paths. */
   private async cancelQuietly(queryId: string): Promise<void> {
     try {
       await this.cancelQuery(queryId)
     } catch {
-      // Cleanup is best-effort; the caller reports the timeout.
+      // Cleanup is best-effort; the caller reports the original error.
     }
   }
 
