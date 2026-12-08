@@ -2,6 +2,7 @@ import { TrinoClient } from "@lakeql/trino-client"
 import { cli } from "cleye"
 import ora from "ora"
 
+import { parseAmount } from "./amount"
 import type { ConnectorType, SeedDefinition } from "./seed/config"
 import { createSeedConnector } from "./seed/connectors"
 import { MINITRINO } from "./seed/defaults"
@@ -95,6 +96,7 @@ function resolveDefinitions(
 
 async function main() {
   const { flags } = parsed
+  const amount = parseAmount(flags.amount)
 
   // Load config
   const spinner = ora("Loading seed config...").start()
@@ -114,7 +116,6 @@ async function main() {
   // Resolve which definitions to seed
   const definitions = resolveDefinitions(allDefinitions, flags)
   const connectorOverride = validateConnector(flags.connector)
-  const { amount } = flags
 
   // Create Trino client
   const client = new TrinoClient({
