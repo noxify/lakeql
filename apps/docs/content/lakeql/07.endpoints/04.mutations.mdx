@@ -41,6 +41,15 @@ With the `storage` write method, `basePath` and `partitioning` describe _where i
 
 See [Writing data](/docs/data-sources/writing) for how the storage write strategy is configured and [Partitioning](/docs/data-sources/writing/partitioning) for the full path layout.
 
+A `basePath` is joined into object keys as plain text, so the schema rejects a value that could point outside its prefix. It fails validation when it:
+
+- starts with `/`,
+- contains a `.` or `..` segment,
+- contains a backslash or a control character,
+- contains `%2e` (any case) inside a segment.
+
+Empty segments, a trailing `/`, and URL-style prefixes such as `s3://bucket/x` stay valid and are used as written. The Trino storage write strategy applies the same check to the `basePath` it receives and throws before any file is uploaded.
+
 ### Names and columns on write
 
 A mutation input is keyed by API names. The generated resolver validates the input with the field names, including `required`, `readOnly` and the validation refinements. It then maps every record to the real columns at every level, and the write strategy sees only columns. A field that is absent from the input creates no key in the mapped record.

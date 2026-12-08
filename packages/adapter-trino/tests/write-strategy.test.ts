@@ -647,3 +647,33 @@ describe("createTrinoWriteStrategy - write method check", () => {
     expect(mockExecuteWritePipeline).toHaveBeenCalledTimes(2)
   })
 })
+describe("createTrinoWriteStrategy - basePath check", () => {
+  const table = { catalog: "hive", schema: "s", tableName: "t" }
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockExecuteWritePipeline.mockResolvedValue()
+  })
+
+  it.each(["../../etc", "a/./b", "/abs", "a\\b", "a\u0000b", "a/%2E%2e/b"])(
+    "rejects basePath %j before the pipeline runs",
+    async (basePath) => {
+      await expect(
+        buildStrategy().write({
+          records: [{ id: 1 }],
+          schema: {},
+          config: { table, basePath },
+        })
+      ).rejects.toThrow(/basePath/u)
+      expect(mockExecuteWritePipeline).not.toHaveBeenCalled()
+    }
+  )
+
+  it("accepts a URL-style prefix", async () => {
+    await buildStrategy().write({
+      records: [{ id: 1 }],
+      schema: {},
+      config: { table, basePath: "s3://bucket/x" },
+    })
+    expect(mockExecuteWritePipeline).toHaveBeenCalledOnce()
+  })
+})

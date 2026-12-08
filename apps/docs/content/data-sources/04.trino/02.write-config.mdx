@@ -92,7 +92,9 @@ dataSources: {
 
 <Warning>
   A storage write call without a resolved `basePath` throws before any file is
-  uploaded.
+  uploaded. So does a `basePath` that starts with `/` or contains a `.` or `..`
+  segment, a backslash, a control character, or `%2e` in a segment. See [Where
+  the data goes](/docs/lakeql/endpoints/mutations#where-the-data-goes).
 </Warning>
 
 See [Writing](/docs/data-sources/writing) for load-strategy semantics and the step-by-step pipeline, and [`TrinoWriteConfig`](/docs/data-sources/trino/api-reference#trino-write-config) for the full option set.

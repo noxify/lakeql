@@ -26,7 +26,7 @@ function goodState(): EditorState {
         fields: [{ name: "city", type: "String" }],
       },
     ],
-    mutation: { loadStrategy: "append", basePath: "/data" },
+    mutation: { loadStrategy: "append", basePath: "data" },
   })
 }
 
@@ -300,7 +300,7 @@ function appendMutation(partitioning: false | string = false): {
   basePath: string
   partitioning: false | string
 } {
-  return { loadStrategy: "append", basePath: "/d", partitioning }
+  return { loadStrategy: "append", basePath: "d", partitioning }
 }
 
 /** A state with one DateTime field partitioned by `partitioning`. */
@@ -460,7 +460,7 @@ describe("auto-fill validations (FR4.6)", () => {
       ],
       mutation: {
         loadStrategy: "full_load",
-        basePath: "/d",
+        basePath: "d",
         partitioning: false,
       },
     })
@@ -508,7 +508,7 @@ describe("auto-fill validations (FR4.6)", () => {
       ],
       mutation: {
         loadStrategy: "full_load_append",
-        basePath: "/d",
+        basePath: "d",
         partitioning: false,
       },
     })
@@ -706,7 +706,7 @@ describe("unresolved partition segments", () => {
       catalog: "c",
       schema: "s",
       fields: [{ name: "region", type: "String" }],
-      mutation: { loadStrategy: "append", basePath: "/d", partitioning: false },
+      mutation: { loadStrategy: "append", basePath: "d", partitioning: false },
     })
     const result = evaluate(state)
     expect(result.unresolvedPartition).toStrictEqual([])
@@ -756,7 +756,7 @@ describe("empty partitioning with an unnamed field segment", () => {
         enabled: true,
         loadStrategy: "append",
         writeMethod: "storage",
-        basePath: "/d",
+        basePath: "d",
         partitioning: [{ fieldId: "f1" }],
       },
     }

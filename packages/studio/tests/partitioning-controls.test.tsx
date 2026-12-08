@@ -29,7 +29,7 @@ function enabledState(fields: EditorState["fields"] = []): EditorState {
       enabled: true,
       loadStrategy: "append",
       writeMethod: "storage",
-      basePath: "/d",
+      basePath: "d",
       partitioning: false,
     },
   }

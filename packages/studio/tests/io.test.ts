@@ -23,7 +23,7 @@ const validDefinition: EndpointDefinitionFormat = {
       fields: [{ name: "city", type: "String" }],
     },
   ],
-  mutation: { loadStrategy: "append", basePath: "/data" },
+  mutation: { loadStrategy: "append", basePath: "data" },
 }
 
 function goodState(): EditorState {
@@ -50,7 +50,7 @@ describe("import", () => {
           ...validDefinition,
           mutation: {
             loadStrategy: "append",
-            basePath: "/data",
+            basePath: "data",
             writeMethod: "bulk",
           },
         })
@@ -67,7 +67,7 @@ describe("import", () => {
           ...validDefinition,
           mutation: {
             loadStrategy: "append",
-            basePath: "/data",
+            basePath: "data",
             partitioning: "id",
             partitioningFormat: "year/month",
           },
@@ -87,7 +87,7 @@ describe("import", () => {
           fields: [{ name: "event", type: "DateTime" }],
           mutation: {
             loadStrategy: "append",
-            basePath: "/data",
+            basePath: "data",
             partitioning: "event",
           },
         })
@@ -105,7 +105,7 @@ describe("import", () => {
       catalog: "main",
       schema: "public",
       fields: [{ name: "id", type: "String" }],
-      mutation: { loadStrategy: "append", basePath: "/d", partitioning: true },
+      mutation: { loadStrategy: "append", basePath: "d", partitioning: true },
     })
     const result = expectErr(importFromText(v1Draft))
     // The actionable message, not a generic Zod literal error.
@@ -236,7 +236,7 @@ describe("export gate — unresolved partition segment", () => {
       ...validDefinition,
       mutation: {
         loadStrategy: "append",
-        basePath: "/data",
+        basePath: "data",
         partitioning: "ghost",
       },
     })

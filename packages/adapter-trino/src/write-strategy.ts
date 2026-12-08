@@ -1,6 +1,7 @@
 import { jsonSchemaToColumns } from "@lakeql/datasource"
 import type { DataSource, DataSourceWriteStrategy } from "@lakeql/datasource"
 import type { JsonSchema } from "@lakeql/parquet"
+import { findBasePathIssue } from "@lakeql/schema-generator/endpoint-schema"
 import { createStorageOperations, executeWritePipeline } from "@lakeql/storage"
 import type { PartitionSegment, Serializer } from "@lakeql/storage"
 import type { Files } from "files-sdk"
@@ -121,8 +122,12 @@ export function createTrinoWriteStrategy(
         )
       }
 
+      const basePathIssue = findBasePathIssue(input.config.basePath)
+      if (basePathIssue !== undefined) {
+        throw new Error(`TrinoWriteStrategy: ${basePathIssue}`)
+      }
       const jsonSchema = input.schema as JsonSchema
-      // Both checks run before the pipeline serializes or uploads anything.
+      // These checks run before the pipeline serializes or uploads anything.
       const partitioning = toPartitionSegments(input.config.partitioning)
       assertHiveStructFieldNames(jsonSchemaToColumns(jsonSchema))
       await executeWritePipeline({

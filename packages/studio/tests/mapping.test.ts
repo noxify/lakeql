@@ -114,14 +114,14 @@ describe("round-trip stability", () => {
     { name: "disabled", mutation: false },
     {
       name: "minimal enabled (absent partitioning ⇒ off)",
-      mutation: { loadStrategy: "append", basePath: "/data" },
+      mutation: { loadStrategy: "append", basePath: "data" },
       gainsExplicitOff: true,
     },
     {
       name: "partitioning off",
       mutation: {
         loadStrategy: "full_load",
-        basePath: "/d",
+        basePath: "d",
         partitioning: false,
       },
     },
@@ -129,7 +129,7 @@ describe("round-trip stability", () => {
       name: "custom field partitioning",
       mutation: {
         loadStrategy: "append",
-        basePath: "/d",
+        basePath: "d",
         partitioning: "created_at:year/region",
       },
     },
@@ -179,12 +179,12 @@ describe("minimal JSON", () => {
 
   it("always emits an explicit partitioning for an enabled mutation (absent ⇒ false)", () => {
     const def = toDefinition(
-      fromDefinition(withMutation({ loadStrategy: "append", basePath: "/d" }))
+      fromDefinition(withMutation({ loadStrategy: "append", basePath: "d" }))
     )
     expect(def.mutation).toStrictEqual({
       loadStrategy: "append",
       writeMethod: "storage",
-      basePath: "/d",
+      basePath: "d",
       partitioning: false,
     })
   })
@@ -194,7 +194,7 @@ describe("minimal JSON", () => {
       fromDefinition(
         withMutation({
           loadStrategy: "append",
-          basePath: "/d",
+          basePath: "d",
           partitioning: false,
         })
       )
@@ -202,7 +202,7 @@ describe("minimal JSON", () => {
     expect(def.mutation).toStrictEqual({
       loadStrategy: "append",
       writeMethod: "storage",
-      basePath: "/d",
+      basePath: "d",
       partitioning: false,
     })
   })
@@ -212,7 +212,7 @@ describe("minimal JSON", () => {
       fromDefinition(
         withMutation({
           loadStrategy: "append",
-          basePath: "/d",
+          basePath: "d",
           partitioning: "a/b",
         })
       )
@@ -220,7 +220,7 @@ describe("minimal JSON", () => {
     expect(def.mutation).toStrictEqual({
       loadStrategy: "append",
       writeMethod: "storage",
-      basePath: "/d",
+      basePath: "d",
       partitioning: "a/b",
     })
   })
@@ -244,13 +244,13 @@ describe("minimal JSON", () => {
 describe("no field is injected on export (auto-fill is explicit)", () => {
   it("never injects a load_timestamp field for any partitioning value", () => {
     const off = toDefinition(
-      fromDefinition(withMutation({ loadStrategy: "append", basePath: "/d" }))
+      fromDefinition(withMutation({ loadStrategy: "append", basePath: "d" }))
     )
     const fieldMode = toDefinition(
       fromDefinition(
         withMutation({
           loadStrategy: "append",
-          basePath: "/d",
+          basePath: "d",
           partitioning: "created_at",
         })
       )
@@ -282,7 +282,7 @@ describe("no field is injected on export (auto-fill is explicit)", () => {
         ],
         mutation: {
           loadStrategy: "append",
-          basePath: "/d",
+          basePath: "d",
           partitioning: false,
         },
       })
@@ -302,7 +302,7 @@ describe("no field is injected on export (auto-fill is explicit)", () => {
 describe("fromDefinition materializes effective defaults", () => {
   it("resolves an absent partitioning to off (false)", () => {
     const state = fromDefinition(
-      withMutation({ loadStrategy: "append", basePath: "/d" })
+      withMutation({ loadStrategy: "append", basePath: "d" })
     )
     expect(state.mutation).toMatchObject({
       enabled: true,
@@ -333,12 +333,12 @@ describe("fromDefinition materializes effective defaults", () => {
 describe("write method mapping", () => {
   it("imports an absent writeMethod as storage", () => {
     const state = fromDefinition(
-      withMutation({ loadStrategy: "append", basePath: "/d" })
+      withMutation({ loadStrategy: "append", basePath: "d" })
     )
     expect(state.mutation).toMatchObject({
       enabled: true,
       writeMethod: "storage",
-      basePath: "/d",
+      basePath: "d",
     })
   })
 

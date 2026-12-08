@@ -4,6 +4,7 @@ import {
   ENDPOINT_SCHEMA_VERSION,
   DEFAULT_WRITE_METHOD,
   effectiveWriteMethod,
+  findBasePathIssue,
   endpointDefinitionSchema,
   flattenEndpointIssues,
   isSupportedVersion,
@@ -320,7 +321,7 @@ describe("endpointDefinitionSchema - partitioning union", () => {
       validDefinition({
         mutation: {
           loadStrategy: "append",
-          basePath: "/",
+          basePath: "d",
           partitioning: true,
         },
       })
@@ -345,7 +346,7 @@ describe("endpointDefinitionSchema - partition segment vs field type", () => {
         fields,
         mutation: {
           loadStrategy: "append",
-          basePath: "/",
+          basePath: "d",
           partitioning,
           ...extra,
         },
@@ -431,7 +432,7 @@ function autoFillField(name = "load_timestamp") {
 
 /** Enabled append mutation with the given partitioning value. */
 function appendMutation(partitioning: unknown = false) {
-  return { loadStrategy: "append", basePath: "/", partitioning }
+  return { loadStrategy: "append", basePath: "d", partitioning }
 }
 
 describe("endpointDefinitionSchema - autoFill field contract", () => {
@@ -451,7 +452,7 @@ describe("endpointDefinitionSchema - autoFill field contract", () => {
         fields: [{ name: "id", type: "String" }, autoFillField()],
         mutation: {
           loadStrategy: "full_load_append",
-          basePath: "/",
+          basePath: "d",
           partitioning: false,
         },
       })
@@ -553,7 +554,7 @@ describe("endpointDefinitionSchema - autoFill mutation requirement", () => {
         fields: [autoFillField()],
         mutation: {
           loadStrategy: "full_load",
-          basePath: "/",
+          basePath: "d",
           partitioning: false,
         },
       })
@@ -656,7 +657,7 @@ describe("endpointDefinitionSchema - writeMethod", () => {
         mutation: {
           loadStrategy: "append",
           writeMethod: "bulk",
-          basePath: "/",
+          basePath: "d",
         },
       })
     )
@@ -671,7 +672,7 @@ describe("endpointDefinitionSchema - writeMethod", () => {
 
   it("reports an invalid loadStrategy at mutation.loadStrategy", () => {
     const issues = flatIssues(
-      validDefinition({ mutation: { loadStrategy: "nope", basePath: "/" } })
+      validDefinition({ mutation: { loadStrategy: "nope", basePath: "d" } })
     )
     expect(issues.map((issue) => issue.path)).toContainEqual([
       "mutation",
@@ -734,7 +735,7 @@ describe("endpointDefinitionSchema - writeMethod", () => {
         mutation: {
           loadStrategy: "append",
           writeMethod: "insert",
-          basePath: "/x",
+          basePath: "x",
           partitioning: "id",
         },
       })
@@ -750,7 +751,7 @@ describe("endpointDefinitionSchema - writeMethod", () => {
   it("enforces the basePath and partitioning rules on the standalone schemas", () => {
     const insert = { loadStrategy: "append", writeMethod: "insert" }
     expect(
-      mutationConfigSchema.safeParse({ ...insert, basePath: "/x" }).success
+      mutationConfigSchema.safeParse({ ...insert, basePath: "x" }).success
     ).toBeFalsy()
     expect(
       mutationSchema.safeParse({ ...insert, partitioning: "id" }).success
@@ -875,5 +876,52 @@ describe("endpointDefinitionSchema - reserved top-level field names", () => {
     )
 
     expect(result.success).toBeTruthy()
+  })
+})
+
+describe("mutation basePath", () => {
+  const rejected = [
+    "../../etc",
+    "a/../b",
+    "..",
+    ".",
+    "a/./b",
+    "a/..",
+    "/abs",
+    "/",
+    "a\\b",
+    "C:\\x",
+    "a\u0000b",
+    "x\n",
+    "a\u007Fb",
+    "a/%2e%2e/b",
+    "a/%2E/b",
+    "a/x%2Ey/b",
+  ]
+  const accepted = [
+    "s3://bucket/x",
+    "warehouse/data",
+    "order_line_items",
+    "a//b",
+    "a/b/",
+    "a/all.parquet/",
+    "a/.hidden/b",
+    "a/..b/c",
+    "a b",
+    "a%20b",
+  ]
+
+  it.each(rejected)("rejects %j", (basePath) => {
+    expect(findBasePathIssue(basePath)).toStrictEqual(expect.any(String))
+    const result = mutationConfigSchema.safeParse(validConfig({ basePath }))
+    expect(result.success).toBeFalsy()
+    expect(result.error?.issues[0]?.path).toStrictEqual(["basePath"])
+  })
+
+  it.each(accepted)("accepts %j", (basePath) => {
+    expect(findBasePathIssue(basePath)).toBeUndefined()
+    expect(
+      mutationConfigSchema.safeParse(validConfig({ basePath })).success
+    ).toBeTruthy()
   })
 })
