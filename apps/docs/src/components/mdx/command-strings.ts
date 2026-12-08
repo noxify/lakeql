@@ -70,7 +70,11 @@ const EXEC_PREFIXES: Record<ExecutionMode, Record<PackageManager, string>> = {
 }
 
 function rewriteExecSubject(executionMode: ExecutionMode, subject: string) {
-  if (executionMode === "local" || !subject.startsWith(CLI_BINARY_NAME)) {
+  const namesBinary =
+    subject === CLI_BINARY_NAME ||
+    (subject.startsWith(CLI_BINARY_NAME) &&
+      /\s/u.test(subject.charAt(CLI_BINARY_NAME.length)))
+  if (executionMode === "local" || !namesBinary) {
     return subject
   }
 

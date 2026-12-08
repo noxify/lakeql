@@ -13,10 +13,19 @@ const DEFAULT_ASPECT_RATIO = 16 / 9
 export function parseMermaidDimensions(
   svg: string
 ): { width: number; height: number } | null {
-  const viewBoxMatch = svg.match(/viewBox=["'](?<value>[^"']+)["']/iu)
+  // Only the root start tag carries the diagram's size; nested elements such as
+  // markers, `stroke-width` attributes and text content must not be matched.
+  const rootTag = svg.match(/^\s*(?:<\?xml[^>]*>\s*)?<svg\b[^>]*>/iu)?.[0]
+
+  if (!rootTag) {
+    return null
+  }
+
+  const viewBoxMatch = rootTag.match(/\bviewBox=["'](?<value>[^"']+)["']/iu)
 
   if (viewBoxMatch?.groups?.value) {
     const parts = viewBoxMatch.groups.value
+      .trim()
       .split(/[\s,]+/u)
       .map(Number)
       .filter((part) => Number.isFinite(part))
@@ -31,10 +40,10 @@ export function parseMermaidDimensions(
     }
   }
 
-  const widthMatch = svg.match(
+  const widthMatch = rootTag.match(
     /\bwidth=["'](?<value>[0-9]*\.?[0-9]+)(?:px)?["']/iu
   )
-  const heightMatch = svg.match(
+  const heightMatch = rootTag.match(
     /\bheight=["'](?<value>[0-9]*\.?[0-9]+)(?:px)?["']/iu
   )
 
