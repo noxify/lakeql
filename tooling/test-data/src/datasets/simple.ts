@@ -3,6 +3,7 @@ import path from "node:path"
 import { parquetWriteFile } from "hyparquet-writer"
 
 import { jsonSchemaToHyparquetSchema } from "../helpers.js"
+import type { JsonSchema } from "../helpers.js"
 import type { ColumnDefinition } from "../seed/config"
 
 /**
@@ -16,7 +17,11 @@ export const simpleColumns: ColumnDefinition[] = [
   { name: "in_stock", type: "BOOLEAN" },
 ]
 
-const simpleSchema = jsonSchemaToHyparquetSchema({
+/**
+ * JSON Schema of the simple dataset. The Parquet schema is built from it, and
+ * a test checks it against the Trino column definitions above.
+ */
+export const simpleJsonSchema: JsonSchema = {
   type: "object",
   properties: {
     name: { type: "string" },
@@ -26,7 +31,9 @@ const simpleSchema = jsonSchemaToHyparquetSchema({
     in_stock: { type: "boolean" },
   },
   required: ["name", "quantity", "price", "date", "in_stock"],
-})
+}
+
+const simpleSchema = jsonSchemaToHyparquetSchema(simpleJsonSchema)
 
 /**
  * Generates the simple dataset (products) as a Parquet file on disk.

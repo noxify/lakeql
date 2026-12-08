@@ -47,11 +47,13 @@ function safeDecode(text: string): string {
   }
 }
 function parseSearchParams(search: string): Record<string, string | string[]> {
-  const query: Record<string, string | string[]> = {}
+  // A Map, so keys such as `__proto__` or `constructor` are plain keys; a
+  // plain object drops the first and reads inherited members for the others.
+  const query = new Map<string, string | string[]>()
   const searchParams = search.slice(1)
 
   if (!searchParams) {
-    return query
+    return {}
   }
 
   for (const param of searchParams.split("&")) {
@@ -64,16 +66,19 @@ function parseSearchParams(search: string): Record<string, string | string[]> {
     const decodedValue = valueParts.length
       ? safeDecode(valueParts.join("="))
       : ""
-    const existing = query[decodedKey]
-    query[decodedKey] =
+    const existing = query.get(decodedKey)
+    query.set(
+      decodedKey,
       existing === undefined
         ? decodedValue
         : Array.isArray(existing)
           ? [...existing, decodedValue]
           : [existing, decodedValue]
+    )
   }
 
-  return query
+  // `Object.fromEntries` defines own properties, also for `__proto__`.
+  return Object.fromEntries(query)
 }
 
 function parseProtocolAndHost(rest: string, result: UrlObject): string {
@@ -118,7 +123,9 @@ function normalizeQuery(q: unknown): NormalizedQuery {
     return {}
   }
 
-  const result: NormalizedQuery = {}
+  // Collected as entries and built with `Object.fromEntries`, so a
+  // `__proto__` key stays an own key instead of replacing the prototype.
+  const result: [string, NormalizedQuery[string]][] = []
   for (const [k, v] of Object.entries(q)) {
     if (
       typeof v === "string" ||
@@ -128,7 +135,10 @@ function normalizeQuery(q: unknown): NormalizedQuery {
       v === null ||
       v === undefined
     ) {
-      result[k] = v as string | number | boolean | bigint | null | undefined
+      result.push([
+        k,
+        v as string | number | boolean | bigint | null | undefined,
+      ])
       continue
     }
 
@@ -140,14 +150,14 @@ function normalizeQuery(q: unknown): NormalizedQuery {
           typeof item === "boolean" ||
           typeof item === "bigint"
       )
-      result[k] = arr as readonly (string | number | boolean | bigint)[]
+      result.push([k, arr as readonly (string | number | boolean | bigint)[]])
       continue
     }
 
-    result[k] = String(v)
+    result.push([k, String(v)])
   }
 
-  return result
+  return Object.fromEntries(result) as NormalizedQuery
 }
 
 function resolveRelativePathname(

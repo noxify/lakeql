@@ -14,4 +14,14 @@ describe(resolveHref, () => {
   it("still decodes valid escapes", () => {
     expect(resolveHref("/docs/a?x=%C3%A4")).toBe("/docs/a?x=%C3%A4")
   })
+
+  // A plain object drops `__proto__` as a key and reads inherited members for
+  // `constructor` or `toString`; every query key must survive as written.
+  it.each([
+    ["/docs/a?__proto__=x", "/docs/a?__proto__=x"],
+    ["/docs/a?constructor=1", "/docs/a?constructor=1"],
+    ["/docs/a?toString=a&toString=b", "/docs/a?toString=a&toString=b"],
+  ])("keeps the query key in %s", (href, expected) => {
+    expect(resolveHref(href)).toBe(expected)
+  })
 })
