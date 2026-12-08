@@ -515,12 +515,20 @@ class TrinoDataSource implements DataSource {
       throw new Error("CREATE TABLE requires at least one column")
     }
 
-    const seenNames = new Set<string>()
+    // Trino compares column names case-insensitively, so `Id` and `id` are
+    // the same column and CREATE TABLE would fail on the engine.
+    const seenNames = new Map<string, string>()
     for (const col of definition.columns) {
-      if (seenNames.has(col.name)) {
+      const first = seenNames.get(col.name.toLowerCase())
+      if (first === col.name) {
         throw new Error(`CREATE TABLE: duplicate column name "${col.name}"`)
       }
-      seenNames.add(col.name)
+      if (first !== undefined) {
+        throw new Error(
+          `CREATE TABLE: duplicate column name "${col.name}" ("${first}" already exists; Trino compares column names case-insensitively)`
+        )
+      }
+      seenNames.set(col.name.toLowerCase(), col.name)
     }
 
     // quoteIdentifier() rejects empty/control-char names.

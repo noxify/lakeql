@@ -374,6 +374,37 @@ describe(createTrinoWriteStrategy, () => {
       expect(mockExecuteWritePipeline).not.toHaveBeenCalled()
     })
 
+    it("rejects nested fields that differ only by case before any upload", async () => {
+      const strategy = createTrinoWriteStrategy({
+        files: mockFiles,
+        dataSource: mockDataSource,
+        serializer: mockSerializer,
+      })
+
+      await expect(
+        strategy.write({
+          records: [],
+          schema: {
+            type: "object",
+            properties: {
+              shipping: {
+                type: "object",
+                properties: {
+                  City: { type: "string" },
+                  city: { type: "string" },
+                },
+              },
+            },
+          },
+          config: {
+            basePath: "warehouse/events",
+            table: { catalog: "hive", schema: "db", tableName: "events" },
+          },
+        })
+      ).rejects.toThrow(/differ only by case.*"shipping\.city"/u)
+      expect(mockExecuteWritePipeline).not.toHaveBeenCalled()
+    })
+
     it("still writes a top-level column with '-'", async () => {
       const strategy = createTrinoWriteStrategy({
         files: mockFiles,

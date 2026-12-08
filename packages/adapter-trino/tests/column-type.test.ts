@@ -154,6 +154,61 @@ describe(assertHiveColumnNames, () => {
     expect(() => assertHiveColumnNames([{ name, type: varchar }])).not.toThrow()
   })
 
+  // Trino refuses top-level names that differ only by case at CREATE TABLE;
+  // Hive creates a table with such nested fields, then every write fails
+  // (minitrino probe).
+  it("rejects two top-level columns that differ only by case", () => {
+    expect(() =>
+      assertHiveColumnNames([
+        { name: "A", type: varchar },
+        { name: "a", type: varchar },
+      ])
+    ).toThrow(
+      `Trino does not allow two columns whose names differ only by case; set a different column for "a" ("A" already exists)`
+    )
+  })
+
+  it("rejects two nested fields of one row that differ only by case", () => {
+    const node: ColumnTypeNode = {
+      kind: "array",
+      item: {
+        kind: "row",
+        fields: [
+          { name: "Ab", type: varchar },
+          { name: "aB", type: varchar },
+        ],
+      },
+    }
+    expect(() =>
+      assertHiveColumnNames([{ name: "items", type: node }])
+    ).toThrow(
+      `Hive does not allow two nested fields whose names differ only by case; set a different column for "items.aB" ("items.Ab" already exists)`
+    )
+  })
+
+  it.each([
+    ["É", "é"],
+    ["ÄÖÜ", "äöü"],
+  ])("folds %j and %j like Trino", (first, second) => {
+    expect(() =>
+      assertHiveColumnNames([
+        { name: first, type: varchar },
+        { name: second, type: varchar },
+      ])
+    ).toThrow("differ only by case")
+  })
+
+  it("accepts the same name at different levels and names Trino keeps apart", () => {
+    expect(() =>
+      assertHiveColumnNames([
+        { name: "A", type: row("a") },
+        { name: "b", type: row("A") },
+        { name: "Straße", type: varchar },
+        { name: "STRASSE", type: varchar },
+      ])
+    ).not.toThrow()
+  })
+
   it("rejects ',' in a top-level column name", () => {
     expect(() =>
       assertHiveColumnNames([
