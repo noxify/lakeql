@@ -33,6 +33,14 @@ const DEFAULT_RETRY_CONFIG: Required<RetryConfig> = {
   backoffMultiplier: 2,
 }
 
+/** HTTP status codes retried by default. */
+const RETRYABLE_STATUS_CODES: readonly number[] = [429, 500, 502, 503, 504]
+/**
+ * Status codes retried for the initial `POST /v1/statement`. A 5xx other than
+ * 503 can follow a statement the coordinator already accepted, so retrying it
+ * could run an `INSERT` twice.
+ */
+export const POST_RETRYABLE_STATUS_CODES: readonly number[] = [429, 503]
 /**
  * Merges the config over the defaults (undefined fields keep the default) and
  * rejects values that would skip the call or produce invalid sleeps.
@@ -77,12 +85,15 @@ function resolveRetryConfig(config: RetryConfig): Required<RetryConfig> {
  * @template T - The resolved value type of the wrapped function.
  * @param fn - The operation to execute; invoked once per attempt.
  * @param config - Optional retry tuning; undefined fields use the defaults.
+ * @param retryableStatusCodes - HTTP status codes that trigger a retry.
+ * Defaults to 429, 500, 502, 503 and 504.
  * @returns The value resolved by `fn` on the first successful attempt.
  * @throws {TrinoClientError} If a config value is invalid; `fn` is not called.
  */
 export async function withRetry<T>(
   fn: () => Promise<T>,
-  config: RetryConfig = {}
+  config: RetryConfig = {},
+  retryableStatusCodes: readonly number[] = RETRYABLE_STATUS_CODES
 ): Promise<T> {
   const resolved = resolveRetryConfig(config)
   let lastError: Error | undefined
@@ -95,7 +106,7 @@ export async function withRetry<T>(
     } catch (error) {
       lastError = error as Error
 
-      if (!isRetryable(error)) {
+      if (!isRetryable(error, retryableStatusCodes)) {
         throw error
       }
 
@@ -113,7 +124,10 @@ export async function withRetry<T>(
   throw lastError ?? new Error("Retry failed")
 }
 
-function isRetryable(error: unknown): boolean {
+function isRetryable(
+  error: unknown,
+  retryableStatusCodes: readonly number[]
+): boolean {
   // Never retry cancellations
   if (error instanceof TrinoCancellationError) {
     return false
@@ -126,7 +140,7 @@ function isRetryable(error: unknown): boolean {
 
   // Retry on specific HTTP status codes
   if (error instanceof TrinoClientError && error.statusCode) {
-    return [429, 500, 502, 503, 504].includes(error.statusCode)
+    return retryableStatusCodes.includes(error.statusCode)
   }
 
   // Retry on network errors (fetch throws TypeError on network failure)

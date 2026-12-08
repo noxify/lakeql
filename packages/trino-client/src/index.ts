@@ -3,7 +3,7 @@ import {
   TrinoCancellationError,
   TrinoQueryError,
 } from "./errors"
-import { withRetry } from "./retry"
+import { POST_RETRYABLE_STATUS_CODES, withRetry } from "./retry"
 import type { RetryConfig } from "./retry"
 import type {
   ColumnInfo,
@@ -94,6 +94,7 @@ export class TrinoClient {
   private readonly retryConfig: RetryConfig
   private readonly defaultTimeout: number | undefined
   private readonly activeQueries = new Set<string>()
+  private readonly allowedNextUriOrigins: ReadonlySet<string>
 
   /**
    * Creates a new TrinoClient instance.
@@ -107,9 +108,13 @@ export class TrinoClient {
     source,
     retry,
     timeout,
+    allowNextUriOrigins,
   }: TrinoClientProps) {
     this.host = host
     this.port = port
+    this.allowedNextUriOrigins = new Set(
+      (allowNextUriOrigins ?? []).map(TrinoClient.parseAllowedOrigin)
+    )
     this.retryConfig = retry ?? {}
     this.defaultTimeout = timeout
     this.headers = new Headers()
@@ -401,53 +406,60 @@ export class TrinoClient {
     TrinoClient.checkAborted(signal)
     TrinoClient.assertValidImpersonateAs(impersonateAs)
 
-    return withRetry(async () => {
-      let response: Response
-      try {
-        response = await fetch(`${this.host}:${this.port}/v1/statement`, {
-          method: "POST",
-          body: sql,
-          headers: {
-            ...this.getHeaders(),
-            ...(impersonateAs ? { "X-Trino-User": impersonateAs } : {}),
-          },
-          signal: this.createSignal(signal),
-        })
-      } catch (error) {
-        // Convert abort errors to TrinoCancellationError
-        if (signal?.aborted) {
-          throw new TrinoCancellationError(signal.reason ?? "Query was aborted")
+    return withRetry(
+      async () => {
+        let response: Response
+        try {
+          response = await fetch(`${this.host}:${this.port}/v1/statement`, {
+            method: "POST",
+            body: sql,
+            headers: {
+              ...this.getHeaders(),
+              ...(impersonateAs ? { "X-Trino-User": impersonateAs } : {}),
+            },
+            signal: this.createSignal(signal),
+          })
+        } catch (error) {
+          // Convert abort errors to TrinoCancellationError
+          if (signal?.aborted) {
+            throw new TrinoCancellationError(
+              signal.reason ?? "Query was aborted"
+            )
+          }
+          throw error
         }
-        throw error
-      }
 
-      if (!response.ok) {
-        throw new TrinoClientError(
-          `${response.status} - ${response.statusText}`,
-          response.status
-        )
-      }
+        if (!response.ok) {
+          throw new TrinoClientError(
+            `${response.status} - ${response.statusText}`,
+            response.status
+          )
+        }
 
-      const data = (await response.json()) as QueryResult<TRow>
+        const data = (await response.json()) as QueryResult<TRow>
 
-      if (data.error) {
-        throw new TrinoQueryError(
-          data.error.message,
-          data.id,
-          data.error.errorCode,
-          data.error.errorName,
-          data.error.errorType
-        )
-      }
+        if (data.error) {
+          throw new TrinoQueryError(
+            data.error.message,
+            data.id,
+            data.error.errorCode,
+            data.error.errorName,
+            data.error.errorType
+          )
+        }
 
-      return data
-    }, this.retryConfig)
+        return data
+      },
+      this.retryConfig,
+      POST_RETRYABLE_STATUS_CODES
+    )
   }
 
   private async fetchNext<TRow>(
     nextUri: string,
     signal?: AbortSignal
   ): Promise<QueryResult<TRow>> {
+    this.assertAllowedNextUri(nextUri)
     return withRetry(async () => {
       let response: Response
       try {
@@ -487,6 +499,45 @@ export class TrinoClient {
     }, this.retryConfig)
   }
 
+  /**
+   * Rejects a `nextUri` whose origin is neither the configured one nor listed
+   * in `allowNextUriOrigins`. The request carries the credentials, so it must
+   * not go to a host the server names on its own.
+   */
+  private assertAllowedNextUri(nextUri: string): void {
+    let origin: string
+    try {
+      ;({ origin } = new URL(nextUri))
+    } catch {
+      throw new TrinoClientError("Trino returned a nextUri that is not a URL")
+    }
+    if (
+      origin === new URL(`${this.host}:${this.port}`).origin ||
+      this.allowedNextUriOrigins.has(origin)
+    ) {
+      return
+    }
+    throw new TrinoClientError(
+      `Trino returned a nextUri on origin ${origin}, which differs from the configured origin. Add it to the allowNextUriOrigins option to follow it.`
+    )
+  }
+  /** Normalizes one `allowNextUriOrigins` entry to its origin. */
+  private static parseAllowedOrigin(value: string): string {
+    let url: URL
+    try {
+      url = new URL(value)
+    } catch {
+      throw new TrinoClientError(
+        `Invalid allowNextUriOrigins entry: ${JSON.stringify(value)} is not an origin`
+      )
+    }
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      throw new TrinoClientError(
+        `Invalid allowNextUriOrigins entry: ${JSON.stringify(value)} must use http or https`
+      )
+    }
+    return url.origin
+  }
   /**
    * Rejects an `impersonateAs` value that cannot be sent as an `X-Trino-User`
    * header: whitespace only, or any character outside printable Latin-1 (and

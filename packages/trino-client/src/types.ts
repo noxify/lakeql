@@ -255,6 +255,16 @@ export interface TrinoClientProps {
   retry?: RetryConfig
   /** Default timeout for queries in milliseconds. No timeout when omitted. */
   timeout?: number
+  /**
+   * Origins, besides the one built from `host` and `port`, that a `nextUri`
+   * may point to. The client sends credentials to every `nextUri` it follows,
+   * so a `nextUri` on any other origin throws a `TrinoClientError`. Each entry
+   * is an origin such as `"http://trino-internal:8080"`; a path is ignored.
+   * Use this when the coordinator sits behind a proxy and returns an internal
+   * host in `nextUri`.
+   * @default []
+   */
+  allowNextUriOrigins?: string[]
 }
 
 // ─── Method Props ────────────────────────────────────────────────────────────

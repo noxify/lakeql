@@ -58,43 +58,29 @@ describe("retry behavior", () => {
     expect(result).toStrictEqual([["ok"]])
   })
 
-  it("retries on 500, 502, 503, 504 status codes", async () => {
-    const statusCodes = [500, 502, 503, 504]
-
-    for (const statusCode of statusCodes) {
-      let attempts = 0
-
-      server.use(
-        http.post(`${mockUrl}/v1/statement`, () => {
-          attempts += 1
-          if (attempts < 2) {
-            return new HttpResponse(null, { status: statusCode })
-          }
-          return HttpResponse.json({
-            id: "q1",
-            infoUri: `${mockUrl}/ui/query.html?q1`,
-            stats: { ...baseStats, state: State.FINISHED },
-            data: [["ok"]],
-            warnings: [],
-          } satisfies QueryResult)
-        })
-      )
-
-      const client = createClient({
-        retry: { maxRetries: 3, initialDelay: 100 },
+  it("retries the initial POST on 503", async () => {
+    let attempts = 0
+    server.use(
+      http.post(`${mockUrl}/v1/statement`, () => {
+        attempts += 1
+        if (attempts < 2) {
+          return new HttpResponse(null, { status: 503 })
+        }
+        return HttpResponse.json({
+          id: "q1",
+          infoUri: `${mockUrl}/ui/query.html?q1`,
+          stats: { ...baseStats, state: State.FINISHED },
+          data: [["ok"]],
+          warnings: [],
+        } satisfies QueryResult)
       })
-      const promise = client.query({ sql: "SELECT 1" })
-
-      // eslint-disable-next-line no-await-in-loop
-      await vi.advanceTimersByTimeAsync(100)
-      // eslint-disable-next-line no-await-in-loop
-      const result = await promise
-
-      expect(attempts).toBe(2)
-      expect(result).toStrictEqual([["ok"]])
-
-      server.resetHandlers()
-    }
+    )
+    const client = createClient({ retry: { maxRetries: 3, initialDelay: 100 } })
+    const promise = client.query({ sql: "SELECT 1" })
+    await vi.advanceTimersByTimeAsync(100)
+    const result = await promise
+    expect(attempts).toBe(2)
+    expect(result).toStrictEqual([["ok"]])
   })
 
   it("does NOT retry on 400, 401, 403, 404", async () => {

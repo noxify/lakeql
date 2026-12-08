@@ -43,6 +43,7 @@ auth: { type: "bearer", token: "..." }
 - `source` — identifier sent as `X-Trino-Source`.
 - `timeout` — default query timeout in milliseconds.
 - `retry` — forwarded to the Trino client. `maxRetries` must be a non-negative integer, `initialDelay` and `maxDelay` non-negative numbers, and `initialDelay` must not exceed `maxDelay`.
+- `allowNextUriOrigins` — a list of `http://` or `https://` origins, forwarded to the Trino client. A `nextUri` on any other origin than `host` and `port` fails the query, because the client sends your credentials to it. List the internal host that a proxied coordinator returns. See [Follow nextUri Behind a Proxy](/docs/packages/trino-client/client-setup#follow-next-uri-behind-a-proxy).
 
 <Note>
   The config is validated twice, at the `defineConfig` boundary and when the
