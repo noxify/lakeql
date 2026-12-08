@@ -54,4 +54,13 @@ export interface QueryDialect {
    * rejects an escape character before anything but `%`, `_` or itself.
    */
   readonly likePatternCharacters?: readonly string[]
+  /**
+   * Whether the backend binds string filter values as parameters all the way
+   * to the engine. When `true`, a filter value may contain control characters
+   * (newline, tab, NUL), because they never become SQL text. Defaults to
+   * `false`: the query builder then rejects such a value with a
+   * `DataSourceValidationError` that names the field, because a backend that
+   * renders values as SQL literals (Trino) cannot carry them safely.
+   */
+  readonly bindsStringValues?: boolean
 }

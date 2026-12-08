@@ -43,6 +43,9 @@ export const fabricDialect: QueryDialect = {
       : sql.raw(`OFFSET 0 ROWS FETCH NEXT ${limit} ROWS ONLY`),
   // T-SQL has no boolean literal; use 1 for the record-present sentinel.
   trueLiteral: () => sql.raw("1"),
+  // The TDS driver binds every filter value as a parameter, so control
+  // characters in a string value are data and Fabric stores and matches them.
+  bindsStringValues: true,
   qualifiedTable: (config) =>
     quoteQualifiedIdentifier(config.catalog, config.schema, config.tableName),
   // T-SQL reads `[` as the start of a character class in a LIKE pattern, so a

@@ -413,8 +413,11 @@ function conditionBuilder<TableDefinition>({
   dialect,
 }: {
   eb: ExpressionBuilder<KyselyDatabase<TableDefinition>, "tablename">
-  /** The dialect whose pattern characters `like` escapes. */
-  dialect: Pick<QueryDialect, "likePatternCharacters">
+  /**
+   * The dialect whose pattern characters `like` escapes and that decides
+   * whether control characters in a string value are rejected.
+   */
+  dialect: Pick<QueryDialect, "likePatternCharacters" | "bindsStringValues">
   /** The key of one entry: a group key or an API field name. */
   key: string
   /** The entries of the group, or the options of the field. */
@@ -442,7 +445,9 @@ function conditionBuilder<TableDefinition>({
           (value !== null || ["eq", "neq"].includes(operator.toLowerCase()))
       )
       .map(([operator, value]) => {
-        rejectControlCharsInFilterValue(value, key)
+        if (dialect.bindsStringValues !== true) {
+          rejectControlCharsInFilterValue(value, key)
+        }
         return getFieldQuery({ dialect, eb, fieldName, operator, value })
       })
 
@@ -580,7 +585,7 @@ export function normalizeUserQuery(userQuery: Where): Where {
 function createWhereBuilder<TableDefinition>(
   userQuery: Where,
   resolveField: (apiName: string) => EndpointFieldNode,
-  dialect: Pick<QueryDialect, "likePatternCharacters">
+  dialect: Pick<QueryDialect, "likePatternCharacters" | "bindsStringValues">
 ):
   | ((
       eb: ExpressionBuilder<KyselyDatabase<TableDefinition>, "tablename">
