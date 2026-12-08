@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import { fabricDialect } from "../src/dialect"
 
 describe("fabricDialect.toUnixTimestamp", () => {
-  it("wraps the quoted column in DATEDIFF", () => {
+  it("wraps the quoted column in DATEDIFF_BIG", () => {
     const db = new Kysely<{ t: { id: number } }>({
       dialect: {
         createAdapter: () => fabricDialect.createAdapter(),
@@ -20,7 +20,7 @@ describe("fabricDialect.toUnixTimestamp", () => {
       .select(fabricDialect.toUnixTimestamp("Created-At").as("ts"))
       .compile()
     expect(query.sql).toContain(
-      String.raw`DATEDIFF(SECOND, '1970-01-01', "Created-At")`
+      String.raw`DATEDIFF_BIG(SECOND, '1970-01-01', "Created-At")`
     )
   })
 

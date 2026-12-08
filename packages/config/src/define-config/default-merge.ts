@@ -1,5 +1,5 @@
 import { DataSourceConfigError } from "../errors/data-source-config-error"
-import { findOpaqueFieldPath } from "./is-plain-serializable"
+import { findOpaqueValue } from "./is-plain-serializable"
 
 /**
  * Returns `true` when `value` is a non-null, non-array object with prototype
@@ -143,16 +143,21 @@ function assertPlainSerializable(
   sourceName: string,
   adapterName: string
 ): void {
-  const opaquePath = findOpaqueFieldPath(value)
-  if (opaquePath !== undefined) {
+  const opaque = findOpaqueValue(value)
+  if (opaque !== undefined) {
     const qualifiedPath =
-      opaquePath === "(root)" ? fieldLabel : `${fieldLabel}.${opaquePath}`
+      opaque.path === "(root)" ? fieldLabel : `${fieldLabel}.${opaque.path}`
+    const hint =
+      opaque.kind === "undefined"
+        ? "Hint: omit the key instead of setting it to undefined. "
+        : ""
     throw new DataSourceConfigError(
-      `Data source "${sourceName}" contains an opaque value at "${qualifiedPath}" that cannot be shallow-merged. ` +
-        `Provide a mergeDataSourceConfig() function in the adapter definition to handle opaque values.`,
+      `Data source "${sourceName}" contains an opaque value at "${qualifiedPath}" (${opaque.kind}) that cannot be shallow-merged. ${hint}Provide a mergeDataSourceConfig() function in the adapter definition to handle opaque values.`,
       sourceName,
       adapterName,
-      new TypeError(`"${qualifiedPath}" is not a plain-serializable value`)
+      new TypeError(
+        `"${qualifiedPath}" is not a plain-serializable value (${opaque.kind})`
+      )
     )
   }
 }
