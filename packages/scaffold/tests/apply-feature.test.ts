@@ -319,6 +319,7 @@ describe("applying a feature into an existing project", () => {
       expect(line).not.toContain("evil")
       expect(line).toContain('endpoint: "e"')
     })
+
     it("appends the feature's next steps to the guidance", () => {
       writePackageJson()
 
