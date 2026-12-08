@@ -6,7 +6,13 @@
  */
 
 import { randomUUID } from "node:crypto"
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import {
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import path from "node:path"
 
 /** Whether an error is a Node file-system error with the given `code`. */
@@ -35,16 +41,25 @@ export function readFileIfExists(filePath: string): string | undefined {
 /**
  * Replaces a file's content atomically: the content goes to a temporary file
  * in the same directory, which is then renamed over the target. A reader sees
- * either the old or the new file, never a partly written one.
+ * either the old or the new file, never a partly written one. A symlink at
+ * `filePath` is followed: the link stays and its target receives the content.
  */
 export function writeFileAtomic(filePath: string, content: string): void {
+  let resolvedPath = filePath
+  try {
+    resolvedPath = realpathSync(filePath)
+  } catch (error) {
+    if (!hasErrorCode(error, "ENOENT")) {
+      throw error
+    }
+  }
   const tempPath = path.join(
-    path.dirname(filePath),
-    `.${path.basename(filePath)}.${randomUUID()}.tmp`
+    path.dirname(resolvedPath),
+    `.${path.basename(resolvedPath)}.${randomUUID()}.tmp`
   )
   try {
     writeFileSync(tempPath, content, "utf-8")
-    renameSync(tempPath, filePath)
+    renameSync(tempPath, resolvedPath)
   } catch (error) {
     rmSync(tempPath, { force: true })
     throw error
