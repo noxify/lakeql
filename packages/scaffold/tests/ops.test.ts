@@ -100,6 +100,16 @@ describe("config merge keeps expressions as code", () => {
     expect(out).toContain("host: env.A,")
     expect(out).toContain("port: env.B,")
   })
+
+  it("lets the later expr() win when two ops set the same key", () => {
+    const plan = buildPlan([
+      addDataSource({ config: { o: { host: expr("env.A") } } }),
+      addDataSource({ config: { o: { host: expr("env.B") } } }),
+    ])
+    const out = serializeTs(plan.dataSources.trino?.config as TsValue)
+    expect(out).toContain("host: env.B,")
+    expect(out).not.toContain("__type")
+  })
 })
 const own = (json: string): Record<string, string> => JSON.parse(json)
 

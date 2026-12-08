@@ -11,6 +11,11 @@ import { compareCodeUnits } from "./compare"
  * `__type` key is not in this set and serializes as data.
  */
 const codeValues = new WeakSet<object>()
+
+/** True for a value made by `expr()` or `comment()`. Not part of the public API. */
+export function isCodeValue(value: unknown): boolean {
+  return typeof value === "object" && value !== null && codeValues.has(value)
+}
 export interface TsExpr {
   __type: "expr"
   code: string

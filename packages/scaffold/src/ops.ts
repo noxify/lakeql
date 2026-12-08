@@ -3,9 +3,18 @@
  * Features emit Ops, which are reduced into a Plan that builders consume.
  */
 
-import { deepmerge } from "deepmerge-ts"
+import { deepmergeCustom } from "deepmerge-ts"
 
 import type { TsValue } from "./ts-serializer"
+import { isCodeValue } from "./ts-serializer"
+
+/** Deep merge that keeps `expr()` and `comment()` values whole; the later one wins. */
+const mergeConfig = deepmergeCustom({
+  mergeRecords: (values, utils, meta) =>
+    values.some(isCodeValue)
+      ? values.at(-1)
+      : utils.defaultMergeFunctions.mergeRecords(values, utils, meta),
+})
 
 // === Operation types ===
 
@@ -162,7 +171,7 @@ export function applyOp(plan: Plan, op: Op): Plan {
             ? next
             : {
                 adapter: prev.adapter,
-                config: deepmerge(prev.config, op.config),
+                config: mergeConfig(prev.config, op.config),
               }
         )
       } else {
