@@ -131,6 +131,13 @@ A validation must fit the type of its field, or the definition fails validation:
 }
 ```
 
+<Warning title="Regex patterns run on client input">
+  A `regex` pattern runs on whatever the client sends. LakeQL sets no length
+  limit on that input. A pattern with nested quantifiers, such as `(a+)+$`, can
+  take exponential time on a crafted value and block the server. Avoid nested
+  quantifiers, and test each pattern with long inputs before you ship it.
+</Warning>
+
 ### Validations in Generated Code
 
 `create-endpoint` turns the refinements into Zod expressions and writes them to `validations.ts`. The file exists only when the endpoint has a mutation and at least one field has validations, at any depth. Refinements on fields inside an `Object` or `Array` item are emitted too.
