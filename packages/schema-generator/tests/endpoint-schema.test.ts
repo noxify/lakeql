@@ -4,7 +4,6 @@ import {
   ENDPOINT_SCHEMA_VERSION,
   DEFAULT_WRITE_METHOD,
   effectiveWriteMethod,
-  findBasePathIssue,
   endpointDefinitionSchema,
   flattenEndpointIssues,
   isSupportedVersion,
@@ -912,14 +911,12 @@ describe("mutation basePath", () => {
   ]
 
   it.each(rejected)("rejects %j", (basePath) => {
-    expect(findBasePathIssue(basePath)).toStrictEqual(expect.any(String))
     const result = mutationConfigSchema.safeParse(validConfig({ basePath }))
     expect(result.success).toBeFalsy()
     expect(result.error?.issues[0]?.path).toStrictEqual(["basePath"])
   })
 
   it.each(accepted)("accepts %j", (basePath) => {
-    expect(findBasePathIssue(basePath)).toBeUndefined()
     expect(
       mutationConfigSchema.safeParse(validConfig({ basePath })).success
     ).toBeTruthy()

@@ -1,7 +1,6 @@
-import { jsonSchemaToColumns } from "@lakeql/datasource"
+import { findBasePathIssue, jsonSchemaToColumns } from "@lakeql/datasource"
 import type { DataSource, DataSourceWriteStrategy } from "@lakeql/datasource"
 import type { JsonSchema } from "@lakeql/parquet"
-import { findBasePathIssue } from "@lakeql/schema-generator/endpoint-schema"
 import { createStorageOperations, executeWritePipeline } from "@lakeql/storage"
 import type { PartitionSegment, Serializer } from "@lakeql/storage"
 import type { Files } from "files-sdk"

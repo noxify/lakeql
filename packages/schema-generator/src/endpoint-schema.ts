@@ -1,3 +1,4 @@
+import { findBasePathIssue } from "@lakeql/datasource"
 import type { LoadStrategy } from "@lakeql/datasource"
 import { z } from "zod"
 
@@ -296,7 +297,7 @@ export interface MutationConfig {
    * Base path for endpoint data. Required (non-empty) for the `"storage"`
    * write method and rejected for `"insert"`. It must not start with `/` or
    * contain a `.` or `..` segment, a backslash, a control character or `%2e`
-   * (any case) in a segment; see {@link findBasePathIssue}.
+   * (any case) in a segment; see `findBasePathIssue` in `@lakeql/datasource`.
    */
   basePath?: string
   /**
@@ -337,43 +338,6 @@ export function effectiveWriteMethod(
   return mutation.writeMethod ?? DEFAULT_WRITE_METHOD
 }
 
-// eslint-disable-next-line no-control-regex
-const CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/u
-const ENCODED_DOT = /%2e/iu
-
-/**
- * Checks a storage `basePath` for text that would change where the write
- * pipeline reads, uploads or deletes. The path is joined into object keys by
- * string concatenation, so a `.` or `..` segment, a backslash, a control
- * character, a leading `/` or an encoded dot (`%2e`, any case) in a segment
- * could point outside the intended prefix, depending on the store adapter.
- * Empty segments, a trailing `/` and URL-style prefixes such as
- * `s3://bucket/x` are accepted unchanged.
- *
- * @param basePath - The base path to check.
- * @returns A message naming the first problem, or `undefined` when the path is
- * acceptable.
- */
-export function findBasePathIssue(basePath: string): string | undefined {
-  if (basePath.startsWith("/")) {
-    return 'basePath must not start with "/".'
-  }
-  if (basePath.includes("\\")) {
-    return "basePath must not contain a backslash."
-  }
-  if (CONTROL_CHARACTER.test(basePath)) {
-    return "basePath must not contain control characters."
-  }
-  for (const segment of basePath.split("/")) {
-    if (segment === "." || segment === "..") {
-      return `basePath must not contain a "${segment}" segment.`
-    }
-    if (ENCODED_DOT.test(segment)) {
-      return 'basePath must not contain an encoded dot ("%2e") in a segment.'
-    }
-  }
-  return undefined
-}
 const partitioningFormatRemovedMessage =
   '"mutation.partitioningFormat" is no longer supported. Remove it; the bare field name now always partitions by raw value. For date granularity use components, e.g. "event:year/event:month/event:day".'
 
