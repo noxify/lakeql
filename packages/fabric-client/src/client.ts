@@ -17,6 +17,7 @@ import {
   FabricCancellationError,
   FabricClientError,
   FabricQueryError,
+  FabricTimeoutError,
 } from "./errors"
 import { withRetry } from "./retry"
 import type { RetryConfig } from "./retry"
@@ -75,6 +76,7 @@ export class FabricClient {
    * @param props - Query text, optional signal, and optional bearer token.
    * @returns All rows produced by the query.
    * @throws {@link FabricCancellationError} when the signal is aborted.
+   * @throws {@link FabricTimeoutError} when the request exceeds its timeout.
    * @throws {@link FabricQueryError} when the server rejects the statement.
    * @throws {@link FabricClientError} on connection or other client failures.
    */
@@ -112,6 +114,7 @@ export class FabricClient {
 
     try {
       const pool = oboPool ?? (await this.getPool())
+      FabricClient.checkAborted(props.signal)
       const request = pool.request()
       FabricClient.wireCancellation(request, props.signal)
       // Kysely's MSSQL compiler numbers placeholders `@1`, `@2`, ...
@@ -224,6 +227,14 @@ export class FabricClient {
       error instanceof FabricCancellationError
     ) {
       return error
+    }
+    if (
+      error instanceof sql.RequestError &&
+      (error as { code?: unknown }).code === "ETIMEOUT"
+    ) {
+      return new FabricTimeoutError(
+        `Query timed out: ${FabricClient.messageOf(error)}`
+      )
     }
     if (error instanceof sql.RequestError) {
       return new FabricQueryError(
