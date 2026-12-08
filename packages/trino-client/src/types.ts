@@ -253,7 +253,13 @@ export interface TrinoClientProps {
   source?: string
   /** Retry configuration for failed requests. */
   retry?: RetryConfig
-  /** Default timeout for queries in milliseconds. No timeout when omitted. */
+  /**
+   * Maximum duration of one query in milliseconds, from the initial request
+   * to the last result page. For `stream`, it includes the time the caller
+   * spends between rows. A query that exceeds it throws a
+   * `TrinoTimeoutError`, and the client cancels it on Trino. No timeout when
+   * omitted.
+   */
   timeout?: number
   /**
    * Origins, besides the one built from `host` and `port`, that a `nextUri`
