@@ -87,6 +87,32 @@ describe("parseColumns unreadable types", () => {
     expect(result.unreadable).toStrictEqual([])
   })
 
+  it.each([
+    "row(a varchar, a integer)",
+    'row(a varchar, "a" integer)',
+    "array(row(x varchar, y integer, x double))",
+    "row(r row(a varchar, a integer))",
+  ])("reports %j with a repeated field name as unreadable", (type) => {
+    const result = parseColumnsWithIssues([
+      { name: "c", type, extra: "", description: "" },
+    ])
+    expect(result.columns).toStrictEqual({ c: type })
+    expect(result.unreadable).toStrictEqual([{ name: "c", type }])
+  })
+
+  it("keeps field names that differ only by case", () => {
+    const result = parseColumnsWithIssues([
+      {
+        name: "c",
+        type: "row(a varchar, A integer)",
+        extra: "",
+        description: "",
+      },
+    ])
+    expect(result.columns).toStrictEqual({ c: { a: "varchar", A: "integer" } })
+    expect(result.unreadable).toStrictEqual([])
+  })
+
   it("reports a type nested deeper than the parser reads", () => {
     const type = `${"array(".repeat(5000)}varchar${")".repeat(5000)}`
     const result = parseColumnsWithIssues([
