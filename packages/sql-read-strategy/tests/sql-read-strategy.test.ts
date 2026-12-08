@@ -176,6 +176,22 @@ describe("paging limit configuration", () => {
     }
   )
 
+  it("rejects a defaultPerPage above maxPerPage at creation", () => {
+    expect(
+      createWith({ defaultPerPage: 100, readValidation: { maxPerPage: 50 } })
+    ).toThrow(RangeError)
+  })
+
+  it("accepts a defaultPerPage equal to maxPerPage", () => {
+    expect(
+      createWith({ defaultPerPage: 50, readValidation: { maxPerPage: 50 } })
+    ).not.toThrow()
+  })
+
+  it("accepts maxPerPage without defaultPerPage", () => {
+    expect(createWith({ readValidation: { maxPerPage: 50 } })).not.toThrow()
+  })
+
   it("accepts valid limits", () => {
     expect(
       createWith({ defaultPerPage: 20, readValidation: { maxPerPage: 50 } })
