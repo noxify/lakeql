@@ -6,7 +6,11 @@ import { describe, expect, it } from "vitest"
 import { fabricDialect } from "../src/dialect"
 
 describe("fabricDialect.toUnixTimestamp", () => {
-  it("wraps the quoted column in DATEDIFF_BIG", () => {
+  // DATEDIFF_BIG alone returns bigint, which the TDS driver delivers as a
+  // string; the response transformer needs a number. Dividing by 1000.0 makes
+  // it a decimal, which arrives as a JS number with milliseconds (live probe:
+  // 2147483648.123 for 2038-01-19T03:14:08.123, no overflow up to 9999).
+  it("returns epoch seconds with milliseconds as a decimal, not a bigint", () => {
     const db = new Kysely<{ t: { id: number } }>({
       dialect: {
         createAdapter: () => fabricDialect.createAdapter(),
@@ -20,7 +24,7 @@ describe("fabricDialect.toUnixTimestamp", () => {
       .select(fabricDialect.toUnixTimestamp("Created-At").as("ts"))
       .compile()
     expect(query.sql).toContain(
-      String.raw`DATEDIFF_BIG(SECOND, '1970-01-01', "Created-At")`
+      String.raw`DATEDIFF_BIG(MILLISECOND, '1970-01-01', "Created-At") / 1000.0`
     )
   })
 

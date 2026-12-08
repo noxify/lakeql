@@ -2,8 +2,8 @@
  * Fabric-specific {@link QueryDialect} implementation using Kysely components.
  *
  * Provides T-SQL–specific SQL generation hooks: MSSQL-compatible Kysely
- * components for query compilation, `DATEDIFF_BIG(SECOND, ...)` for date
- * conversion, `OFFSET/FETCH` for pagination, and bracket-quoted
+ * components for query compilation, `DATEDIFF_BIG(MILLISECOND, ...) / 1000.0`
+ * for date conversion, `OFFSET/FETCH` for pagination, and bracket-quoted
  * identifier quoting.
  *
  * @module
@@ -32,8 +32,12 @@ export const fabricDialect: QueryDialect = {
   createAdapter: () => new MssqlAdapter(),
   createQueryCompiler: () => new MssqlQueryCompiler(),
   createIntrospector: (db) => new MssqlIntrospector(db),
+  // Milliseconds, divided by 1000.0: the result is a decimal, which the TDS
+  // driver returns as a JS number (a bare DATEDIFF_BIG is bigint and arrives
+  // as a string). DATEDIFF_BIG does not overflow for 0001 to 9999, and the
+  // value keeps milliseconds, the same shape as Trino's `to_unixtime`.
   toUnixTimestamp: (column) =>
-    sql`DATEDIFF_BIG(SECOND, '1970-01-01', ${sql.id(column)})`,
+    sql`DATEDIFF_BIG(MILLISECOND, '1970-01-01', ${sql.id(column)}) / 1000.0`,
   // T-SQL allows one OFFSET clause and FETCH needs it. From the second page
   // on, `generateQuery` already adds the bound `offset @n rows`, so only the
   // first page writes `OFFSET 0 ROWS` here.
