@@ -114,7 +114,14 @@ export function extractSeeLinks(
       const urlMatch = /^(?<url>https?:\/\/\S+)$/u.exec(text)
 
       if (urlMatch?.groups?.url) {
-        const urlObj = new URL(urlMatch.groups.url)
+        let urlObj: URL
+        try {
+          urlObj = new URL(urlMatch.groups.url)
+        } catch {
+          // oxlint-disable-next-line no-console
+          console.warn(`Skipping invalid @see URL: ${text}`)
+          return null
+        }
         const lastSegment = urlObj.pathname.split("/").findLast(Boolean)
         return {
           url: urlMatch.groups.url,

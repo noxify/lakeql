@@ -165,7 +165,7 @@ function zipRow(row: unknown[], columns: Column[]): Record<string, unknown> {
   return Object.fromEntries(
     columns.map((col, i) => [
       col.name,
-      normalizeRowValue(row[i], col.typeSignature),
+      normalizeRowValue(row[i], col.typeSignature, col.name),
     ])
   )
 }
