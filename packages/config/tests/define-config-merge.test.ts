@@ -226,6 +226,85 @@ describe("defineConfig() - default merge and opaque value detection", () => {
 
       expect.fail("Expected DataSourceConfigError to be thrown")
     })
+
+    it("throws DataSourceConfigError for a cyclic connection", () => {
+      const adapter = makeAdapterWithOptions("trino")
+      const c: Record<string, unknown> = { host: "localhost" }
+      c.self = c
+
+      const run = () =>
+        defineConfig({
+          adapters: [adapter],
+          dataSources: { warehouse: { adapter: "trino", connection: c } },
+        })
+
+      expect(run).toThrow(DataSourceConfigError)
+      expect(run).toThrow("connection.self")
+    })
+
+    it("accepts a shared non-cyclic reference", () => {
+      const adapter = makeAdapterWithOptions("trino")
+      const shared = { a: 1 }
+
+      const result = defineConfig({
+        adapters: [adapter],
+        dataSources: {
+          warehouse: {
+            adapter: "trino",
+            connection: { x: shared, y: shared },
+          },
+        },
+      })
+
+      expect(result.dataSources.warehouse!.connection).toStrictEqual({
+        x: { a: 1 },
+        y: { a: 1 },
+      })
+    })
+
+    it("names undefined and hints to omit the key", () => {
+      const adapter = makeAdapterWithOptions("trino")
+
+      const run = () =>
+        defineConfig({
+          adapters: [adapter],
+          dataSources: {
+            warehouse: {
+              adapter: "trino",
+              connection: { host: "localhost" },
+              overrides: { h: undefined },
+            },
+          },
+        })
+
+      expect(run).toThrow(DataSourceConfigError)
+      expect(run).toThrow("overrides.h")
+      expect(run).toThrow("undefined")
+      expect(run).toThrow("omit the key instead of setting it to undefined")
+    })
+
+    it.each([
+      ["a function", () => {}, "a function"],
+      ["NaN", Number.NaN, "NaN"],
+      [
+        "a class instance",
+        new (class Foo {
+          host = "x"
+        })(),
+        "an instance of Foo",
+      ],
+    ])("names the kind of value for %s", (_label, value, expected) => {
+      const adapter = makeAdapterWithOptions("trino")
+
+      expect(() =>
+        defineConfig({
+          adapters: [adapter],
+          dataSources: {
+            warehouse: { adapter: "trino", connection: { v: value } },
+          },
+        })
+      ).toThrow(expected)
+    })
   })
 })
 
