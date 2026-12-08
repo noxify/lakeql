@@ -68,17 +68,47 @@ function renderScalar(
 }
 
 /**
+ * One character the Hive metastore accepts in a struct field name: a Unicode
+ * letter or decimal digit, `_`, `.`, `$` or the ASCII space. Measured against
+ * Trino 479's Hive connector; it matches the type parser of the metastore.
+ */
+const HIVE_STRUCT_FIELD_CHAR = /^[\p{L}\p{Nd}_.$ ]$/u
+
+/** Shows a printable character in quotes and any other as its code point. */
+function describeChar(char: string): string {
+  if (/^[\p{L}\p{N}\p{P}\p{S}]$/u.test(char)) {
+    return `'${char}'`
+  }
+  const code = char.codePointAt(0) ?? 0
+  return `U+${code.toString(16).toUpperCase().padStart(4, "0")}`
+}
+
+/** Returns the first character of `name` that Hive refuses, if any. */
+function findInvalidStructFieldChar(name: string): string | undefined {
+  for (const char of name) {
+    // The metastore checks UTF-16 units, so a character outside the Basic
+    // Multilingual Plane (an emoji, for example) fails as a surrogate.
+    const code = char.codePointAt(0) ?? 0
+    if (code > 0xff_ff || !HIVE_STRUCT_FIELD_CHAR.test(char)) {
+      return char
+    }
+  }
+  return undefined
+}
+
+/**
  * Rejects nested field names the Hive metastore cannot store.
  *
- * The metastore refuses `-` in struct field names even when the name is
- * quoted (verified against Trino's Hive connector), while top-level column
- * names with `-` work. The storage write path runs this check on the table
- * definition before it uploads any file, so the failure is clear and nothing
- * is left behind.
+ * The metastore refuses struct field names with any character other than a
+ * letter, a digit, `_`, `.`, `$` or a space, even when the name is quoted
+ * (verified against Trino's Hive connector). Top-level column names are not
+ * affected, so `Top-Col` works. The write paths run this check on the table
+ * definition before they upload a file or create a table, so the failure is
+ * clear and nothing is left behind.
  *
  * @param columns - The top-level columns of the table definition.
- * @throws {Error} Naming the full field path and the rule, when a nested
- *   field name contains `-`.
+ * @throws {Error} Naming the first refused character and the full field
+ *   path, when a nested field name contains a character Hive refuses.
  */
 export function assertHiveStructFieldNames(
   columns: readonly { name: string; type: ColumnTypeNode }[]
@@ -101,9 +131,10 @@ function visit(node: ColumnTypeNode, path: readonly string[]): void {
     case "row": {
       for (const field of node.fields) {
         const fieldPath = [...path, field.name]
-        if (field.name.includes("-")) {
+        const invalid = findInvalidStructFieldChar(field.name)
+        if (invalid !== undefined) {
           throw new Error(
-            `Hive does not allow '-' in nested field names; set a different column for "${fieldPath.join(".")}"`
+            `Hive does not allow ${describeChar(invalid)} in nested field names; set a different column for "${fieldPath.join(".")}"`
           )
         }
         visit(field.type, fieldPath)

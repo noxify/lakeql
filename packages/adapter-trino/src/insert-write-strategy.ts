@@ -334,8 +334,9 @@ async function createIfNotExists(
   target: Target,
   columns: readonly ColumnDefinition[]
 ): Promise<void> {
-  // The Hive metastore refuses `-` in struct field names (D14a). The check
-  // also refuses it for catalogs that would accept it: the generic trade-off.
+  // The Hive metastore refuses `-` and other punctuation in struct field names
+  // (D14a). The check also refuses them for catalogs that would accept them:
+  // the generic trade-off.
   assertHiveStructFieldNames(columns)
   const columnList = columns
     .map((c) => `${quoteIdentifier(c.name)} ${renderColumnType(c.type)}`)

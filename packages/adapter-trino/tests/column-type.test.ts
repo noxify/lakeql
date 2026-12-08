@@ -94,12 +94,53 @@ describe(assertHiveStructFieldNames, () => {
     ).not.toThrow()
   })
 
-  it("accepts a space and other characters in nested names", () => {
+  // Accepted and read back by Trino 479's Hive connector (minitrino probe).
+  it.each([
+    ["Street Name"],
+    ["w.h"],
+    ["a..b"],
+    ["a$b"],
+    ["_a"],
+    ["a_1"],
+    ["1a"],
+    ["straße"],
+    ["café"],
+    ["名前"],
+    ["ab٣"],
+  ])("accepts the nested name %j that Hive stores", (name) => {
     expect(() =>
-      assertHiveStructFieldNames([
-        { name: "shipping", type: row("Street Name") },
-      ])
+      assertHiveStructFieldNames([{ name: "shipping", type: row(name) }])
     ).not.toThrow()
+  })
+
+  // Refused by the Hive metastore at CREATE TABLE (minitrino probe).
+  it.each([
+    ["a:b", "':'"],
+    ["a,b", "','"],
+    ["a<b", "'<'"],
+    ["a>b", "'>'"],
+    ["a`b", "'`'"],
+    ["a(b", "'('"],
+    ["a)b", "')'"],
+    ["a;b", "';'"],
+    ["a'b", "'''"],
+    ['a"b', `'"'`],
+    ["a#b", "'#'"],
+    ["a/b", "'/'"],
+    ["a=b", "'='"],
+    ["a[b", "'['"],
+    ["a]b", "']'"],
+    ["a😀b", "'😀'"],
+    ["a\tb", "U+0009"],
+    ["a\nb", "U+000A"],
+    ["a\u00A0b", "U+00A0"],
+    ["a\u200Bb", "U+200B"],
+  ])("rejects the nested name %j and names %s", (name, shown) => {
+    expect(() =>
+      assertHiveStructFieldNames([{ name: "shipping", type: row(name) }])
+    ).toThrow(
+      `Hive does not allow ${shown} in nested field names; set a different column for "shipping.${name}"`
+    )
   })
 
   it("names the path of a nested field with '-'", () => {
