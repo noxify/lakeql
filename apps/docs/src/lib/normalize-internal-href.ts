@@ -3,8 +3,16 @@ export function normalizeInternalHref(href: string): string {
     return href
   }
 
-  const [rawPathWithQuery = "", hash = ""] = href.split("#")
-  const [pathname = "", search = ""] = rawPathWithQuery.split("?")
+  const hashIndex = href.indexOf("#")
+  const rawPathWithQuery = hashIndex === -1 ? href : href.slice(0, hashIndex)
+  const hash = hashIndex === -1 ? "" : href.slice(hashIndex + 1)
+  const searchIndex = rawPathWithQuery.indexOf("?")
+  const pathname =
+    searchIndex === -1
+      ? rawPathWithQuery
+      : rawPathWithQuery.slice(0, searchIndex)
+  const search =
+    searchIndex === -1 ? "" : rawPathWithQuery.slice(searchIndex + 1)
 
   if (!pathname || pathname.endsWith("/") || /\.[a-z0-9]+$/iu.test(pathname)) {
     return href
