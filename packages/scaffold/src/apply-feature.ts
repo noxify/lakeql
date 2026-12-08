@@ -321,7 +321,12 @@ function collectDataSourceGuidance(
   op: AddDataSourceOp,
   guidance: string[]
 ): void {
-  const value: Record<string, TsValue> = { adapter: op.adapter, ...op.config }
+  // `adapter` stays the first key; the op's adapter wins over an `adapter`
+  // key inside `config`, as in the generated lakeql.config.ts.
+  const value: Record<string, TsValue> = Object.fromEntries([
+    ["adapter", op.adapter],
+    ...Object.entries(op.config).filter(([key]) => key !== "adapter"),
+  ])
   const key = /^[A-Za-z_$][\w$]*$/u.test(op.name)
     ? op.name
     : JSON.stringify(op.name)
