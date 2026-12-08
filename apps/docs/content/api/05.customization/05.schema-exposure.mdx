@@ -6,7 +6,7 @@ description: Decide who can read the GraphQL schema, and hide it in production.
 
 By default, anyone who reaches the GraphQL endpoint can read the full schema. LakeQL does not restrict it.
 
-- **Introspection** is open in every environment. A client can ask for every type, field and argument.
+- **Introspection** is open in every environment. A client can ask for every type, field, and argument.
 - **Field suggestions** are part of every validation error. A query with `salesOrder` instead of `salesOrders` returns `Cannot query field "salesOrder" on type "Query". Did you mean "salesOrders"?`.
 
 Both run during validation, before any resolver. The `authorized` scope and the permission rules do not apply to them, so unauthenticated callers see the schema too. GraphiQL is only served when `NODE_ENV` is `development`.
@@ -79,5 +79,5 @@ The scaffolded Docker image sets `NODE_ENV=production`, so the plugins are activ
   `@escape.tech/graphql-armor-block-field-suggestions` 3.0.2 depends on
   `graphql` 16, while LakeQL uses `graphql` 17. Installed next to LakeQL, it
   brings its own copy of `graphql` and leaves the suggestions in place. Use the
-  plugin above instead.
+  preceding plugin instead.
 </Note>

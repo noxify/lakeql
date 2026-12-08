@@ -40,7 +40,7 @@ A field's `name` is its name in the GraphQL API. The optional `column` is the re
 { "name": "order_line", "type": "String", "column": "Order-Line" }
 ```
 
-A `column` is a non-empty string of up to 128 characters without control characters. It must not be `__lakeql_record_present` or `__lakeql_total_records` (compared case-insensitively), because the generated queries use these as aliases. Every access to the data source uses the column, for reads, writes, partitioning and table creation. Names are unique per level and compared exactly. Effective columns are unique per level and compared case-insensitively. Derived auto-fill columns count as columns of their level.
+A `column` is a non-empty string of up to 128 characters without control characters. It must not be `__lakeql_record_present` or `__lakeql_total_records` (compared case-insensitively), because the generated queries use these as aliases. Every access to the data source uses the column, for reads, writes, partitioning, and table creation. Names are unique per level and compared exactly. Effective columns are unique per level and compared case-insensitively. Derived auto-fill columns count as columns of their level.
 
 Only `pull` sanitizes names. A custom field keeps the `name` you write, so `_id`, `value_` and `order__line` reach the GraphQL schema as written. See [Upgrade From 1.x](/docs/lakeql/guides/upgrade-from-1x) for the 1.x behavior.
 

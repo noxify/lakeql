@@ -21,7 +21,7 @@ LakeQL normalizes errors end to end. Adapters throw typed [`DataSourceError`](/d
 
 The client gets only this fixed message and code. Engine messages can name catalogs, tables and columns, or contain generated SQL, so they never reach the client. The `DataSourceError` with the engine message, data source and adapter stays on the error as `dataSourceError`. The server log and the `onError` hook receive it. Use the [request ID](#request-id) to find the details for an error a user reports.
 
-A `GraphQLError` passes through unchanged, with its own message and code. Any other error becomes a 500 error. With masked errors, the default, the client sees only `Unexpected error.` with code `INTERNAL_SERVER_ERROR`. The original error stays available for logging and telemetry.
+A `GraphQLError` passes through unchanged with its own message and code. Any other error becomes a 500 error. With masked errors, the default, the client sees only `Unexpected error.` with code `INTERNAL_SERVER_ERROR`. The original error stays available for logging and telemetry.
 
 ## Invalid Input
 
@@ -29,10 +29,10 @@ Some errors are the caller's to fix. LakeQL sends them as a [`BadUserInputError`
 
 - A failed argument validation. The message comes from the argument's schema.
 - A `DataSourceValidationError`. Its `field`, such as `perPage`, is in `extensions.field`. LakeQL throws one for:
-  - paging: `page` below 1, `perPage` above the limit;
+  - paging: `page` below 1, `perPage` over the limit;
   - a Trino write value that does not match its field, such as `Cannot write meta.label: expected a string, got number`. `field` is the dotted path;
   - a Trino INSERT row longer than `maxStatementLength`;
-  - a record whose partition field is missing, null or not a valid date. `field` is the column.
+  - a record whose partition field is missing, null, or not a valid date. `field` is the column.
 - A query that selects no field inside `nodes`.
 
 LakeQL writes these messages for the caller, so they do not contain engine details.
@@ -96,4 +96,4 @@ const server = defineApiConfig({
 })
 ```
 
-The hook runs for every execution error after it is logged. For a denied field it also receives `authorizationError` with the reason, scope and target. Errors thrown by the hook itself are swallowed, so a telemetry failure never breaks a response. See [`ApiErrorHook`](/docs/api/api-reference#api-error-hook) and [`createErrorLoggingPlugin`](/docs/api/api-reference#create-error-logging-plugin).
+The hook runs for every execution error after it is logged. For a denied field it also receives `authorizationError` with the reason, scope, and target. Errors thrown by the hook itself are swallowed, so a telemetry failure never breaks a response. See [`ApiErrorHook`](/docs/api/api-reference#api-error-hook) and [`createErrorLoggingPlugin`](/docs/api/api-reference#create-error-logging-plugin).

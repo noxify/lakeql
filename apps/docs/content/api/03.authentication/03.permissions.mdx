@@ -131,8 +131,8 @@ So an empty `permissions` array lets human users read, but no one can write unti
 
 <Warning>
   An entry whose `name` matches no resolved user name is never applied. That
-  user gets the defaults above, so a human can still read tables the entry was
-  meant to restrict. Check the resolved name when a rule seems to have no
+  user gets the preceding defaults, so a human can still read tables the entry
+  was meant to restrict. Check the resolved name when a rule seems to have no
   effect, see [Debugging Identity](/docs/api/authentication/debugging-identity).
 </Warning>
 

@@ -139,6 +139,6 @@ An INSERT endpoint sets the write method and leaves out the storage-only fields:
 }
 ```
 
-The `load_timestamp` field in the storage example above is server-populated and excluded from the mutation input; the write lays out under `year=/month=/day=` from its derived components. See [Auto-fill fields](#auto-fill-fields) above.
+The `load_timestamp` field in the preceding storage example is server-populated and excluded from the mutation input; the write lays out under `year=/month=/day=` from its derived components. See [Auto-fill fields](#auto-fill-fields) earlier on this page.
 
 Generating this definition with [`create-endpoint`](/docs/cli/commands/create-endpoint) also writes a `mutation-schema.ts` file and registers a mutation field in the GraphQL schema, alongside the query field every endpoint gets. See the [mutations guide](/docs/lakeql/guides/mutations) for how that field is authorized and resolved at runtime, or [Set Up a Trino Mutation](/docs/lakeql/guides/set-up-a-trino-mutation) for the end-to-end task.
