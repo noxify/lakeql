@@ -2156,9 +2156,9 @@ describe("Data source adapter identity and capability consistency", () => {
   const arbAuth = fc.oneof(arbBasicAuth, arbBearerAuth)
 
   const arbValidConfig = fc.record({
-    host: fc.string({ minLength: 1, maxLength: 30 }),
+    host: fc.stringMatching(/^[a-z]{1,20}$/u).map((name) => `https://${name}`),
     port: fc.integer({ min: 1, max: 65535 }),
-    catalog: fc.string({ minLength: 1, maxLength: 20 }),
+    catalog: fc.stringMatching(/^[a-z]{1,20}$/u),
     auth: arbAuth,
   })
 

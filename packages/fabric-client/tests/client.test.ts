@@ -22,12 +22,14 @@ const mocks = vi.hoisted(() => {
     lastConfig: unknown
     instances: MockConnectionPoolT[]
     queryImpl: (sql: string) => Promise<{ recordset: unknown[] }>
+    connectDelayMs: number
   } = {
     lastSql: undefined,
     lastInputs: [],
     lastConfig: undefined,
     instances: [],
     queryImpl: () => Promise.resolve({ recordset: [] }),
+    connectDelayMs: 0,
   }
 
   interface MockRequest {
@@ -67,6 +69,13 @@ const mocks = vi.hoisted(() => {
     this.request = () => createRequest()
     this.connect = vi.fn<() => Promise<MockConnectionPool>>(() => {
       this.connected = true
+      if (state.connectDelayMs > 0) {
+        return new Promise((resolve) => {
+          setTimeout(() => {
+            resolve(this)
+          }, state.connectDelayMs)
+        })
+      }
       return Promise.resolve(this)
     })
     this.close = vi.fn<() => Promise<void>>(() => {
@@ -153,6 +162,7 @@ import {
   FabricClient,
   FabricClientError,
   FabricQueryError,
+  FabricTimeoutError,
 } from "../src"
 import type { FabricClientProps } from "../src"
 
@@ -185,6 +195,7 @@ describe(FabricClient, () => {
     mockState.lastConfig = undefined
     mockState.lastSql = undefined
     mockState.queryImpl = () => Promise.resolve({ recordset: [] })
+    mockState.connectDelayMs = 0
   })
 
   afterEach(() => {
@@ -392,6 +403,27 @@ describe(FabricClient, () => {
       expect(calls).toBe(1)
     })
 
+    it("maps a request timeout (ETIMEOUT) to FabricTimeoutError without retrying", async () => {
+      let calls = 0
+      mockState.queryImpl = () => {
+        calls += 1
+        return Promise.reject(
+          Object.assign(
+            new mocks.RequestError("Timeout: Request failed", 0, 0),
+            {
+              code: "ETIMEOUT",
+            }
+          )
+        )
+      }
+      const client = new FabricClient(bearerProps(), { initialDelay: 0 })
+
+      await expect(client.query({ sql: "SELECT 1" })).rejects.toBeInstanceOf(
+        FabricTimeoutError
+      )
+      expect(calls).toBe(1)
+    })
+
     it("wraps unknown errors as FabricClientError", async () => {
       mockState.queryImpl = () => Promise.reject(new Error("boom"))
       const client = new FabricClient(bearerProps())
@@ -439,6 +471,30 @@ describe(FabricClient, () => {
       await expect(
         client.query({ sql: "SELECT 1", signal: controller.signal })
       ).rejects.toThrow(FabricCancellationError)
+    })
+  })
+
+  describe("abort during connect", () => {
+    it("cancels an OBO query aborted while the pool connects, without running it", async () => {
+      mockState.connectDelayMs = 100
+      const queryImpl = vi.fn<() => Promise<{ recordset: unknown[] }>>(() =>
+        Promise.resolve({ recordset: [{ n: 1 }] })
+      )
+      mockState.queryImpl = queryImpl
+      const controller = new AbortController()
+      setTimeout(() => {
+        controller.abort("aborted during connect")
+      }, 20)
+      const client = new FabricClient(bearerProps())
+
+      await expect(
+        client.query({
+          sql: "SELECT 1",
+          bearerToken: "obo-token",
+          signal: controller.signal,
+        })
+      ).rejects.toBeInstanceOf(FabricCancellationError)
+      expect(queryImpl).not.toHaveBeenCalled()
     })
   })
 

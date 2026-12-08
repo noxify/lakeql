@@ -180,6 +180,22 @@ describe("coalescing committer", () => {
     scheduler.fire()
     expect(currentState(committer.history).tableName).toBe("")
   })
+
+  it("setHistory computed after flush() keeps the pending edit in the undo step", () => {
+    const scheduler = manualScheduler()
+    const committer = createCoalescingCommitter(createFreshHistory(), {
+      scheduler,
+    })
+    committer.edit(withName(createFreshState(), "a"))
+    // Callers flush first, then derive the next history from the committed one.
+    committer.flush()
+    committer.setHistory(undo(committer.history))
+    expect(currentState(committer.history).tableName).toBe("")
+    // The undone edit is still ahead of the cursor, so redo restores it.
+    committer.flush()
+    committer.setHistory(redo(committer.history))
+    expect(currentState(committer.history).tableName).toBe("a")
+  })
 })
 
 /** A three-snapshot history ["", "a", "b"] with the cursor at the newest. */

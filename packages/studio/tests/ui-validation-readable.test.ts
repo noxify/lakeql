@@ -69,6 +69,7 @@ describe("readable-mapping layer", () => {
       autoFillMutation: [],
       companionPartition: [],
       unresolvedPartition: [],
+      boundsConflict: [],
     }
 
     const issues = toReadableIssues(state, result)
@@ -95,6 +96,7 @@ describe("readable-mapping layer", () => {
       autoFillMutation: [],
       companionPartition: [],
       unresolvedPartition: [],
+      boundsConflict: [],
     }
 
     const issues = toReadableIssues(state, result)
@@ -148,6 +150,7 @@ describe("readable-mapping layer", () => {
       autoFillMutation: [],
       companionPartition: [],
       unresolvedPartition: [],
+      boundsConflict: [],
     }
 
     const issues = toReadableIssues(nestedState(), result)
@@ -268,6 +271,7 @@ describe("readable-mapping layer", () => {
         autoFillMutation: [],
         companionPartition: [],
         unresolvedPartition: [],
+        boundsConflict: [],
       }
 
       const issues = toReadableIssues(state, result)
@@ -295,6 +299,7 @@ describe("readable-mapping layer", () => {
       autoFillMutation: [],
       companionPartition: [],
       unresolvedPartition: [],
+      boundsConflict: [],
     }
 
     const issues = toReadableIssues(state, result)
@@ -321,6 +326,7 @@ describe("readable-mapping layer", () => {
       autoFillMutation: [],
       companionPartition: [],
       unresolvedPartition: [],
+      boundsConflict: [],
     }
 
     const issues = toReadableIssues(state, result)
@@ -345,6 +351,7 @@ describe("readable-mapping layer", () => {
       autoFillMutation: [],
       companionPartition: [],
       unresolvedPartition: [],
+      boundsConflict: [],
     }
 
     const issues = toReadableIssues(state, result)
@@ -370,6 +377,7 @@ describe("readable-mapping layer", () => {
       autoFillMutation: [],
       companionPartition: [],
       unresolvedPartition: [],
+      boundsConflict: [],
     }
     expect(toReadableIssues(nestedState(), valid)).toStrictEqual([])
   })
@@ -393,6 +401,7 @@ describe("toReadableIssues — unresolved partition segments", () => {
         { name: "ghost", reason: "missing" },
         { name: "dup", reason: "ambiguous" },
       ],
+      boundsConflict: [],
     }
 
     const issues = toReadableIssues(nestedState(), result)
@@ -436,6 +445,7 @@ describe("toReadableIssues — partitioning navigation", () => {
         },
       ],
       unresolvedPartition: [],
+      boundsConflict: [],
     }
     const issue = defined(toReadableIssues(nestedState(), result)[0])
     expect(issue.navigable).toBeTruthy()
@@ -458,6 +468,7 @@ describe("toReadableIssues — partitioning navigation", () => {
       autoFillMutation: [],
       companionPartition: [],
       unresolvedPartition: [],
+      boundsConflict: [],
     }
     const issue = defined(toReadableIssues(nestedState(), result)[0])
     expect(issue.navigable).toBeTruthy()
@@ -487,6 +498,7 @@ describe(partitioningIssueMessages, () => {
         },
       ],
       unresolvedPartition: [{ name: "ghost", reason: "missing" }],
+      boundsConflict: [],
     }
     const messages = partitioningIssueMessages(nestedState(), result)
     const listed = toReadableIssues(nestedState(), result).map(
@@ -511,6 +523,7 @@ describe(metadataKeysWithIssues, () => {
     autoFillMutation: [],
     companionPartition: [],
     unresolvedPartition: [],
+    boundsConflict: [],
   }
 
   it("collects the Settings inputs named by metadata schema issues", () => {
@@ -540,6 +553,7 @@ describe(metadataKeysWithIssues, () => {
       metadataKeysWithIssues({
         ...none,
         unresolvedPartition: [{ name: "ghost", reason: "missing" }],
+        boundsConflict: [],
       }).has("partitioning")
     ).toBeTruthy()
     expect(
@@ -575,6 +589,7 @@ describe("partitioningIssueMessages — schema issues", () => {
       autoFillMutation: [],
       companionPartition: [],
       unresolvedPartition: [],
+      boundsConflict: [],
     }
     expect(partitioningIssueMessages(nestedState(), result)).toStrictEqual([
       'Choose at least one partition field, or set partitioning to "Off".',
@@ -614,6 +629,7 @@ describe("toReadableIssues — auto-fill mutation reasons", () => {
       ],
       companionPartition: [],
       unresolvedPartition: [],
+      boundsConflict: [],
     }
 
     expect(defined(toReadableIssues(nestedState(), result)[0]).message).toBe(
@@ -636,6 +652,7 @@ describe("column diagnostics", () => {
     autoFillMutation: [],
     companionPartition: [],
     unresolvedPartition: [],
+    boundsConflict: [],
   }
 
   it("maps a duplicate column to a navigable field issue", () => {

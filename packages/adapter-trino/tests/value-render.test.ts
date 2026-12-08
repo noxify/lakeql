@@ -289,6 +289,28 @@ describe("renderTypedValue validation errors", () => {
   })
 })
 
+describe("nested BIGINT range", () => {
+  const row = {
+    kind: "row",
+    fields: [{ name: "x", type: { kind: "scalar", name: "BIGINT" } }],
+  } as const
+  const render = (x: unknown): string =>
+    renderTypedValue({ x }, row as never, ["c"])
+
+  it.each([1e21, 2n ** 70n, 2n ** 63n, -(2n ** 63n) - 1n, 2 ** 63])(
+    "rejects %s with the dotted field name",
+    (x) => {
+      const error = thrown(() => render(x))
+      expect(error).toBeInstanceOf(DataSourceValidationError)
+      expect((error as DataSourceValidationError).field).toBe("c.x")
+    }
+  )
+
+  it.each([2 ** 53 + 2, -(2n ** 63n), 2n ** 63n - 1n, 0])("renders %s", (x) => {
+    expect(render(x)).toContain(String(x))
+  })
+})
+
 describe("control characters in typed and row values", () => {
   it("names the dotted path for a nested string", () => {
     const type: ColumnTypeNode = {
