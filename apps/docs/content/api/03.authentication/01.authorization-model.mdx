@@ -62,7 +62,7 @@ Every **Allow** path — whether it comes from an explicit matching rule or the 
 
 Scope matching is strict: omitting `catalog` matches any catalog, while `"*"` matches any schema or table. A rule scoped to a concrete catalog, schema, or table only matches a target carrying the same value. See [wildcards and scope matching](/docs/api/authentication/permissions#wildcards-and-scope-matching).
 
-The service-principal flag comes from the identity resolver. The default Entra ID resolver marks a request as a service principal when the token's `idtyp` claim is `"app"`, or when there is no `idtyp` claim and no on-prem account claim. See [identity resolution](/docs/api/authentication/jwt-authentication#identity-resolution).
+The service-principal flag comes from the identity resolver. The default Entra ID resolver fails closed: a request is a human only when the token's `idtyp` claim is exactly `"user"`, or when there is no `idtyp` claim and the token has an on-prem account claim. Every other token is a service principal. See [identity resolution](/docs/api/authentication/jwt-authentication#identity-resolution).
 
 ## Resolving Layer 2 Identity
 
