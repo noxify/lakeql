@@ -70,7 +70,8 @@ export interface SqlReadStrategyConfig {
  * @returns A fully initialized {@link DataSourceReadStrategy}.
  * @throws {SqlReadStrategyConfigurationError} When adapter names do not all match.
  * @throws {RangeError} When `defaultPerPage` or `readValidation.maxPerPage` is
- *   set and is not a positive safe integer.
+ *   set and is not a positive safe integer, or when `defaultPerPage` exceeds
+ *   `readValidation.maxPerPage`.
  */
 export function createSqlReadStrategy(
   config: SqlReadStrategyConfig
@@ -100,6 +101,15 @@ export function createSqlReadStrategy(
     "readValidation.maxPerPage",
     readValidation?.maxPerPage
   )
+  if (
+    defaultPerPage !== undefined &&
+    readValidation?.maxPerPage !== undefined &&
+    defaultPerPage > readValidation.maxPerPage
+  ) {
+    throw new RangeError(
+      `Invalid defaultPerPage value: ${String(defaultPerPage)}. Must not exceed readValidation.maxPerPage (${String(readValidation.maxPerPage)}).`
+    )
+  }
   return {
     async read<T>(
       input: DataSourceReadInput
