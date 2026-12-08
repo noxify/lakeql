@@ -5,7 +5,7 @@ import { createStorageOperations, executeWritePipeline } from "@lakeql/storage"
 import type { PartitionSegment, Serializer } from "@lakeql/storage"
 import type { Files } from "files-sdk"
 
-import { assertHiveStructFieldNames } from "./column-type"
+import { assertHiveColumnNames } from "./column-type"
 import { createHiveTableManager } from "./hive-table-manager"
 
 /**
@@ -128,7 +128,7 @@ export function createTrinoWriteStrategy(
       const jsonSchema = input.schema as JsonSchema
       // These checks run before the pipeline serializes or uploads anything.
       const partitioning = toPartitionSegments(input.config.partitioning)
-      assertHiveStructFieldNames(jsonSchemaToColumns(jsonSchema))
+      assertHiveColumnNames(jsonSchemaToColumns(jsonSchema))
       await executeWritePipeline({
         records: input.records,
         jsonSchema,

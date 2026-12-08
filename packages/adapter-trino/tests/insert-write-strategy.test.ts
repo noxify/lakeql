@@ -645,6 +645,32 @@ describe("createTrinoInsertWriteStrategy - nested values", () => {
     expect(fake.sqls).toStrictEqual([])
   })
 
+  it("refuses ',' in a top-level column name before CREATE TABLE", async () => {
+    const fake = createFakeDataSource()
+    const strategy = createTrinoInsertWriteStrategy({
+      dataSource: fake.dataSource,
+      dataSourceName: "src",
+      config: { autoCreateTable: true },
+    })
+
+    await expect(
+      strategy.write({
+        records: [{ "a,b": "x" }],
+        schema: {
+          type: "object",
+          properties: { "a,b": { type: "string" } },
+        },
+        config: {
+          table: { catalog: "hive", schema: "analytics", tableName: "orders" },
+          loadStrategy: "full_load",
+        },
+      })
+    ).rejects.toThrow(
+      `Hive does not allow ',' in column names; set a different column for "a,b"`
+    )
+    expect(fake.sqls).toStrictEqual([])
+  })
+
   it("does not check struct names when it does not create the table", async () => {
     const fake = createFakeDataSource()
     const strategy = createTrinoInsertWriteStrategy({

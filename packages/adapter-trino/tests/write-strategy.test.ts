@@ -351,6 +351,29 @@ describe(createTrinoWriteStrategy, () => {
       expect(mockExecuteWritePipeline).not.toHaveBeenCalled()
     })
 
+    it("rejects ',' in a top-level column before any upload", async () => {
+      const strategy = createTrinoWriteStrategy({
+        files: mockFiles,
+        dataSource: mockDataSource,
+        serializer: mockSerializer,
+      })
+
+      await expect(
+        strategy.write({
+          records: [],
+          schema: {
+            type: "object",
+            properties: { "a,b": { type: "string" } },
+          },
+          config: {
+            basePath: "warehouse/events",
+            table: { catalog: "hive", schema: "db", tableName: "events" },
+          },
+        })
+      ).rejects.toThrow(/Hive does not allow ',' in column names.*"a,b"/u)
+      expect(mockExecuteWritePipeline).not.toHaveBeenCalled()
+    })
+
     it("still writes a top-level column with '-'", async () => {
       const strategy = createTrinoWriteStrategy({
         files: mockFiles,
