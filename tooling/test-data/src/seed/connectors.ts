@@ -7,6 +7,36 @@ import { s3 } from "files-sdk/s3"
 import type { ColumnDefinition, ConnectorType } from "./config"
 import { MINITRINO } from "./defaults"
 
+/** Quotes a Trino identifier, doubling embedded double quotes. */
+function quoteIdentifier(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`
+}
+
+/** Quotes a Trino string literal, doubling embedded single quotes. */
+function quoteLiteral(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`
+}
+
+/**
+ * Builds the `CREATE TABLE` statement for an external Parquet table.
+ * Column types are trusted DDL text and are emitted unchanged.
+ */
+export function buildCreateTableSql(props: {
+  catalog: string
+  schema: string
+  table: string
+  columns: ColumnDefinition[]
+  bucket: string
+  s3Prefix: string
+}): string {
+  const { catalog, schema, table, columns, bucket, s3Prefix } = props
+  const columnDefs = columns
+    .map(({ name, type }) => `${quoteIdentifier(name)} ${type}`)
+    .join(",\n  ")
+  const location = quoteLiteral(`s3a://${bucket}/${s3Prefix}`)
+  return `CREATE TABLE ${catalog}.${quoteIdentifier(schema)}.${quoteIdentifier(table)} (\n  ${columnDefs}\n)\nWITH (\n  external_location = ${location},\n  format = 'PARQUET'\n)`
+}
+
 /**
  * Interface for seed connectors.
  * Each connector knows how to provision schema, upload data, and create tables
@@ -55,7 +85,7 @@ export function createHiveSeedConnector(client: TrinoClient): SeedConnector {
 
     async ensureSchema(catalog: string, schema: string): Promise<void> {
       await client.query({
-        sql: `CREATE SCHEMA IF NOT EXISTS ${catalog}.${schema} WITH (location = 's3a://${bucket}/${schema}')`,
+        sql: `CREATE SCHEMA IF NOT EXISTS ${catalog}.${quoteIdentifier(schema)} WITH (location = ${quoteLiteral(`s3a://${bucket}/${schema}`)})`,
       })
     },
 
@@ -80,12 +110,15 @@ export function createHiveSeedConnector(client: TrinoClient): SeedConnector {
       await files.upload(s3Target, fileBuffer)
 
       // 4. Create table pointing to the uploaded data
-      const columnDefs = columns
-        .map(({ name, type }) => `${name} ${type}`)
-        .join(",\n  ")
-
       await client.query({
-        sql: `CREATE TABLE ${catalog}.${schema}.${table} (\n  ${columnDefs}\n)\nWITH (\n  external_location = 's3a://${bucket}/${s3Prefix}',\n  format = 'PARQUET'\n)`,
+        sql: buildCreateTableSql({
+          catalog,
+          schema,
+          table,
+          columns,
+          bucket,
+          s3Prefix,
+        }),
       })
     },
   }

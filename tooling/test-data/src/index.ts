@@ -5,6 +5,7 @@ import { faker } from "@faker-js/faker"
 import { cli } from "cleye"
 import { parquetWriteFile } from "hyparquet-writer"
 
+import { parseAmount } from "./amount"
 import { jsonSchemaToHyparquetSchema } from "./helpers.js"
 
 const datasets = ["simple", "complex"] as const
@@ -251,6 +252,7 @@ async function complexDataset({
 }
 
 try {
+  parseAmount(parsed.flags.amount)
   await generateTestData(parsed.flags)
 } catch (error) {
   // eslint-disable-next-line no-console

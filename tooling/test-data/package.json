@@ -11,6 +11,7 @@
     "query": "tsx ./src/query.ts",
     "seed": "tsx ./src/seed.ts",
     "sync": "tsx ./src/sync.ts",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
