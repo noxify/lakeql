@@ -1,7 +1,7 @@
 import { TrinoClient } from "@lakeql/trino-client"
 import { cli } from "cleye"
 
-import { formatCsv, formatTable } from "./format"
+import { formatCsv, formatJson, formatTable } from "./format"
 import { MINITRINO } from "./seed/defaults"
 
 const parsed = cli({
@@ -78,14 +78,8 @@ async function main() {
     })
 
     if (format === "json") {
-      // Convert to array of objects
-      const objects = rows.map((row) =>
-        Object.fromEntries(
-          columnNames.map((col, i) => [col, (row as unknown[])[i]])
-        )
-      )
       // eslint-disable-next-line no-console
-      console.log(JSON.stringify(objects, null, 2))
+      console.log(formatJson(columnNames, rows as unknown[][]))
     } else if (format === "csv") {
       // eslint-disable-next-line no-console
       console.log(formatCsv(columnNames, rows as unknown[][]))

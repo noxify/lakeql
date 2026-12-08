@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { cellText, formatCsv, formatTable } from "../src/format"
+import { cellText, formatCsv, formatJson, formatTable } from "../src/format"
 
 describe(cellText, () => {
   it("prints null and undefined as empty", () => {
@@ -55,5 +55,18 @@ describe(formatTable, () => {
     expect(table).toContain("1970-01-01T00:00:00.000Z")
     expect(table).not.toContain("[object Object]")
     expect(table).toContain("(3 rows)")
+  })
+})
+
+describe(formatJson, () => {
+  it("builds one object per row keyed by column name", () => {
+    expect(formatJson(["a", "b"], [[1, 2]])).toBe(
+      JSON.stringify([{ a: 1, b: 2 }], null, 2)
+    )
+  })
+
+  it("throws naming the column when two columns share a name", () => {
+    expect(() => formatJson(["a", "a"], [[1, 2]])).toThrow(/"a"/u)
+    expect(() => formatJson(["x", "a", "a"], [[1, 2, 3]])).toThrow(/alias/iu)
   })
 })
