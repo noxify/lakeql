@@ -1,9 +1,9 @@
 import { notFound } from "next/navigation"
 
-import type { LlmsTreeItem } from "@/collection-helpers"
 import { getCollectionLlmsTree } from "@/collection-helpers"
 import type { AvailableCollection } from "@/collections"
 import { availableCollections } from "@/collections"
+import { renderLlmsTree } from "@/lib/llms-tree"
 import { textResponse } from "@/shared/doc-paths"
 
 export const dynamic = "force-static"
@@ -24,32 +24,6 @@ function normalizeCollectionName(
   return availableCollections.includes(collection as AvailableCollection)
     ? (collection as AvailableCollection)
     : undefined
-}
-
-function renderLlmsTree(
-  items: LlmsTreeItem[],
-  baseUrl: string,
-  depth = 0
-): string {
-  const indent = "  ".repeat(depth)
-
-  return items
-    .map((item) => {
-      const descriptionPart = item.description ? `: ${item.description}` : ""
-      const rawPart = ` (raw: ${baseUrl}${item.rawHref})`
-
-      const line = item.isDirectory
-        ? `${indent}- ${item.title}${descriptionPart}${rawPart}`
-        : `${indent}- [${item.title}](${baseUrl}${item.docsHref})${descriptionPart}${rawPart}`
-
-      const children =
-        item.children.length > 0
-          ? `\n${renderLlmsTree(item.children, baseUrl, depth + 1)}`
-          : ""
-
-      return line + children
-    })
-    .join("\n")
 }
 
 export async function generateStaticParams(): Promise<

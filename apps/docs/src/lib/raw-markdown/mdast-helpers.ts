@@ -117,13 +117,16 @@ export function parseMarkdownFragment(md: string): Root {
 /**
  * Escapes a string for safe use inside a single GFM table cell.
  *
- * Pipes are escaped so they do not terminate the cell, and newlines are
- * collapsed to spaces so the row stays on one line.
+ * Pipes are escaped so they do not terminate the cell, and line breaks
+ * (`\n`, `\r\n` and a lone `\r`) are collapsed to one space so the row stays
+ * on one line. A backslash run before a pipe is doubled first, otherwise an
+ * existing `\` would swallow the escape added for the pipe. Backslashes
+ * elsewhere are left alone because they may be intentional Markdown escapes.
  */
 export function tableCell(text: string): string {
   return text
-    .replaceAll("|", "\\|")
-    .replaceAll(/\s*\n\s*/gu, " ")
+    .replaceAll(/(?<run>\\*)\|/gu, (_match, run: string) => `${run}${run}\\|`)
+    .replaceAll(/\s*[\r\n]+\s*/gu, " ")
     .trim()
 }
 
