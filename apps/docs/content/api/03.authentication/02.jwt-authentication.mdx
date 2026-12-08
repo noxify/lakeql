@@ -43,6 +43,18 @@ defineApiConfig({ runtime, tokenResolver })
 
 The `identityResolver` maps the decoded payload to a `ResolvedIdentity`. It defaults to the Entra ID resolver ([`entraIdIdentityResolver`](/docs/api/api-reference#entra-id-identity-resolver)). The resolved identity drives permission checks and tells LakeQL whether the caller is a service principal. Override `identityResolver` for other identity providers.
 
+The default resolver reads `idtyp` like this:
+
+| `idtyp` claim | Result |
+| --- | --- |
+| `"user"` | Human |
+| Absent, with an `onpremsamaccountname` claim | Human |
+| Absent, without an `onpremsamaccountname` claim | Service principal |
+| `"app"` | Service principal |
+| Anything else: `"App"`, `"device"`, an array, `null`, `""` | Service principal |
+
+The comparison is exact. Entra ID documents the lowercase values `user` and `app`. A token with any other `idtyp` is denied wherever a service principal has no rule. For a value other than `user` and `app`, the API writes a warning to the server log with the `idtyp` value (cut to 80 characters) and the request id (`requestId`, and `clientRequestId` when the caller sent one). It never logs the token. Add permission rules for that principal, or set `identityResolver` if your identity provider uses other values. A custom `identityResolver` replaces this classification and this warning.
+
 <Note>
   Returning `null` from the token resolver leaves the request unauthenticated. A
   resolver that throws is treated the same way: the request answers 401, and the
