@@ -21,6 +21,7 @@ describe("diagnostic summary", () => {
       autoFillMutation: [],
       companionPartition: [],
       unresolvedPartition: [],
+      boundsConflict: [],
     }
     expect(summarizeDiagnostics(valid)).toStrictEqual([])
   })
@@ -39,6 +40,7 @@ describe("diagnostic summary", () => {
       autoFillMutation: [],
       companionPartition: [],
       unresolvedPartition: [],
+      boundsConflict: [],
     }
     expect(summarizeDiagnostics(result)).toStrictEqual([
       "fields.0.name: Invalid input",
@@ -61,6 +63,7 @@ describe("diagnostic summary", () => {
       autoFillMutation: [],
       companionPartition: [],
       unresolvedPartition: [],
+      boundsConflict: [],
     }
     expect(summarizeDiagnostics(result)).toStrictEqual([
       'Duplicate field "id"',
@@ -82,6 +85,7 @@ describe("diagnostic summary", () => {
       autoFillMutation: [],
       companionPartition: [],
       unresolvedPartition: [],
+      boundsConflict: [],
     }
     expect(summarizeDiagnostics(result)).toStrictEqual([
       "Min must be a finite number",
@@ -133,6 +137,7 @@ describe("diagnostic summary — unresolved partition segments", () => {
         { name: "ghost", reason: "missing" },
         { name: "dup", component: "year", reason: "ambiguous" },
       ],
+      boundsConflict: [],
     }
     expect(summarizeDiagnostics(result)).toStrictEqual([
       'Partition field "ghost" does not exist',
@@ -155,6 +160,7 @@ describe("column diagnostics in the summary", () => {
     autoFillMutation: [],
     companionPartition: [],
     unresolvedPartition: [],
+    boundsConflict: [],
   }
 
   it("lists a duplicate column with the validator's message", () => {

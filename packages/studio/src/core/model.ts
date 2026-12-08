@@ -359,6 +359,12 @@ export interface CoalescingCommitter {
    * into its snapshot first, so switching the cursor never discards a pending
    * keystroke.
    *
+   * The settle happens inside this call, after the caller has already computed
+   * `next`. A `next` derived from {@link CoalescingCommitter.history} while an
+   * edit is pending is derived from the pending view, and the settled snapshot
+   * is then dropped by the replacement. Call {@link CoalescingCommitter.flush}
+   * first, then compute `next` from `history`, then call `setHistory`.
+   *
    * @param next - The history to install as the committed history.
    */
   setHistory: (next: HistoryState) => void

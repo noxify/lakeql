@@ -2,6 +2,7 @@ import type {
   AutoFillMutationDiagnostic,
   AutoFillPlacementDiagnostic,
   BadNumberDiagnostic,
+  BoundsConflictDiagnostic,
   BadRegexDiagnostic,
   ColumnDecisionDiagnostic,
   CompanionPartitionDiagnostic,
@@ -321,6 +322,32 @@ function fromBadNumber(
 }
 
 /**
+ * Maps a `min` greater than `max` diagnostic to a {@link ReadableIssue},
+ * navigable when the owning field id resolved.
+ */
+function fromBoundsConflict(
+  state: EditorState,
+  bad: BoundsConflictDiagnostic,
+  index: number
+): ReadableIssue {
+  if (bad.fieldId === undefined) {
+    return {
+      id: `bounds-${index}`,
+      label: "Validations",
+      message: bad.message,
+      navigable: false,
+    }
+  }
+  return {
+    id: `bounds-${index}`,
+    fieldId: bad.fieldId,
+    label: fieldLabel(state, bad.fieldId),
+    message: bad.message,
+    navigable: true,
+  }
+}
+
+/**
  * Maps a reserved-name collision (C3/C14) to a {@link ReadableIssue}, navigable
  * when the colliding field id resolved.
  */
@@ -448,6 +475,9 @@ function unresolvedPartitionMessage(
     case "nested": {
       return `Partition field "${bad.name}" is nested inside another field, but partition fields must be top-level. Move it back to the top level or remove it from the partition fields.`
     }
+    case "duplicate-key": {
+      return `Partition field "${bad.name}" writes the same Hive key as an earlier segment. Remove the repeated segment.`
+    }
     default: {
       return `Partition field "${bad.name}" is an ${bad.reason} field, which cannot be a partition source. Remove it from the partition fields.`
     }
@@ -573,6 +603,9 @@ export function toReadableIssues(
     ),
     ...result.badRegex.map((bad, index) => fromBadRegex(state, bad, index)),
     ...result.badNumber.map((bad, index) => fromBadNumber(state, bad, index)),
+    ...result.boundsConflict.map((bad, index) =>
+      fromBoundsConflict(state, bad, index)
+    ),
     ...result.reservedNames.map((collision, index) =>
       fromReservedName(state, collision, index)
     ),
@@ -659,6 +692,11 @@ export function fieldIdsWithIssues(result: ValidationResult): Set<string> {
   }
   for (const bad of result.badRegex) {
     ids.add(bad.fieldId)
+  }
+  for (const bad of result.boundsConflict) {
+    if (bad.fieldId !== undefined) {
+      ids.add(bad.fieldId)
+    }
   }
   for (const bad of result.badNumber) {
     ids.add(bad.fieldId)

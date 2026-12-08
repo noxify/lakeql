@@ -6,6 +6,7 @@ import {
   collectDuplicateColumnIssues,
   collectDuplicateFieldIssues,
   collectReservedNameIssues,
+  collectValidationFitIssues,
   endpointDefinitionSchema,
   findUncompilablePatterns,
   flattenEndpointIssues,
@@ -110,6 +111,17 @@ export interface BadNumberDiagnostic {
 }
 
 /**
+ * A field whose `min` bound is greater than its `max` bound, so no value can
+ * pass. The message is the shared validator's.
+ */
+export interface BoundsConflictDiagnostic {
+  /** The shared validator's message, which names the field and both bounds. */
+  message: string
+  /** The `id` of the editor field carrying the bounds, when it resolves. */
+  fieldId?: string
+}
+
+/**
  * A reserved-name collision: a declared top-level field whose name equals an
  * auto-fill field's own name or one of its derived companion columns
  * (`<name>_year`/`<name>_month`). Mirrors
@@ -176,7 +188,7 @@ export interface CompanionPartitionDiagnostic {
 
 /**
  * A partition segment that does not point at exactly one usable top-level
- * field.
+ * field, or that repeats the Hive key of an earlier segment.
  *
  * Partition segments are stored by field id. A segment imported from a
  * `endpoint.json` whose name matches no top-level field, or more than one,
@@ -199,9 +211,16 @@ export interface UnresolvedPartitionDiagnostic {
    * name, `ambiguous` when more than one does, `Object` or `Array` when the
    * one field with the name has that container type, `nested` when the
    * segment is bound to a field that now sits inside an Object or Array and
-   * so is not top-level.
+   * so is not top-level, `duplicate-key` when an earlier segment already
+   * writes the same Hive key.
    */
-  reason: "missing" | "ambiguous" | "Object" | "Array" | "nested"
+  reason:
+    | "missing"
+    | "ambiguous"
+    | "Object"
+    | "Array"
+    | "nested"
+    | "duplicate-key"
   /**
    * The `id` of the named field, present only for an `Object` / `Array` /
    * `nested` reason.
@@ -249,9 +268,12 @@ export interface ValidationResult {
   companionPartition: CompanionPartitionDiagnostic[]
   /**
    * Partition segments naming no usable top-level field: missing, ambiguous,
-   * an `Object` / `Array` field, or a field that is not top-level.
+   * an `Object` / `Array` field, a field that is not top-level, or a segment
+   * repeating an earlier segment's Hive key.
    */
   unresolvedPartition: UnresolvedPartitionDiagnostic[]
+  /** Fields whose `min` is greater than their `max`, empty when none. */
+  boundsConflict: BoundsConflictDiagnostic[]
 }
 
 /**
@@ -786,6 +808,74 @@ function collectUnresolvedPartition(
 }
 
 /**
+ * Collects the partition segments that write a Hive key an earlier segment
+ * already wrote (`region/region`, or `at:year/at:year`), in segment order. The
+ * key is the component when there is one, else the field name. A segment that
+ * {@link collectUnresolvedPartition} reports is skipped, so one mistake is never
+ * reported twice; this matches the shared validator, which also leaves such a
+ * segment out of its key set.
+ *
+ * @param state - The live editor state.
+ * @param defFields - The candidate definition's top-level fields.
+ * @returns One finding per repeated key, in segment order.
+ */
+function collectDuplicatePartitionKeys(
+  state: EditorState,
+  defFields: FieldDefinition[]
+): UnresolvedPartitionDiagnostic[] {
+  const { mutation } = state
+  if (!mutation.enabled || mutation.partitioning === false) {
+    return []
+  }
+
+  const findings: UnresolvedPartitionDiagnostic[] = []
+  const seenKeys = new Set<string>()
+  for (const segment of mutation.partitioning) {
+    const name = isResolvedPartitionSegment(segment)
+      ? findEditorFieldById(state.fields, segment.fieldId)?.name
+      : segment.unresolvedName
+    if (name === undefined) {
+      continue
+    }
+    const { component } = segment
+    const raw = component === undefined ? name : `${name}:${component}`
+    if (checkPartitionSegment(defFields, raw) !== undefined) {
+      continue
+    }
+    const key = component ?? name
+    if (seenKeys.has(key)) {
+      findings.push({
+        name,
+        ...(component === undefined ? {} : { component }),
+        reason: "duplicate-key",
+      })
+    }
+    seenKeys.add(key)
+  }
+  return findings
+}
+
+/**
+ * Collects the `min` greater than `max` findings through the shared validator's
+ * validation-fit check, keeping only that kind (its path ends at the
+ * `validations` list), and keys each to the editor field that owns the bounds.
+ */
+function collectBoundsConflicts(
+  state: EditorState,
+  candidate: { fields: FieldDefinition[] }
+): BoundsConflictDiagnostic[] {
+  return collectValidationFitIssues(candidate)
+    .filter((issue) => issue.path.at(-1) === "validations")
+    .map((issue) => {
+      const field = resolveFieldByIndexPath(state, issue.path)
+      return {
+        message: issue.message,
+        ...(field === undefined ? {} : { fieldId: field.id }),
+      }
+    })
+}
+
+/**
  * The message for an enabled by-field partitioning with no segments chosen.
  */
 export const EMPTY_PARTITIONING_MESSAGE =
@@ -1001,10 +1091,12 @@ export function evaluate(
 
   const companionPartition = collectCompanionPartition(state, candidate.fields)
 
-  const unresolvedPartition = collectUnresolvedPartition(
-    state,
-    candidate.fields
-  )
+  const unresolvedPartition = [
+    ...collectUnresolvedPartition(state, candidate.fields),
+    ...collectDuplicatePartitionKeys(state, candidate.fields),
+  ]
+
+  const boundsConflict = collectBoundsConflicts(state, candidate)
 
   const validForExport =
     parsed.success &&
@@ -1017,7 +1109,8 @@ export function evaluate(
     autoFillPlacement.length === 0 &&
     autoFillMutation.length === 0 &&
     companionPartition.length === 0 &&
-    unresolvedPartition.length === 0
+    unresolvedPartition.length === 0 &&
+    boundsConflict.length === 0
 
   return {
     validForExport,
@@ -1032,6 +1125,7 @@ export function evaluate(
     autoFillMutation,
     companionPartition,
     unresolvedPartition,
+    boundsConflict,
   }
 }
 
