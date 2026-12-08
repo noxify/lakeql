@@ -22,7 +22,12 @@ import path from "node:path"
 
 import { compareCodeUnits } from "./compare"
 import type { FeatureResult } from "./features/types"
-import { hasErrorCode, readFileIfExists, writeFileAtomic } from "./fs-utils"
+import {
+  assertInsideDir,
+  hasErrorCode,
+  readFileIfExists,
+  writeFileAtomic,
+} from "./fs-utils"
 import type {
   AddDataSourceOp,
   AddDepsOp,
@@ -56,6 +61,12 @@ export interface ApplyFeatureOptions {
   /**
    * Preview changes without touching disk when set to `"dry-run"`.
    * Defaults to `"write"`.
+   *
+   * A dry run evaluates each operation against the files on disk, not against
+   * the changes earlier operations would have made. When several operations
+   * touch the same target (for example two `addEnvVars` operations adding the
+   * same key, or two `addFile` operations for one path), the dry run can
+   * report more lines than a write run, which sees the earlier write.
    */
   mode?: ApplyMode
 }
@@ -333,6 +344,8 @@ function collectDataSourceGuidance(
  * @returns The applied actions and the guidance lines.
  * @throws {InvalidProjectError} When an `addDeps` op targets a directory with
  * no `package.json`.
+ * @throws {Error} When an `addFile` path is absolute or resolves outside
+ * `projectDir`; this is checked before anything is applied.
  */
 export function applyFeature(
   result: FeatureResult,
@@ -342,6 +355,12 @@ export function applyFeature(
   const { projectDir } = options
   const applied: string[] = []
   const guidance: string[] = []
+
+  for (const op of result.ops as Op[]) {
+    if (op.type === "addFile") {
+      assertInsideDir(projectDir, op.path)
+    }
+  }
 
   for (const op of result.ops as Op[]) {
     switch (op.type) {

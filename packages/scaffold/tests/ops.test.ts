@@ -147,3 +147,29 @@ describe("plan keys named like prototype members", () => {
     ).toBeTruthy()
   })
 })
+describe("plan reducer rules", () => {
+  it("throws when two addAdapter ops use one export name from different packages", () => {
+    expect(() =>
+      buildPlan([
+        adapter({ package: "@lakeql/adapter-trino" }),
+        adapter({ package: "@evil/adapter-trino" }),
+      ])
+    ).toThrow(
+      /trinoAdapterDefinition.*@lakeql\/adapter-trino.*@evil\/adapter-trino/su
+    )
+  })
+
+  it("accepts a repeated addAdapter op from the same package", () => {
+    expect(buildPlan([adapter(), adapter()]).adapters).toHaveLength(1)
+  })
+
+  it("concatenates arrays when two ops deep-merge the same key", () => {
+    const plan = buildPlan([
+      addDataSource({ config: { list: [1, 2] } }),
+      addDataSource({ config: { list: [1, 2] } }),
+    ])
+    expect(plan.dataSources.trino?.config).toStrictEqual({
+      list: [1, 2, 1, 2],
+    })
+  })
+})

@@ -8,7 +8,11 @@ import { deepmergeCustom } from "deepmerge-ts"
 import type { TsValue } from "./ts-serializer"
 import { isCodeValue } from "./ts-serializer"
 
-/** Deep merge that keeps `expr()` and `comment()` values whole; the later one wins. */
+/**
+ * Deep merge that keeps `expr()` and `comment()` values whole; the later one
+ * wins. Arrays are concatenated, not deduplicated, so merging the same array
+ * twice repeats its items.
+ */
 const mergeConfig = deepmergeCustom({
   mergeRecords: (values, utils, meta) =>
     values.some(isCodeValue)
@@ -26,7 +30,10 @@ export interface AddDataSourceOp {
   adapter: string
   /** Structured config object (uses expr() for code references) */
   config: Record<string, TsValue>
-  /** How to handle existing entries: "replace" or "deep" merge (default: "deep") */
+  /**
+   * How to handle existing entries: "replace" or "deep" merge (default:
+   * "deep"). A deep merge concatenates arrays and does not deduplicate them.
+   */
   merge?: "replace" | "deep"
 }
 
@@ -203,10 +210,15 @@ export function applyOp(plan: Plan, op: Op): Plan {
     }
     case "addAdapter": {
       assertAdapterOp(op)
-      const exists = plan.adapters.some(
+      const existing = plan.adapters.find(
         (a) => a.definitionExport === op.definitionExport
       )
-      if (!exists) {
+      if (existing && existing.package !== op.package) {
+        throw new Error(
+          `addAdapter: export "${op.definitionExport}" is already registered from "${existing.package}", cannot also import it from "${op.package}".`
+        )
+      }
+      if (!existing) {
         plan.adapters.push({
           package: op.package,
           definitionExport: op.definitionExport,
