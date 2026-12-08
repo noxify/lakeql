@@ -238,7 +238,7 @@ export class TrinoClient {
    */
   async cancelQuery(queryId: string): Promise<void> {
     const response = await fetch(
-      `${this.host}:${this.port}/v1/query/${queryId}`,
+      `${this.host}:${this.port}/v1/query/${encodeURIComponent(queryId)}`,
       {
         method: "DELETE",
         headers: this.getHeaders(),

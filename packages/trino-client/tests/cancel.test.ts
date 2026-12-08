@@ -39,6 +39,22 @@ describe("cancel/abort behavior", () => {
     expect(receivedPath).toBe("/v1/query/abc-123")
   })
 
+  it("cancelQuery() percent-encodes the query id in the path", async () => {
+    const received: string[] = []
+
+    server.use(
+      http.delete(/\/v1\/query\/.*/u, ({ request }) => {
+        received.push(new URL(request.url).pathname)
+        return new HttpResponse(null, { status: 204 })
+      })
+    )
+
+    const client = createClient()
+    await client.cancelQuery("a/b?c")
+
+    expect(received).toStrictEqual(["/v1/query/a%2Fb%3Fc"])
+  })
+
   it("cancelQuery() does not throw on 404 (already cancelled)", async () => {
     server.use(
       http.delete(
