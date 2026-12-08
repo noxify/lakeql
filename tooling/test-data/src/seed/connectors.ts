@@ -17,6 +17,16 @@ function quoteLiteral(value: string): string {
   return `'${value.replaceAll("'", "''")}'`
 }
 
+/** Builds the `DROP TABLE IF EXISTS` statement with every path part quoted. */
+export function buildDropTableSql(props: {
+  catalog: string
+  schema: string
+  table: string
+}): string {
+  const { catalog, schema, table } = props
+  return `DROP TABLE IF EXISTS ${[catalog, schema, table].map(quoteIdentifier).join(".")}`
+}
+
 /**
  * Builds the `CREATE TABLE` statement for an external Parquet table.
  * Column types are trusted DDL text and are emitted unchanged.
@@ -94,7 +104,9 @@ export function createHiveSeedConnector(client: TrinoClient): SeedConnector {
       const s3Target = `${s3Prefix}data.parquet`
 
       // 1. Drop existing table
-      await client.dropTable({ catalog, schema, table })
+      await client.query({
+        sql: buildDropTableSql({ catalog, schema, table }),
+      })
 
       // 2. Delete existing data in MinIO prefix
       const existingKeys: string[] = []

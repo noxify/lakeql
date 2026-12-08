@@ -7,8 +7,6 @@ import { POST_RETRYABLE_STATUS_CODES, withRetry } from "./retry"
 import type { RetryConfig } from "./retry"
 import type {
   ColumnInfo,
-  CreateTableProps,
-  DropTableProps,
   GetColumnsProps,
   GetSchemasProps,
   GetTablesProps,
@@ -35,10 +33,7 @@ export type {
   ClientTypeSignature,
   ClientTypeSignatureParameter,
   Column,
-  ColumnDefinition,
   ColumnInfo,
-  CreateTableProps,
-  DropTableProps,
   ErrorLocation,
   FailureInfo,
   GetColumnsProps,
@@ -55,8 +50,6 @@ export type {
   Warning,
 } from "./types"
 
-const PROPERTY_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/u
-const COLUMN_TYPE_PATTERN = /^[A-Za-z][A-Za-z0-9_ (),]*$/u
 /** Quotes an identifier for Trino SQL, doubling embedded double quotes. */
 function quoteIdentifier(name: string): string {
   return `"${name.replaceAll('"', '""')}"`
@@ -332,67 +325,6 @@ export class TrinoClient {
       [name: string, type: string, extra: string, description: string]
     >({
       sql: `SHOW COLUMNS from ${quotePath(catalog, schema, table)}`,
-    })
-  }
-
-  /**
-   * Drops a table if it exists.
-   *
-   * @param catalog - The catalog containing the table
-   * @param schema - The schema containing the table
-   * @param table - The table name to drop
-   * @returns true if the statement executed successfully
-   */
-  async dropTable({ catalog, schema, table }: DropTableProps): Promise<void> {
-    await this.query({
-      sql: `DROP TABLE IF EXISTS ${quotePath(catalog, schema, table)}`,
-    })
-  }
-
-  /**
-   * Creates an external table with the given column definitions and storage properties.
-   *
-   * @param catalog - The catalog to create the table in
-   * @param schema - The schema to create the table in
-   * @param table - The table name
-   * @param columns - Array of column definitions (name + type pairs)
-   * @param properties - WITH clause properties (e.g., external_location, format)
-   * @param ifNotExists - Whether to use IF NOT EXISTS (default: true)
-   * @throws {TrinoClientError} If a property key is not a plain identifier or a
-   * column type is not a type expression. Neither can be quoted.
-   */
-  async createTable({
-    catalog,
-    schema,
-    table,
-    columns,
-    properties,
-    ifNotExists = true,
-  }: CreateTableProps): Promise<void> {
-    const columnDefs = columns
-      .map(({ name, type }) => {
-        if (!COLUMN_TYPE_PATTERN.test(type)) {
-          throw new TrinoClientError(`Invalid column type: ${type}`)
-        }
-        return `${quoteIdentifier(name)} ${type}`
-      })
-      .join(",\n  ")
-
-    const withClause = properties
-      ? `\nWITH (\n  ${Object.entries(properties)
-          .map(([key, value]) => {
-            if (!PROPERTY_KEY_PATTERN.test(key)) {
-              throw new TrinoClientError(`Invalid table property: ${key}`)
-            }
-            return `${key} = ${quoteLiteral(value)}`
-          })
-          .join(",\n  ")}\n)`
-      : ""
-
-    const ifNotExistsClause = ifNotExists ? "IF NOT EXISTS " : ""
-
-    await this.query({
-      sql: `CREATE TABLE ${ifNotExistsClause}${quotePath(catalog, schema, table)} (\n  ${columnDefs}\n)${withClause}`,
     })
   }
 

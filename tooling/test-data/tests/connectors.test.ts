@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   buildCreateTableSql,
+  buildDropTableSql,
   createHiveSeedConnector,
 } from "../src/seed/connectors"
 
@@ -66,5 +67,17 @@ describe(buildCreateTableSql, () => {
     expect(sql).toContain(
       `external_location = 's3a://b/a''; DROP SCHEMA x; --/'`
     )
+  })
+})
+
+describe(buildDropTableSql, () => {
+  it("quotes catalog, schema and table", () => {
+    expect(
+      buildDropTableSql({
+        catalog: "my-catalog",
+        schema: "s",
+        table: 'x"; DROP TABLE y; --',
+      })
+    ).toBe('DROP TABLE IF EXISTS "my-catalog"."s"."x""; DROP TABLE y; --"')
   })
 })

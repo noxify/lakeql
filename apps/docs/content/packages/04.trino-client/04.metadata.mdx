@@ -4,7 +4,7 @@ navTitle: Metadata
 description: Inspect catalogs, schemas, tables, and columns.
 ---
 
-The client exposes metadata helpers. Each one wraps the relevant Trino query and returns parsed results.
+The client exposes metadata helpers for schemas, tables, views, and columns. Each one wraps the matching Trino query and returns parsed results. Use them to explore a cluster or to check that a table exists before you query it.
 
 ```ts
 const schemas = await client.schemas({ catalog: "hive" })
@@ -13,6 +13,38 @@ const views = await client.views({ catalog: "hive", schema: "sales" })
 ```
 
 See [`schemas`](/docs/packages/trino-client/api-reference#trino-client-schemas), [`tables`](/docs/packages/trino-client/api-reference#trino-client-tables), and [`views`](/docs/packages/trino-client/api-reference#trino-client-views).
+
+## Catalogs
+
+The client has no helper for catalogs. Run `SHOW CATALOGS` with [`query`](/docs/packages/trino-client/api-reference#trino-client-query). Each row is a one-element array, so flatten the result:
+
+```ts
+const rows = await client.query<[string]>({ sql: "SHOW CATALOGS" })
+const catalogs = rows.flat()
+// → ["hive", "memory", "system", ...]
+```
+
+## Schemas
+
+`schemas` runs `SHOW SCHEMAS FROM <catalog>` and returns the schema names as strings. The list includes `information_schema`, because Trino adds it to every catalog. Filter it out when you show the list to users.
+
+```ts
+const schemas = await client.schemas({ catalog: "hive" })
+const userSchemas = schemas.filter((name) => name !== "information_schema")
+```
+
+An unknown catalog fails with a `TrinoQueryError` such as `Catalog 'warehouse' not found`.
+
+## Tables and Views
+
+`tables` returns the base tables of a schema. `views` returns its views. Both read `information_schema.tables` of the catalog, so a table never shows up in `views` and a view never shows up in `tables`.
+
+```ts
+const tables = await client.tables({ catalog: "hive", schema: "sales" })
+const views = await client.views({ catalog: "hive", schema: "sales" })
+```
+
+The schema is a filter on that query. A schema that does not exist returns an empty array instead of an error. Call `schemas` first when you need to tell "no tables" apart from "no such schema".
 
 ## Columns
 
@@ -25,11 +57,47 @@ const columns = await client.columns({
   table: "orders",
   asObject: true,
 })
-// → [{ name, type, extra, description }, ...]
+// → [
+//     { name: "name", type: "varchar", extra: "", description: "" },
+//     { name: "colours", type: "array(varchar)", extra: "", description: "" },
+//     ...
+//   ]
 ```
 
-<Note>
-  The client also exposes `createTable` and `dropTable` for managing external
-  tables. See the [API
-  reference](/docs/packages/trino-client/api-reference#trino-client-create-table).
-</Note>
+Without `asObject`, the same columns come back as tuples:
+
+```ts
+const columns = await client.columns({
+  catalog: "hive",
+  schema: "sales",
+  table: "orders",
+})
+// → [["name", "varchar", "", ""], ["colours", "array(varchar)", "", ""], ...]
+```
+
+`type` is the type as Trino reports it, in lowercase, for example `varchar`, `decimal(10,2)` or `array(varchar)`. `extra` and `description` are empty strings when the column has no partition info or comment.
+
+A table that does not exist fails with a `TrinoQueryError` that names the table.
+
+## Names With Special Characters
+
+The helpers quote every catalog, schema, and table name as a Trino identifier. Names with dashes, spaces, or double quotes, such as `my-catalog` or `order items`, work without extra escaping. Pass the name as it is stored in Trino.
+
+## Creating and Dropping Tables
+
+The client has no DDL helpers. Send `CREATE TABLE` and `DROP TABLE` statements with `query`, and quote the names yourself. Double each embedded double quote, because Trino ends an identifier at a single one:
+
+```ts
+function quoteIdentifier(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`
+}
+
+const path = ["hive", "sales", "orders"].map(quoteIdentifier).join(".")
+
+await client.query({ sql: `DROP TABLE IF EXISTS ${path}` })
+await client.query({
+  sql: `CREATE TABLE ${path} (${quoteIdentifier("id")} bigint, ${quoteIdentifier("status")} varchar)`,
+})
+```
+
+Quote string values such as `external_location` as SQL literals, and double each embedded single quote. Column types are SQL text and cannot be quoted. Do not build them from user input.
