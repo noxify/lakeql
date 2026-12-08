@@ -191,4 +191,38 @@ export default defineEndpoint({
     expect(source).toContain("order_id: {")
     expect(source).not.toContain('"order_id"')
   })
+
+  it("round-trips negative zero as a value, in an inline object and in an array", () => {
+    const source = printEndpointSource({
+      version: "2.0",
+      ...base,
+      fields: [
+        {
+          name: "score",
+          type: "Integer",
+          options: {
+            validations: [{ type: "min", value: -0 }],
+          },
+        },
+      ],
+    })
+    expect(source).toContain("-0")
+    const result = evaluate(source) as {
+      fields: { options: { validations: { value: number }[] } }[]
+    }
+    expect(
+      Object.is(result.fields[0]?.options.validations[0]?.value, -0)
+    ).toBeTruthy()
+  })
+
+  it("prints -0 in a primitive array and a primitive object", () => {
+    const source = printEndpointSource({
+      version: "2.0",
+      ...base,
+      fields: [{ name: "a", type: "Integer", options: { default: -0 } }],
+      extra: { list: [-0, 1], obj: { z: -0 } },
+    } as unknown as EndpointDefinitionFormat)
+    expect(source).toContain("[-0, 1]")
+    expect(source).toContain("{ z: -0 }")
+  })
 })

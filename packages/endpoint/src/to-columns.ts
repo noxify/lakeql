@@ -26,6 +26,10 @@ function mapValue(value: unknown, node: EndpointFieldNode): unknown {
  * input stay absent, so no key is created for an omitted optional field; keys
  * the field map does not know are dropped; scalar arrays pass through.
  *
+ * The field map includes the auto-fill companion columns (such as
+ * `created_at_year`), so a record that carries them keeps them. The server
+ * overwrites those columns on write, whatever value the record holds.
+ *
  * Run it after validating the record with its API keys.
  *
  * @param record - A record keyed by API names.

@@ -77,4 +77,28 @@ describe(toColumns, () => {
 
     expect(input).toStrictEqual({ shipping: { street_name: "Main Street" } })
   })
+
+  it("includes the auto-fill companions that endpointFieldMap derives", () => {
+    const autoFilled = defineEndpoint({
+      catalog: "hive",
+      schema: "analytics_sales",
+      tableName: "order_line_items",
+      fields: {
+        created_at: {
+          type: "DateTime",
+          options: { autoFill: "write_timestamp" },
+        },
+      },
+    })
+    expect(
+      toColumns(
+        { created_at: "t", created_at_year: 2025, created_at_month: 1 },
+        endpointFieldMap(autoFilled)
+      )
+    ).toStrictEqual({
+      created_at: "t",
+      created_at_year: 2025,
+      created_at_month: 1,
+    })
+  })
 })
