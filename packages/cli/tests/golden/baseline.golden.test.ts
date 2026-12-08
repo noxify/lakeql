@@ -91,7 +91,6 @@ const typeMapper: TypeMapper = {
       }
     }
   },
-  toEngineType: (primitiveType: PrimitiveType): string => primitiveType,
 }
 
 /** A table as `pull` produces it: sanitized names, raw columns. */

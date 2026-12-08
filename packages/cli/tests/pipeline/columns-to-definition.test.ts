@@ -39,7 +39,6 @@ function fakeTypeMapper(): TypeMapper {
         }
       }
     },
-    toEngineType: (primitiveType: PrimitiveType): string => primitiveType,
   }
 }
 

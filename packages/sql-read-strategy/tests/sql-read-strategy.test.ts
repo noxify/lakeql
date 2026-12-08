@@ -46,7 +46,6 @@ function fakeDataSource(adapter: AdapterName): DataSource {
     },
     typeMapper: {
       toPrimitiveType: () => "String",
-      toEngineType: (primitiveType) => primitiveType,
     },
     query: () => Promise.resolve([]),
     stream: () => Promise.resolve(noopStream()),

@@ -1,5 +1,5 @@
 /**
- * Trino type mapping between Trino SQL types and LakeQL primitive types.
+ * Trino type mapping from Trino SQL types to LakeQL primitive types.
  *
  * @module
  */
@@ -30,18 +30,7 @@ const TRINO_TO_PRIMITIVE: Record<string, PrimitiveType> = {
   "timestamp with time zone": "DateTime",
 }
 
-/** Maps LakeQL {@link PrimitiveType}s to Trino type strings. */
-const PRIMITIVE_TO_TRINO: Record<PrimitiveType, string> = {
-  String: "VARCHAR",
-  Integer: "BIGINT",
-  Float: "DOUBLE",
-  Boolean: "BOOLEAN",
-  Date: "DATE",
-  DateTime: "TIMESTAMP(3)",
-}
-
 /** Shared {@link TypeMapper} for Trino SQL types. */
 export const trinoTypeMapper = createTypeMapper({
   toPrimitive: TRINO_TO_PRIMITIVE,
-  toEngine: PRIMITIVE_TO_TRINO,
 })

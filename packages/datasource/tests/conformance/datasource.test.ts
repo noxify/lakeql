@@ -178,7 +178,6 @@ function createFakeDataSource(): DataSource {
     },
     typeMapper: {
       toPrimitiveType: () => "String",
-      toEngineType: (primitiveType) => primitiveType,
     },
     query: async () => [],
     stream: async () => emptyGenerator(),

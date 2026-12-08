@@ -14,7 +14,6 @@ export function makeStubDataSource(
     adapter: "trino",
     typeMapper: {
       toPrimitiveType: (): PrimitiveType => "String",
-      toEngineType: (primitiveType: PrimitiveType): string => primitiveType,
     },
     query: vi.fn(() => Promise.resolve([])),
     stream: vi.fn(),

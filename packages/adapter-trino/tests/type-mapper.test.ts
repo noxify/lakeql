@@ -48,25 +48,8 @@ describe("Trino type mapper", () => {
     })
   })
 
-  describe("toEngineType", () => {
-    it.each([
-      ["String", "VARCHAR"],
-      ["Integer", "BIGINT"],
-      ["Float", "DOUBLE"],
-      ["Boolean", "BOOLEAN"],
-      ["Date", "DATE"],
-      ["DateTime", "TIMESTAMP(3)"],
-    ] as [PrimitiveType, string][])(
-      "maps %s to %s",
-      (primitiveType, expected) => {
-        expect(mapper.toEngineType(primitiveType)).toBe(expected)
-      }
-    )
-  })
-
   it("exposes the TypeMapper methods", () => {
     expect(trinoTypeMapper.toPrimitiveType).toBeTypeOf("function")
-    expect(trinoTypeMapper.toEngineType).toBeTypeOf("function")
   })
 
   it.each(["constructor", "__proto__", "toString"])(
