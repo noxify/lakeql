@@ -69,6 +69,38 @@ describe("fabricDialect.likePatternCharacters", () => {
   })
 })
 
+describe("fabricDialect with control characters in a filter value", () => {
+  const fields = [{ column: "Notes", name: "notes", type: "String" as const }]
+
+  function compileEq(value: unknown) {
+    return generateQuery<Record<string, unknown>>({
+      catalog: "lake",
+      dialect: fabricDialect,
+      fields,
+      schema: "dbo",
+      selectFields: ["notes"],
+      sorting: [{ direction: "asc", field: "notes" }],
+      table: "t",
+      userQuery: { notes: value } as unknown as Where,
+    })
+  }
+
+  it("declares that it binds string values", () => {
+    expect(fabricDialect.bindsStringValues).toBeTruthy()
+  })
+
+  // Fabric stores and matches such values; the query binds them as
+  // parameters, so the SQL text never contains them.
+  it("binds a newline, a tab and NUL as parameters", () => {
+    const query = compileEq({ eq: "line1\nline2", in: ["a\tb", "c\u0000d"] })
+
+    expect(query.parameters).toStrictEqual(
+      expect.arrayContaining(["line1\nline2", "a\tb", "c\u0000d"])
+    )
+    expect([...query.sql].some((char) => char < " ")).toBeFalsy()
+  })
+})
+
 function compileList(options: Record<string, unknown>) {
   return generateQuery<Record<string, unknown>>({
     catalog: "lake",

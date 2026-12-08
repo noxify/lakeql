@@ -4,6 +4,7 @@ import type { CompiledQuery } from "kysely"
 import { describe, expect, it } from "vitest"
 
 import { generateQuery } from "../src"
+import type { QueryDialect } from "../src"
 import { testTrinoDialect } from "./test-dialect"
 
 interface DummyTableDefinition {
@@ -731,10 +732,13 @@ describe("Query Builder", () => {
 })
 
 /** Runs `generateQuery` and returns the error it throws, if any. */
-const rejected = (userQuery: Record<string, unknown>): unknown => {
+const rejected = (
+  userQuery: Record<string, unknown>,
+  dialect: QueryDialect = testTrinoDialect
+): unknown => {
   try {
     generateQuery<DummyTableDefinition>({
-      dialect: testTrinoDialect,
+      dialect,
       fields: plainFields,
       catalog: "hive",
       schema: "demo_sales",
@@ -838,6 +842,22 @@ describe("Query Builder column references", () => {
 
     it("accepts printable strings", () => {
       expect(rejected({ stringField: { eq: "plain ü" } })).toBeUndefined()
+    })
+
+    // A backend that binds values as parameters stores and matches such
+    // strings (Fabric probe: newlines in 7 of 43 string columns, and
+    // `eq` / `like` on such a value find the row).
+    it("keeps control characters when the dialect binds string values", () => {
+      const binding: QueryDialect = {
+        ...testTrinoDialect,
+        bindsStringValues: true,
+      }
+      expect(
+        rejected({ stringField: { eq: "line1\nline2" } }, binding)
+      ).toBeUndefined()
+      expect(
+        rejected({ stringField: { in: ["a\tb", "c\u0000d"] } }, binding)
+      ).toBeUndefined()
     })
   })
 })

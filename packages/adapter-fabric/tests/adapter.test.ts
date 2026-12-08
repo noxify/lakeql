@@ -1,4 +1,3 @@
-import { DataSourceValidationError } from "@lakeql/datasource"
 import type { FabricClient } from "@lakeql/fabric-client"
 import { describe, expect, it, vi } from "vitest"
 
@@ -46,18 +45,23 @@ describe(FabricDataSource, () => {
       ])
     })
 
-    it("rejects a string parameter with a control character", async () => {
+    // Values are bound as TDS parameters, so control characters are data, not
+    // SQL; Fabric accepts them and stores them (live probe on a Lakehouse).
+    it("forwards a string parameter with control characters unchanged", async () => {
       const { client, calls } = createFakeClient()
       const ds = new FabricDataSource(client, "fabric-source")
 
-      const result = ds.query({
-        sql: "SELECT 1 WHERE [a] = @1",
-        parameters: ["ok", "line1\nline2"],
+      await ds.query({
+        sql: "SELECT 1 WHERE [a] = @1 OR [b] = @2",
+        parameters: ["line1\nline2", "a\tb\u0000c"],
       })
 
-      await expect(result).rejects.toBeInstanceOf(DataSourceValidationError)
-      await expect(result).rejects.toThrow(/parameter 2/u)
-      expect(calls).toStrictEqual([])
+      expect(calls).toStrictEqual([
+        {
+          sql: "SELECT 1 WHERE [a] = @1 OR [b] = @2",
+          parameters: ["line1\nline2", "a\tb\u0000c"],
+        },
+      ])
     })
 
     it("accepts printable strings and non-string parameters", async () => {
