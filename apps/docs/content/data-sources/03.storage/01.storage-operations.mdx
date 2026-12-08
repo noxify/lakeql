@@ -16,7 +16,7 @@ Load-strategy semantics (whether to replace, append, or extend) live in the [wri
 
 ## Column types
 
-The table manager receives the table definition as `ManagedTableDefinition`. Its `columns` are `{ name, type }` entries where `name` is the real column and `type` is a `ColumnTypeNode`, a structured tree and not a SQL string. A node is one of:
+The table manager receives the table definition as `ManagedTableDefinition`. Its `columns` are `{ name, type }` entries where `name` is the real column and `type` is a `ColumnTypeNode`: a structured tree and not a SQL string. A node is one of:
 
 - a scalar from the closed set `VARCHAR`, `BIGINT`, `DOUBLE`, `BOOLEAN` and `TIMESTAMP(3)`,
 - an array of a node,

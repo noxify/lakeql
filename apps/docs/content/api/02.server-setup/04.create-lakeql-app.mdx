@@ -44,7 +44,7 @@ Every option [`defineApiConfig`](/docs/api/server-setup/define-config) accepts i
 Three options control the wrapper itself:
 
 - `project` — an already-loaded project from `loadConfig()`. When omitted, the wrapper calls `loadConfig()` itself.
-- `configDir` — the directory that holds `lakeql.config.*`, passed to `loadConfig()` as `cwd`. Defaults to the process's working directory and is ignored when `project` is set. The scaffolded entry file sets it to the directory above itself: that is the project root in development and `dist` in a build, where the config is bundled as `dist/lakeql.config.mjs`.
+- `configDir` — the directory that holds `lakeql.config.*`, passed to `loadConfig()` as `cwd`. Defaults to the process's working directory and is ignored when `project` is set. The scaffolded entry file sets it to its parent directory: that is the project root in development and `dist` in a build, where the config is bundled as `dist/lakeql.config.mjs`.
 - `handleSignals` — register `SIGTERM`/`SIGINT` handlers that close the runtime and exit. Defaults to `true`. Set to `false` to own the lifecycle yourself.
 
 ## Return Shape

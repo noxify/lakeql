@@ -73,7 +73,7 @@ The resolver that `lakeql-cli add fabric-obo` creates maps a failed token exchan
 
 | Error code | Meaning | Response |
 | --- | --- | --- |
-| `invalid_grant` | The user token is expired, invalid or revoked | 401 `UNAUTHENTICATED` |
+| `invalid_grant` | The user token is expired, invalid, or revoked | 401 `UNAUTHENTICATED` |
 | `interaction_required`, `consent_required` | The user has not consented to the delegated permissions | 403 `PERMISSION_DENIED` |
 | any other | A server problem, such as a wrong client secret | 500, masked |
 

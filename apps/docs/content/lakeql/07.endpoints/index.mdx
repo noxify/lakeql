@@ -11,7 +11,7 @@ An **endpoint** is the generated, typed surface for a single table. It is a quer
 
 [`pull`](/docs/cli/commands/pull) introspects a live table through its data source. It reads the columns, types, and nullability from the query engine and derives the field definitions for you. It's the fastest path when the data source is reachable at generation time.
 
-[`create-endpoint --from-file <definition>`](/docs/cli/commands/create-endpoint) generates from a hand-written definition instead, as JSON or as a [code file](/docs/lakeql/endpoints/code-first). Use it when you can't reach the data source at generation time, when you want an endpoint for data that isn't introspectable in the usual way, or when you want to keep the definition under version control and regenerate deterministically.
+[`create-endpoint --from-file <definition>`](/docs/cli/commands/create-endpoint) generates from a hand-written definition instead as JSON or as a [code file](/docs/lakeql/endpoints/code-first). Use it when you can't reach the data source at generation time, when you want an endpoint for data that isn't introspectable in the usual way, or when you want to keep the definition under version control and regenerate deterministically.
 
 Every folder either command generates holds an `endpoint.ts` with the definition, and no JSON files. The generated code imports it and derives the JSON Schema and the field map when it loads. The folder is output: `--from-file` only reads its input, then regenerates the folder. Keep hand-maintained definitions outside the generated folders.
 
