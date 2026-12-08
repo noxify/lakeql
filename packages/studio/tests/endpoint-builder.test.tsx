@@ -64,7 +64,7 @@ const validDefinition: EndpointDefinitionFormat = {
       fields: [{ name: "city", type: "String" }],
     },
   ],
-  mutation: { loadStrategy: "append", basePath: "/data" },
+  mutation: { loadStrategy: "append", basePath: "data" },
 }
 
 /** Builds a `File` carrying `contents` as the user's import selection. */

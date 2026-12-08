@@ -147,7 +147,7 @@ const unknownPartitionFieldDefinition = JSON.stringify({
   fields: [{ name: "region", type: "String" }],
   mutation: {
     loadStrategy: "append",
-    basePath: "/d",
+    basePath: "d",
     partitioning: "ghost",
   },
 })

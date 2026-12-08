@@ -12,7 +12,7 @@ import type { ApiRuntimeConfig } from "./config"
 import { assertEndpointSources } from "./endpoint-sources"
 import { env } from "./env"
 import { createErrorLoggingPlugin } from "./error-logging-plugin"
-import { entraIdIdentityResolver } from "./identity"
+import { entraIdIdentityResolver, unknownIdtyp } from "./identity"
 import { createRequestIdPlugin, requestIdsOf } from "./request-id"
 import { loadEndpointSources, loadSchema } from "./schema"
 
@@ -62,6 +62,29 @@ export async function createYogaServer(
     try {
       const currentUser = await resolveToken(request)
       const identity = currentUser ? await resolveIdentity(currentUser) : null
+      const idtyp =
+        currentUser && !options.identityResolver
+          ? unknownIdtyp(currentUser)
+          : undefined
+      if (idtyp !== undefined) {
+        // The claim value only, never the token: the request id finds the
+        // request, and the operator can add rules for the principal.
+        logger
+          .withMetadata(
+            Object.fromEntries(
+              Object.entries({
+                category: "auth",
+                reason: "unknown_idtyp",
+                idtyp,
+                requestId: ids?.requestId,
+                clientRequestId: ids?.clientRequestId,
+              }).filter(([, value]) => value !== undefined)
+            )
+          )
+          .warn(
+            "Token has an unknown idtyp claim and is treated as a service principal"
+          )
+      }
       return { currentUser, identity }
     } catch (error) {
       logger

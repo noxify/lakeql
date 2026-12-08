@@ -119,7 +119,7 @@ describe("persistence round-trip", () => {
           fields: [{ name: "city", type: "String" }],
         },
       ],
-      mutation: { loadStrategy: "append", basePath: "/d" },
+      mutation: { loadStrategy: "append", basePath: "d" },
     })
 
     const first = createPersistence({
@@ -140,7 +140,7 @@ describe("persistence round-trip", () => {
     const profile = defined(restored.fields[0])
     expect(profile.type).toBe("Object")
     expect(defined(defined(profile.fields)[0]).name).toBe("city")
-    expect(restored.mutation).toMatchObject({ enabled: true, basePath: "/d" })
+    expect(restored.mutation).toMatchObject({ enabled: true, basePath: "d" })
     second.dispose()
   })
 })

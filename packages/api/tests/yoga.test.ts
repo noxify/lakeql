@@ -193,3 +193,62 @@ describe("createYogaServer with a failing token resolver", () => {
     })
   })
 })
+
+async function run(token: Record<string, unknown>, requestIdHeader?: string) {
+  const warn = vi.fn()
+  let metadata: Record<string, unknown> = {}
+  const chain = {
+    withMetadata: (m: Record<string, unknown>) => {
+      metadata = m
+      return chain
+    },
+    warn,
+  }
+  mockCreateYoga.mockClear()
+  await createYogaServer(
+    chain as unknown as ReturnType<typeof createLogger>,
+    { tokenResolver: async () => token } as never
+  )
+  const [options] = mockCreateYoga.mock.calls.at(-1) as unknown as [
+    { plugins: { onRequest?: (args: unknown) => void }[] },
+  ]
+  const request = new Request("http://localhost", {
+    headers: requestIdHeader ? { "x-request-id": requestIdHeader } : {},
+  })
+  options.plugins[0]?.onRequest?.({ request })
+  const context = (await capturedOptions.context?.({ request })) as {
+    identity: { isServicePrincipal: boolean }
+    requestId: string
+  }
+  return { context, warn, metadata }
+}
+
+describe("createYogaServer with the default identity resolver", () => {
+  it("warns with the idtyp value and the request id for an unknown value", async () => {
+    const { context, warn, metadata } = await run({
+      idtyp: "device",
+      onpremsamaccountname: "u",
+      secret: "do-not-log",
+    })
+    expect(context.identity.isServicePrincipal).toBeTruthy()
+    expect(warn).toHaveBeenCalledOnce()
+    expect(metadata).toStrictEqual({
+      category: "auth",
+      reason: "unknown_idtyp",
+      idtyp: '"device"',
+      requestId: context.requestId,
+    })
+    expect(JSON.stringify([metadata, warn.mock.calls])).not.toContain(
+      "do-not-log"
+    )
+  })
+
+  it("does not warn for the documented values or an absent idtyp", async () => {
+    const runs = await Promise.all(
+      [{ idtyp: "user" }, { idtyp: "app" }, {}].map((token) => run(token))
+    )
+    for (const { warn } of runs) {
+      expect(warn).not.toHaveBeenCalled()
+    }
+  })
+})

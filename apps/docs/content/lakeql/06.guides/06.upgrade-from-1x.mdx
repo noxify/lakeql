@@ -74,7 +74,7 @@ A request without an authenticated user now gets HTTP 401 with the code `UNAUTHE
 
 Generated fields now enforce the documented [authorization model](/docs/api/authentication/authorization-model). A query needs a signed-in user and a passing read check, so a `Query` rule that does not match denies the read. A mutation needs a signed-in user and a matching `Mutation` rule, so writes without one are denied. Add `Mutation` rules for every user that writes. See [Permissions](/docs/api/authentication/permissions).
 
-If your project still has the 1.x mock token resolver in `src/auth.ts`, its user has no `idtyp` claim and counts as a service principal. Every read is then denied. Return `idtyp: "user"` and `preferred_username` next to `userName`, as the 2.0 template does.
+If your project still has the 1.x mock token resolver in `src/auth.ts`, its user has no `idtyp` claim and counts as a service principal. Every read is then denied. Return `idtyp: "user"` and `preferred_username` next to `userName`, as the 2.0 template does. The default Entra ID identity resolver fails closed on `idtyp`. A token is a human only when `idtyp` is exactly `"user"`, or when `idtyp` is absent and the token has an `onpremsamaccountname` claim. Every other value counts as a service principal, including `"App"`, `"device"` and an array. In 1.x such a token with an on-prem claim counted as a human. If your identity provider sends another `idtyp`, the API logs a warning with the value and the request id. Add rules for that principal or set your own `identityResolver`. See [identity resolution](/docs/api/authentication/jwt-authentication#identity-resolution).
 
 <Step>Bundle the config into the build</Step>
 
