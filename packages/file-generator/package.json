@@ -78,7 +78,7 @@
     "@lakeql/datasource": "workspace:*",
     "@lakeql/helpers": "workspace:*",
     "@lakeql/schema-generator": "workspace:*",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "typescript": "6.0.3"
   },
   "devDependencies": {

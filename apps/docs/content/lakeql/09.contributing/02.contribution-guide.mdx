@@ -119,6 +119,20 @@ pnpm format:fix
   Run `pnpm lint` and `pnpm format` before committing to catch issues early.
 </Note>
 
+### Prose Linting
+
+If you change pages under `apps/docs/content`, lint the prose with [Vale](https://vale.sh). Vale is not an npm dependency, so install it once on your machine (for example `brew install vale`). Then download the Google style package and run the check:
+
+```bash
+# Download the rule packages (first run only)
+pnpm --filter docs lint:prose:sync
+
+# Lint the docs content
+pnpm --filter docs lint:prose
+```
+
+The default run reports warnings and errors only. CI doesn't run Vale, so this check is local. See `apps/docs/.vale/README.md` for the rule setup.
+
 ## Commits
 
 Write clear, descriptive commit messages. Prefer the conventional commit format:
