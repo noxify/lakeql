@@ -1,14 +1,29 @@
-import multimatch from "multimatch"
-
 import { DEFAULT_DOCS_PATH } from "./docs-default"
 import type { TreeItem } from "./navigation"
 import { resolveHref } from "./resolve-href"
 
+function normalizePath(path: string): string {
+  return path.replace(/\/+$/u, "")
+}
+
+/**
+ * Reports whether any current path equals one of the check paths or sits below
+ * it. Paths are compared literally after dropping trailing slashes, and a
+ * descendant must continue at a segment boundary. A check path of `/` or an
+ * empty string matches only the root.
+ */
 export function isActive(
   currentPath: string | string[],
   checkPath: string | string[]
 ) {
-  return multimatch(currentPath, checkPath).length > 0
+  const currentPaths = [currentPath].flat().map(normalizePath)
+  const checkPaths = [checkPath].flat().map(normalizePath)
+  return currentPaths.some((candidate) =>
+    checkPaths.some(
+      (url) =>
+        candidate === url || (url !== "" && candidate.startsWith(`${url}/`))
+    )
+  )
 }
 
 export const current = ({
@@ -20,15 +35,10 @@ export const current = ({
 }) => {
   const pathnameCandidates = getPathnameCandidates(pathname)
   const paths = [item.url, ...collectChildUrls(item)]
-  const active = isActive(
+  return isActive(
     pathnameCandidates,
-    paths.flatMap((entryPath) => {
-      const resolvedUrl = resolveHref(entryPath)
-      return [resolvedUrl, `${resolvedUrl}/**`]
-    })
+    paths.map((entryPath) => resolveHref(entryPath))
   )
-
-  return active
 }
 
 function getPathnameCandidates(pathname: string): string[] {

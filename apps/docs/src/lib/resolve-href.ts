@@ -39,6 +39,13 @@ type NormalizedQuery = Record<
   | undefined
 >
 
+function safeDecode(text: string): string {
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return text
+  }
+}
 function parseSearchParams(search: string): Record<string, string | string[]> {
   const query: Record<string, string | string[]> = {}
   const searchParams = search.slice(1)
@@ -53,9 +60,9 @@ function parseSearchParams(search: string): Record<string, string | string[]> {
       continue
     }
 
-    const decodedKey = decodeURIComponent(key)
+    const decodedKey = safeDecode(key)
     const decodedValue = valueParts.length
-      ? decodeURIComponent(valueParts.join("="))
+      ? safeDecode(valueParts.join("="))
       : ""
     const existing = query[decodedKey]
     query[decodedKey] =
