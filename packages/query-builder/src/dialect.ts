@@ -27,6 +27,11 @@ export interface QueryDialect {
   /**
    * Wraps a column in the backend-specific timestamp-to-unix conversion
    * function. The column name is quoted by the dialect as one identifier.
+   *
+   * The expression must reach the response as a JavaScript number of seconds
+   * since 1970-01-01 (fractions allowed): the response transformer rejects
+   * any other type. A driver may return a 64-bit integer as a string, so the
+   * expression should yield a floating-point or decimal value.
    */
   toUnixTimestamp: (column: string) => RawBuilder<unknown>
   /**
