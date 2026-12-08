@@ -22,6 +22,7 @@ minimumReleaseAgeExclude:
   - framer-motion@15.0.2
   - motion-dom@15.0.2
   - motion@15.0.2
+  - hono@5.0.0
 overrides:
   # Security fixes for transitive dependencies. Only the entries still
   # load-bearing are kept — verified with `pnpm dlx pnpm-override-prune`, which
