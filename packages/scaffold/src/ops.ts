@@ -63,6 +63,21 @@ export interface AddAdapterOp {
   definitionExport: string
 }
 
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/u
+// eslint-disable-next-line no-control-regex
+const UNSAFE_PACKAGE = /["'`\\\u0000-\u001F\u007F]/u
+function assertAdapterOp(op: AddAdapterOp): void {
+  if (!IDENTIFIER.test(op.definitionExport)) {
+    throw new Error(
+      `addAdapter: definitionExport ${JSON.stringify(op.definitionExport)} is not a valid JavaScript identifier.`
+    )
+  }
+  if (op.package === "" || UNSAFE_PACKAGE.test(op.package)) {
+    throw new Error(
+      `addAdapter: package ${JSON.stringify(op.package)} must not be empty or contain quotes, backslashes or control characters.`
+    )
+  }
+}
 export type Op =
   | AddDataSourceOp
   | AddEnvVarsOp
@@ -178,6 +193,7 @@ export function applyOp(plan: Plan, op: Op): Plan {
       break
     }
     case "addAdapter": {
+      assertAdapterOp(op)
       const exists = plan.adapters.some(
         (a) => a.definitionExport === op.definitionExport
       )
