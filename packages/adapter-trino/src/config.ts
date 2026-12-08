@@ -53,6 +53,12 @@ export interface TrinoConnectionConfig {
   retry?: RetryConfig
   /** Default query timeout in milliseconds. */
   timeout?: number
+  /**
+   * Origins, besides the one built from `host` and `port`, that a `nextUri`
+   * from the coordinator may point to. Forwarded unchanged to the Trino
+   * client.
+   */
+  allowNextUriOrigins?: string[]
 }
 
 function assertNonEmptyString(
@@ -83,6 +89,24 @@ function assertHttpHost(host: string): void {
 function assertRetryNumber(value: unknown, field: string): void {
   if (value !== undefined && typeof value !== "number") {
     throw new Error(`Invalid Trino config: "retry.${field}" must be a number`)
+  }
+}
+function assertAllowNextUriOrigins(value: unknown): void {
+  if (!Array.isArray(value)) {
+    throw new TypeError(
+      'Invalid Trino config: "allowNextUriOrigins" must be an array of origins'
+    )
+  }
+  for (const entry of value) {
+    if (
+      typeof entry !== "string" ||
+      !/^https?:\/\//iu.test(entry) ||
+      !URL.canParse(entry)
+    ) {
+      throw new Error(
+        'Invalid Trino config: "allowNextUriOrigins" entries must be http:// or https:// origins'
+      )
+    }
   }
 }
 function assertRetryConfig(retry: unknown): void {
@@ -377,5 +401,8 @@ export function validateTrinoConfig(
 
   if (config.retry !== undefined) {
     assertRetryConfig(config.retry)
+  }
+  if (config.allowNextUriOrigins !== undefined) {
+    assertAllowNextUriOrigins(config.allowNextUriOrigins)
   }
 }

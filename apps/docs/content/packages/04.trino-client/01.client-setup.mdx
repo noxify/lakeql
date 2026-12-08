@@ -34,7 +34,8 @@ auth: { type: "bearer", token: "..." }
 - `schema` — a default schema, sent as the `X-Trino-Schema` header.
 - `source` — a source identifier (`X-Trino-Source`); defaults to `"nodejs"`.
 - `timeout` — a default per-query timeout in milliseconds.
-- `retry` — retry configuration (see [`RetryConfig`](/docs/packages/trino-client/api-reference#retry-config)).
+- `retry` — retry configuration (see [`RetryConfig`](/docs/packages/trino-client/api-reference#retry-config) and [Retries](#retries)).
+- `allowNextUriOrigins` — a list of extra origins a `nextUri` may point to (see [Follow nextUri Behind a Proxy](#follow-next-uri-behind-a-proxy)).
 
 ```ts
 const client = new TrinoClient({
@@ -46,3 +47,38 @@ const client = new TrinoClient({
   retry: { maxRetries: 3 },
 })
 ```
+
+## Follow nextUri Behind a Proxy
+
+Trino answers a statement with a `nextUri` that the client requests next, once per result page. Every such request carries your `Authorization` header. The client therefore follows a `nextUri` only when its origin (scheme, host and port) equals the origin built from `host` and `port`. Any other origin throws a `TrinoClientError` before a request is sent. The message names the `allowNextUriOrigins` option. A proxy in front of the coordinator can trigger this. The coordinator builds `nextUri` from its own address, so it may return an internal host while your client talks to the public one. List that origin to follow it:
+
+```ts
+const client = new TrinoClient({
+  host: "https://trino.example.com",
+  port: 443,
+  catalog: "hive",
+  auth: { type: "bearer", token: "..." },
+  // The coordinator returns http://trino-internal:8080/v1/statement/... in nextUri
+  allowNextUriOrigins: ["http://trino-internal:8080"],
+})
+```
+
+Each entry is an `http` or `https` origin. A path is ignored, and the scheme and port must match exactly. An entry that is not an origin throws a `TrinoClientError` when the client is created. List only hosts you control, because the client sends your credentials to each of them. Where possible, configure the coordinator to return the public address instead (for Trino, `http-server.process-forwarded=true` with the proxy's forwarded headers).
+
+## Retries
+
+The client retries a failed request with exponential backoff, as set by `retry`. The status codes that trigger a retry depend on the request:
+
+- The initial `POST /v1/statement` is retried on 429 and 503 only.
+- A `GET` of a `nextUri` is retried on 429, 500, 502, 503 and 504.
+- Network errors are retried for both requests.
+
+A 500, 502 or 504 on the initial `POST` can arrive after Trino accepted the statement. Retrying it could run an `INSERT` twice, so the client throws instead.
+
+<Warning title="503 behind a proxy">
+  A proxy or load balancer can answer 503 after it has passed the statement to
+  the coordinator, for example when the connection drops while the statement
+  runs. The client retries that `POST`, so a statement that is not idempotent
+  can run twice. If a proxy in your setup answers 503 this way, set `retry` to
+  `{ maxRetries: 0 }` for clients that run writes.
+</Warning>

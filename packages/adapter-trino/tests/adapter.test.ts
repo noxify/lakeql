@@ -2275,6 +2275,39 @@ describe("Write strategy construction and validation", () => {
   })
 
   /**
+   * `allowNextUriOrigins` from the config reaches the Trino client.
+   */
+  it("createDataSource() forwards allowNextUriOrigins to the client", async () => {
+    const internal = "http://trino-internal.tld:8080"
+    const page = (body: Record<string, unknown>) =>
+      Response.json({ id: "q1", ...body })
+    const fetchMock = vi.fn(async (url: string | URL | Request) =>
+      String(url).endsWith("/v1/statement")
+        ? page({ nextUri: `${internal}/v1/statement/q1/1` })
+        : page({ data: [["ok"]] })
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    try {
+      const allowed = trinoAdapterFactory.createDataSource(
+        validConfig({ allowNextUriOrigins: [internal] }),
+        "analytics"
+      )
+      await expect(
+        getClient(allowed as TrinoDataSource).query({ sql: "SELECT 1" })
+      ).resolves.toStrictEqual([["ok"]])
+      const denied = trinoAdapterFactory.createDataSource(
+        validConfig(),
+        "analytics"
+      )
+      await expect(
+        getClient(denied as TrinoDataSource).query({ sql: "SELECT 1" })
+      ).rejects.toThrow(/allowNextUriOrigins/u)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  /**
    * The write strategy requires a Files instance in writeConfig.
    * Passing undefined writeConfig throws during construction.
    */

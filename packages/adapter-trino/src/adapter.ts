@@ -710,6 +710,7 @@ export const trinoAdapterFactory: AdapterFactory = {
       source?: string
       retry?: Record<string, unknown>
       timeout?: number
+      allowNextUriOrigins?: string[]
     } = {
       host: config.host,
       port: config.port,
@@ -730,6 +731,9 @@ export const trinoAdapterFactory: AdapterFactory = {
       clientProps.timeout = config.timeout
     }
 
+    if (config.allowNextUriOrigins !== undefined) {
+      clientProps.allowNextUriOrigins = config.allowNextUriOrigins
+    }
     const client = new TrinoClient(clientProps)
     return new TrinoDataSource(client, name)
   },

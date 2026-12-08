@@ -102,6 +102,13 @@ create-app 2.0 rejects input that 1.x accepted. See [Input rules](/docs/lakeql/c
 - `--local ""` fails.
 - When the npm lookup for a dependency version fails, the dependency is `*` and create-app prints a warning.
 
+## Changes in the Trino Client
+
+These changes affect every Trino data source and every direct `TrinoClient` user.
+
+- A `nextUri` on another origin than `host` and `port` throws a `TrinoClientError`. 1.x followed it and sent the credentials along. If your coordinator sits behind a proxy and returns an internal host in `nextUri`, queries now fail with a message that names `allowNextUriOrigins`. Add that origin to the new `allowNextUriOrigins` list, in the data source `connection` or in the `TrinoClient` options. See [Follow nextUri Behind a Proxy](/docs/packages/trino-client/client-setup#follow-next-uri-behind-a-proxy).
+- The initial statement request is retried on 429 and 503 only. It was also retried on 500, 502 and 504. Requests for further result pages keep all five codes. A transient 500, 502 or 504 on the first request now fails the query instead of running it again. See [Retries](/docs/packages/trino-client/client-setup#retries).
+
 ## Changes for Adapter Authors and Package Users
 
 These changes affect code that imports package exports directly. A generated project does not need them.

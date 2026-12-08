@@ -509,4 +509,23 @@ describe("Trino config input checks", () => {
       })
     ).not.toThrow()
   })
+
+  it.each([
+    "http://proxy.tld",
+    ["ftp://proxy.tld"],
+    ["not a url"],
+    [42],
+    [null],
+  ])("rejects allowNextUriOrigins %j", (allowNextUriOrigins) => {
+    expect(configWith({ allowNextUriOrigins })).toThrow(/allowNextUriOrigins/u)
+  })
+
+  it("accepts a list of http and https origins", () => {
+    expect(() =>
+      validateTrinoConfig({
+        ...base,
+        allowNextUriOrigins: ["http://trino-internal:8080", "https://a.tld"],
+      })
+    ).not.toThrow()
+  })
 })
