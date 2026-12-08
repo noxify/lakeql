@@ -42,3 +42,5 @@ controller.abort()
 ```
 
 The client tracks in-flight queries. Manage them with [`cancelQuery`](/docs/packages/trino-client/api-reference#trino-client-cancel-query), [`cancelAllQueries`](/docs/packages/trino-client/api-reference#trino-client-cancel-all-queries), and [`getActiveQueries`](/docs/packages/trino-client/api-reference#trino-client-get-active-queries). An aborted query throws a `TrinoCancellationError`.
+
+Calling `abort()` also cancels the query on Trino, so it does not keep running on the cluster. If you call it before Trino accepted the statement, there is no query to cancel.

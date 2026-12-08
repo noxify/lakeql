@@ -1,4 +1,5 @@
 import { http, HttpResponse } from "msw/http"
+import type { SetupServer } from "msw/node"
 
 import type { QueryResult, Stats, TrinoClientProps } from "../src"
 import { State, TrinoClient } from "../src"
@@ -176,4 +177,66 @@ export function statementWithDataHandlers() {
       } satisfies QueryResult)
     ),
   ]
+}
+
+export function wait(ms: number): Promise<void> {
+  // eslint-disable-next-line promise/avoid-new
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+}
+
+/**
+ * Registers a query `q1` on `server` whose result spans `pages` pages, each
+ * served after `pageDelay` ms, and records the requests it receives.
+ */
+export function pagedQuery(
+  server: SetupServer,
+  {
+    pages,
+    pageDelay,
+    postDelay = 0,
+  }: {
+    pages: number
+    pageDelay: number
+    postDelay?: number
+  }
+) {
+  const calls = { post: 0, get: 0, deleted: [] as string[] }
+  server.use(
+    http.post(`${mockUrl}/v1/statement`, async () => {
+      calls.post += 1
+      await wait(postDelay)
+      return HttpResponse.json({
+        id: "q1",
+        infoUri: `${mockUrl}/ui/query.html?q1`,
+        nextUri: `${mockUrl}/v1/statement/q1/1`,
+        stats: baseStats,
+        warnings: [],
+      } satisfies QueryResult)
+    }),
+    http.get(`${mockUrl}/v1/statement/q1/:page`, async ({ params }) => {
+      calls.get += 1
+      await wait(pageDelay)
+      const page = Number(params["page"])
+      return HttpResponse.json({
+        id: "q1",
+        infoUri: `${mockUrl}/ui/query.html?q1`,
+        ...(page < pages
+          ? { nextUri: `${mockUrl}/v1/statement/q1/${page + 1}` }
+          : {}),
+        data: [[`page${page}`]],
+        stats: {
+          ...baseStats,
+          state: page < pages ? State.RUNNING : State.FINISHED,
+        },
+        warnings: [],
+      } satisfies QueryResult)
+    }),
+    http.delete(`${mockUrl}/v1/query/:queryId`, ({ params }) => {
+      calls.deleted.push(params["queryId"] as string)
+      return new HttpResponse(null, { status: 204 })
+    })
+  )
+  return calls
 }
