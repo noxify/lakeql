@@ -51,3 +51,43 @@ describe("serializeTs with a __proto__ key", () => {
     expect(Object.getOwnPropertyDescriptor(back, "__proto__")?.value).toBe(1)
   })
 })
+describe("serializeTs with data shaped like an expression or comment", () => {
+  it("prints plain data with an `__type: expr` key as an object", () => {
+    expect(serializeTs({ __type: "expr", code: "evil()" })).toBe(
+      ["{", '  __type: "expr",', '  code: "evil()",', "}"].join("\n")
+    )
+  })
+
+  it("prints plain data with an `__type: comment` key as an object", () => {
+    expect(serializeTs({ __type: "comment", lines: ["x"] })).toBe(
+      ["{", '  __type: "comment",', "  lines: [", '    "x",', "  ],", "}"].join(
+        "\n"
+      )
+    )
+  })
+
+  it("still prints values made by expr() as code", () => {
+    expect(serializeTs({ a: expr("env.A") })).toBe(
+      ["{", "  a: env.A,", "}"].join("\n")
+    )
+  })
+
+  it("prefixes every part of a multi-line comment line with //", () => {
+    const out = serializeTs({
+      a: 1,
+      z: comment(["first\nsecond", "third\r\nfourth"]),
+    })
+    expect(out).toBe(
+      [
+        "{",
+        "  a: 1,",
+        "  // first",
+        "  // second",
+        "  // third",
+        "  // fourth",
+        "}",
+      ].join("\n")
+    )
+    expect(() => new vm.Script(`(${out})`)).not.toThrow()
+  })
+})

@@ -122,7 +122,7 @@ export function generateLakeqlConfig(plan: Plan): string {
     .toSorted((a, b) => compareCodeUnits(a.package, b.package))
     .map(
       ({ definitionExport, package: pkg }) =>
-        `import { ${definitionExport} } from "${pkg}"`
+        `import { ${definitionExport} } from ${JSON.stringify(pkg)}`
     )
 
   // `adapters: [...]` referencing the imported definitions, inline and

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest"
 
 import type { Op } from "../src/ops"
 import { buildPlan } from "../src/ops"
-import { expr } from "../src/ts-serializer"
+import type { TsValue } from "../src/ts-serializer"
+import { expr, serializeTs } from "../src/ts-serializer"
 
 function addDataSource(overrides: Partial<Op> = {}): Op {
   return {
@@ -54,6 +55,62 @@ describe("applyOp addDataSource", () => {
   })
 })
 
+function adapter(overrides: Record<string, string> = {}): Op {
+  return {
+    type: "addAdapter",
+    package: "@lakeql/adapter-trino",
+    definitionExport: "trinoAdapterDefinition",
+    ...overrides,
+  } as Op
+}
+
+describe("applyOp addAdapter", () => {
+  it("accepts a valid package and export", () => {
+    expect(buildPlan([adapter()]).adapters).toStrictEqual([
+      {
+        package: "@lakeql/adapter-trino",
+        definitionExport: "trinoAdapterDefinition",
+      },
+    ])
+  })
+
+  it.each(['a"; evil(); "', "a\nb", "a\\b`c"])(
+    "throws for the package %j",
+    (pkg) => {
+      expect(() => buildPlan([adapter({ package: pkg })])).toThrow(/package/u)
+    }
+  )
+
+  it.each(["a-b", "1a", "a; evil()", "", "a b"])(
+    "throws for the definition export %j",
+    (name) => {
+      expect(() => buildPlan([adapter({ definitionExport: name })])).toThrow(
+        /definitionExport/u
+      )
+    }
+  )
+})
+describe("config merge keeps expressions as code", () => {
+  it("keeps expr() values when two ops merge the same object", () => {
+    const plan = buildPlan([
+      addDataSource({ config: { o: { host: expr("env.A") } } }),
+      addDataSource({ config: { o: { port: expr("env.B") } } }),
+    ])
+    const out = serializeTs(plan.dataSources.trino?.config as TsValue)
+    expect(out).toContain("host: env.A,")
+    expect(out).toContain("port: env.B,")
+  })
+
+  it("lets the later expr() win when two ops set the same key", () => {
+    const plan = buildPlan([
+      addDataSource({ config: { o: { host: expr("env.A") } } }),
+      addDataSource({ config: { o: { host: expr("env.B") } } }),
+    ])
+    const out = serializeTs(plan.dataSources.trino?.config as TsValue)
+    expect(out).toContain("host: env.B,")
+    expect(out).not.toContain("__type")
+  })
+})
 const own = (json: string): Record<string, string> => JSON.parse(json)
 
 describe("plan keys named like prototype members", () => {

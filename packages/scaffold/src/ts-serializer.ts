@@ -6,13 +6,25 @@ import { compareCodeUnits } from "./compare"
  * without wrapping them in quotes.
  */
 
+/**
+ * Values made by `expr()` and `comment()`. Plain data that merely has a
+ * `__type` key is not in this set and serializes as data.
+ */
+const codeValues = new WeakSet<object>()
+
+/** True for a value made by `expr()` or `comment()`. Not part of the public API. */
+export function isCodeValue(value: unknown): boolean {
+  return typeof value === "object" && value !== null && codeValues.has(value)
+}
 export interface TsExpr {
   __type: "expr"
   code: string
 }
 
 export function expr(code: string): TsExpr {
-  return { __type: "expr", code }
+  const value: TsExpr = { __type: "expr", code }
+  codeValues.add(value)
+  return value
 }
 
 /**
@@ -32,7 +44,9 @@ export interface TsComment {
  * @returns A value that serializes to the comment lines.
  */
 export function comment(lines: string[]): TsComment {
-  return { __type: "comment", lines }
+  const value: TsComment = { __type: "comment", lines }
+  codeValues.add(value)
+  return value
 }
 
 type Primitive = string | number | boolean | null | TsExpr | TsComment
@@ -40,18 +54,18 @@ export type TsValue = Primitive | TsValue[] | { [k: string]: TsValue }
 
 function isExpr(value: unknown): value is TsExpr {
   return (
-    value !== null &&
     typeof value === "object" &&
-    "__type" in value &&
+    value !== null &&
+    codeValues.has(value) &&
     (value as TsExpr).__type === "expr"
   )
 }
 
 function isComment(value: unknown): value is TsComment {
   return (
-    value !== null &&
     typeof value === "object" &&
-    "__type" in value &&
+    value !== null &&
+    codeValues.has(value) &&
     (value as TsComment).__type === "comment"
   )
 }
@@ -59,6 +73,7 @@ function isComment(value: unknown): value is TsComment {
 /** Renders comment lines at the given indentation, without a trailing comma. */
 function printComment(value: TsComment, padding: string): string {
   return value.lines
+    .flatMap((line) => line.split(/\r?\n/u))
     .map((line) => (line === "" ? `${padding}//` : `${padding}// ${line}`))
     .join("\n")
 }
