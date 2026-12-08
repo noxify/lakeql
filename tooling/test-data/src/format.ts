@@ -62,3 +62,27 @@ export function formatCsv(columns: string[], rows: unknown[][]): string {
   ]
   return lines.join("\n")
 }
+
+/**
+ * Renders rows as a JSON array of objects keyed by column name.
+ *
+ * @param columns - The column names, in row order.
+ * @param rows - The result rows.
+ * @returns The pretty-printed JSON text.
+ * @throws {Error} When two columns share a name, because an object cannot hold both.
+ */
+export function formatJson(columns: string[], rows: unknown[][]): string {
+  const seen = new Set<string>()
+  for (const col of columns) {
+    if (seen.has(col)) {
+      throw new Error(
+        `Duplicate column name "${col}" cannot be shown as JSON. Alias one of the columns.`
+      )
+    }
+    seen.add(col)
+  }
+  const objects = rows.map((row) =>
+    Object.fromEntries(columns.map((col, i) => [col, row[i]]))
+  )
+  return JSON.stringify(objects, null, 2)
+}

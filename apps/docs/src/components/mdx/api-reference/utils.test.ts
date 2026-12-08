@@ -1,9 +1,9 @@
 import fs from "node:fs"
 import path from "node:path"
 
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
-import { resolvePackagePath } from "./utils"
+import { extractSeeLinks, resolvePackagePath } from "./utils"
 
 // Pins the cwd-independence of the package-path resolver. `resolvePackagePath`
 // must point at the real in-repo `packages/<file>.ts` no matter what the
@@ -21,5 +21,29 @@ describe("package path resolution", () => {
       "/packages/config/src/index.ts"
     )
     expect(fs.existsSync(resolved)).toBeTruthy()
+  })
+})
+
+describe(extractSeeLinks, () => {
+  it("skips a plain @see URL that does not parse and warns with the tag text", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const result = extractSeeLinks([
+      { name: "see", text: "https://[" },
+      { name: "see", text: "https://example.com/docs/page.html" },
+    ])
+    expect(result).toStrictEqual([
+      { url: "https://example.com/docs/page.html", label: "page" },
+    ])
+    expect(warn).toHaveBeenCalledOnce()
+    expect(String(warn.mock.calls[0]?.[0])).toContain("https://[")
+    warn.mockRestore()
+  })
+
+  it("returns undefined when every @see URL is invalid", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    expect(
+      extractSeeLinks([{ name: "see", text: "https://[" }])
+    ).toBeUndefined()
+    warn.mockRestore()
   })
 })

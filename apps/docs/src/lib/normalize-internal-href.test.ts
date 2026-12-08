@@ -19,8 +19,20 @@ describe(normalizeInternalHref, () => {
     expect(normalizeInternalHref("/docs/a?q=1#h")).toBe("/docs/a/?q=1#h")
   })
 
-  it("leaves a dotted last segment alone", () => {
-    expect(normalizeInternalHref("/docs/v1.2")).toBe("/docs/v1.2")
+  it("adds the slash to a dotted last segment whose suffix is only digits", () => {
+    expect(normalizeInternalHref("/docs/v1.2")).toBe("/docs/v1.2/")
+    expect(normalizeInternalHref("/docs/v1.2?q=1#h")).toBe("/docs/v1.2/?q=1#h")
+  })
+
+  it("leaves real file links alone", () => {
+    for (const href of [
+      "/a/logo.png",
+      "/a/doc.pdf",
+      "/a/v1.2.json",
+      "/a/b.7z",
+    ]) {
+      expect(normalizeInternalHref(href)).toBe(href)
+    }
   })
 
   it("leaves absolute URLs alone", () => {
