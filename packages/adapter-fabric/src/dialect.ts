@@ -2,7 +2,7 @@
  * Fabric-specific {@link QueryDialect} implementation using Kysely components.
  *
  * Provides T-SQL–specific SQL generation hooks: MSSQL-compatible Kysely
- * components for query compilation, `DATEDIFF(SECOND, ...)` for date
+ * components for query compilation, `DATEDIFF_BIG(SECOND, ...)` for date
  * conversion, `OFFSET/FETCH` for pagination, and bracket-quoted
  * identifier quoting.
  *
@@ -33,7 +33,7 @@ export const fabricDialect: QueryDialect = {
   createQueryCompiler: () => new MssqlQueryCompiler(),
   createIntrospector: (db) => new MssqlIntrospector(db),
   toUnixTimestamp: (column) =>
-    sql`DATEDIFF(SECOND, '1970-01-01', ${sql.id(column)})`,
+    sql`DATEDIFF_BIG(SECOND, '1970-01-01', ${sql.id(column)})`,
   // T-SQL allows one OFFSET clause and FETCH needs it. From the second page
   // on, `generateQuery` already adds the bound `offset @n rows`, so only the
   // first page writes `OFFSET 0 ROWS` here.
