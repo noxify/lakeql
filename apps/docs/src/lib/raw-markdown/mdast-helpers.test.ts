@@ -1,7 +1,34 @@
 import type { Table } from "mdast"
+import type { MdxJsxFlowElement } from "mdast-util-mdx-jsx"
 import { describe, expect, it } from "vitest"
 
-import { parseMarkdownFragment, tableCell } from "./mdast-helpers"
+import {
+  parseMarkdownFragment,
+  readStringAttrs,
+  tableCell,
+} from "./mdast-helpers"
+
+describe(readStringAttrs, () => {
+  it("keeps every string attribute as an own key, also __proto__", () => {
+    const node = {
+      type: "mdxJsxFlowElement",
+      name: "Foo",
+      attributes: [
+        { type: "mdxJsxAttribute", name: "__proto__", value: "x" },
+        { type: "mdxJsxAttribute", name: "constructor", value: "y" },
+        { type: "mdxJsxAttribute", name: "a", value: "1" },
+        { type: "mdxJsxAttribute", name: "flag", value: null },
+      ],
+      children: [],
+    } as unknown as MdxJsxFlowElement
+
+    const attrs = readStringAttrs(node)
+
+    expect(Object.keys(attrs)).toStrictEqual(["__proto__", "constructor", "a"])
+    expect(Object.getPrototypeOf(attrs)).toBe(Object.prototype)
+    expect(Object.getOwnPropertyDescriptor(attrs, "__proto__")?.value).toBe("x")
+  })
+})
 
 function parseBodyRow(cell: string) {
   const tree = parseMarkdownFragment(

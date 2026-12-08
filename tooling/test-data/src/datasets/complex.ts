@@ -4,6 +4,7 @@ import { faker } from "@faker-js/faker"
 import { parquetWriteFile } from "hyparquet-writer"
 
 import { jsonSchemaToHyparquetSchema } from "../helpers.js"
+import type { JsonSchema } from "../helpers.js"
 import type { ColumnDefinition } from "../seed/config"
 
 /**
@@ -16,7 +17,11 @@ export const complexColumns: ColumnDefinition[] = [
   { name: "stock", type: "ARRAY(ROW(price DOUBLE, quantity BIGINT))" },
 ]
 
-const complexSchema = jsonSchemaToHyparquetSchema({
+/**
+ * JSON Schema of the complex dataset. The Parquet schema is built from it, and
+ * a test checks it against the Trino column definitions above.
+ */
+export const complexJsonSchema: JsonSchema = {
   type: "object",
   properties: {
     name: { type: "string" },
@@ -37,7 +42,9 @@ const complexSchema = jsonSchemaToHyparquetSchema({
     },
   },
   required: ["name"],
-})
+}
+
+const complexSchema = jsonSchemaToHyparquetSchema(complexJsonSchema)
 
 /**
  * Generates the complex dataset (orders with nested arrays) as a Parquet file on disk.

@@ -20,7 +20,7 @@ export type MdxJsxElement = MdxJsxFlowElement | MdxJsxTextElement
  * values the renderers cannot interpret.
  */
 export function readStringAttrs(node: MdxJsxElement): Record<string, string> {
-  const result: Record<string, string> = {}
+  const entries: [string, string][] = []
 
   for (const attr of node.attributes) {
     if (attr.type !== "mdxJsxAttribute") {
@@ -28,9 +28,14 @@ export function readStringAttrs(node: MdxJsxElement): Record<string, string> {
     }
 
     if (typeof (attr as MdxJsxAttribute).value === "string") {
-      result[attr.name] = attr.value as string
+      entries.push([attr.name, attr.value as string])
     }
   }
+
+  // `Object.fromEntries` defines own properties, so an attribute named
+  // `__proto__` stays a key instead of replacing the prototype. A repeated
+  // attribute keeps its last value, as the assignment did.
+  const result: Record<string, string> = Object.fromEntries(entries)
 
   return result
 }

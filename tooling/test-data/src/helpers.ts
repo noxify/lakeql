@@ -9,7 +9,8 @@ type JsonSchemaType =
   | "boolean"
   | "null"
 
-interface JsonSchema {
+/** The JSON Schema subset the dataset definitions use. */
+export interface JsonSchema {
   type?: JsonSchemaType | JsonSchemaType[]
   format?: string
   properties?: Record<string, JsonSchema>
