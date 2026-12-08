@@ -1,10 +1,5 @@
 import { staticRoutes } from "@/collection-helpers"
 
-// Hilfsfunktion: entfernt alle Vorkommen von items aus arr
-function removeFromArray<T>(arr: readonly T[], items: readonly T[]): T[] {
-  return arr.filter((el) => !items.includes(el))
-}
-
 export function toRawHref(slug: readonly string[]): string {
   if (slug.length === 0) {
     return "/raw"
@@ -93,7 +88,7 @@ export async function getNormalizedDocPaths(): Promise<string[][]> {
 
   // oxlint-disable-next-line react-doctor/js-combine-iterations -- readability over single-pass
   const normalized = entries
-    .map((entryPathSegments) => removeFromArray(entryPathSegments, ["docs"]))
+    .map((entry) => (entry[0] === "docs" ? entry.slice(1) : entry))
     .map((slug) => {
       const lastSegment = slug.at(-1)
       if (lastSegment === "index" || lastSegment === "readme") {

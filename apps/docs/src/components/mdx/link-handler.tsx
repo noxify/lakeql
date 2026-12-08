@@ -3,6 +3,7 @@ import { ExternalLinkIcon } from "lucide-react"
 import Link from "next/link"
 import type { ComponentPropsWithoutRef } from "react"
 
+import { isExternalHref } from "@/lib/is-external-href"
 import { normalizeInternalHref } from "@/lib/normalize-internal-href"
 
 type AnchorProps = ComponentPropsWithoutRef<"a">
@@ -23,11 +24,7 @@ export const LinkHandler = ({ href, children, ...props }: AnchorProps) => {
     )
   }
 
-  if (
-    href.startsWith("http") ||
-    href.startsWith("https") ||
-    href.startsWith("mailto")
-  ) {
+  if (isExternalHref(href)) {
     return (
       <a href={href} target="_blank" rel="noopener noreferrer">
         {children}
