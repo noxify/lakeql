@@ -264,4 +264,52 @@ describe("query-schema file generator", () => {
       )
     })
   })
+  describe("filter input validation", () => {
+    const models = generateModel({
+      fields: [{ name: "name", type: "String" }],
+      isRoot: true,
+      models: {},
+      name: "User",
+      schema: generateJsonSchemaFromFields([{ name: "name", type: "String" }]),
+    })
+    const generate = (
+      filterFields: { name: string; type: string }[],
+      filterTypes: string[]
+    ) =>
+      generateQuerySchema({
+        filterFields,
+        filterTypes,
+        models,
+        queryName: "users",
+      })
+
+    it("imports each filter comparison once", async () => {
+      const { text } = await generateCode({
+        fileName: "vitest_query-schema.ts",
+        nodes: generate(
+          [{ name: "name", type: "String" }],
+          ["String", "String"]
+        ),
+      })
+      expect(text.match(/StringFieldComparison,/gu)?.length ?? 0).toBe(1)
+    })
+
+    it("throws on a repeated filter field name", () => {
+      expect(() =>
+        generate(
+          [
+            { name: "name", type: "String" },
+            { name: "name", type: "String" },
+          ],
+          ["String"]
+        )
+      ).toThrow(/name/u)
+    })
+
+    it.each(["and", "or"])("throws on a filter field named %s", (name) => {
+      expect(() => generate([{ name, type: "String" }], ["String"])).toThrow(
+        new RegExp(name, "u")
+      )
+    })
+  })
 })
