@@ -61,7 +61,7 @@ describe("write method control", () => {
   afterEach(cleanup)
 
   it("renders a labelled radio group with Storage selected", () => {
-    renderForm(stateWith({ basePath: "/d" }))
+    renderForm(stateWith({ basePath: "d" }))
 
     const group = screen.getByRole("radiogroup", { name: "Write method" })
 
@@ -96,7 +96,7 @@ describe("write method control", () => {
   it("confirms with the discards listed, then applies with one undo", async () => {
     const user = userEvent.setup()
     const harness = renderForm(
-      stateWith({ basePath: "/warehouse/events" }, [
+      stateWith({ basePath: "warehouse/events" }, [
         {
           id: "f1",
           name: "load_timestamp",
@@ -109,7 +109,7 @@ describe("write method control", () => {
     await user.click(screen.getByRole("radio", { name: /Insert/u }))
     const dialog = screen.getByRole("alertdialog")
 
-    expect(within(dialog).getByText("/warehouse/events")).toBeDefined()
+    expect(within(dialog).getByText("warehouse/events")).toBeDefined()
     expect(dialog.textContent).toContain("stops being filled by the server")
     expect(dialog.textContent).toContain("load_timestamp_year")
 
@@ -127,7 +127,7 @@ describe("write method control", () => {
   it("restores everything with a single undo after the switch", async () => {
     const user = userEvent.setup()
     const harness = renderForm(
-      stateWith({ basePath: "/d" }, [
+      stateWith({ basePath: "d" }, [
         {
           id: "f1",
           name: "load_timestamp",
@@ -149,7 +149,7 @@ describe("write method control", () => {
 
   it("keeps storage when the dialog is cancelled", async () => {
     const user = userEvent.setup()
-    const harness = renderForm(stateWith({ basePath: "/d" }))
+    const harness = renderForm(stateWith({ basePath: "d" }))
 
     await user.click(screen.getByRole("radio", { name: /Insert/u }))
     await user.click(screen.getByRole("button", { name: "Keep storage" }))
@@ -160,7 +160,7 @@ describe("write method control", () => {
         .getByRole("radio", { name: /Storage/u })
         .getAttribute("aria-checked")
     ).toBe("true")
-    expect(harness.get().state.mutation).toMatchObject({ basePath: "/d" })
+    expect(harness.get().state.mutation).toMatchObject({ basePath: "d" })
   })
 
   it("shows the required base path state when switching back to storage", async () => {

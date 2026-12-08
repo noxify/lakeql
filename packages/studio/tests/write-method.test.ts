@@ -37,7 +37,7 @@ function storageState(
     ],
     mutation: {
       loadStrategy: "append",
-      basePath: "/data",
+      basePath: "data",
       partitioning: false,
     },
     ...overrides,
@@ -68,7 +68,7 @@ describe(planWriteMethodChange, () => {
 
     expect(plan.needsConfirmation).toBeTruthy()
     expect(plan.discardsBasePath).toBeTruthy()
-    expect(plan.discardedBasePath).toBe("/data")
+    expect(plan.discardedBasePath).toBe("data")
     expect(plan.discardsPartitioning).toBeFalsy()
     expect(plan.autoFillFields).toStrictEqual([])
   })
@@ -141,7 +141,7 @@ describe(changeWriteMethod, () => {
       fields: [{ name: "id", type: "String" }, autoFill],
       mutation: {
         loadStrategy: "append",
-        basePath: "/data",
+        basePath: "data",
         partitioning: "id",
       },
     })
@@ -173,7 +173,7 @@ describe(changeWriteMethod, () => {
           options: { autoFill: "write_timestamp", required: true },
         },
       ],
-      mutation: { loadStrategy: "append", basePath: "/d", partitioning: false },
+      mutation: { loadStrategy: "append", basePath: "d", partitioning: false },
     })
 
     const next = changeWriteMethod(state, "insert")
@@ -246,7 +246,7 @@ describe("auto-fill diagnostic reason", () => {
     const disabled = storageState({ fields: [...fields], mutation: false })
     const fullLoad = storageState({
       fields: [...fields],
-      mutation: { loadStrategy: "full_load", basePath: "/d" },
+      mutation: { loadStrategy: "full_load", basePath: "d" },
     })
     const insert = storageState({
       fields: [...fields],

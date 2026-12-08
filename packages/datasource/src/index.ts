@@ -54,6 +54,7 @@ export type { ColumnDefinition, ColumnSchema } from "./column-schema"
 // Runtime exports — validation
 export { DEFAULT_MAX_PER_PAGE, validatePaging } from "./validation/paging"
 export type { ReadValidationConfig } from "./validation/paging"
+export { findBasePathIssue } from "./validation/base-path"
 
 // Runtime exports — shared SQL rendering primitives
 export {

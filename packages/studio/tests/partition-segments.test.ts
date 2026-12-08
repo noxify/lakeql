@@ -40,7 +40,7 @@ function definitionWith(
     catalog: "c",
     schema: "s",
     fields,
-    mutation: { loadStrategy: "append", basePath: "/d", partitioning },
+    mutation: { loadStrategy: "append", basePath: "d", partitioning },
   }
 }
 
@@ -147,7 +147,7 @@ describe("id-based partition segments: import", () => {
   it("keeps the off state as false", () => {
     const state = fromDefinition({
       ...definitionWith("x"),
-      mutation: { loadStrategy: "append", basePath: "/d", partitioning: false },
+      mutation: { loadStrategy: "append", basePath: "d", partitioning: false },
     })
     expect(state.mutation).toMatchObject({ partitioning: false })
   })
@@ -283,7 +283,7 @@ describe("removing a referenced field", () => {
   it("does not touch partitioning that is off", () => {
     const state = fromDefinition({
       ...definitionWith("x"),
-      mutation: { loadStrategy: "append", basePath: "/d", partitioning: false },
+      mutation: { loadStrategy: "append", basePath: "d", partitioning: false },
     })
     expect(removeField(state, [0]).mutation).toStrictEqual(state.mutation)
   })

@@ -38,7 +38,7 @@ function partitionedState(): EditorState {
       enabled: true,
       loadStrategy: "append",
       writeMethod: "storage",
-      basePath: "/d",
+      basePath: "d",
       partitioning: [
         { fieldId: "ts", component: "year" },
         { fieldId: "rg" },
@@ -165,7 +165,7 @@ describe("removing a partition-referenced field from the canvas", () => {
             enabled: true,
             loadStrategy: "append",
             writeMethod: "storage",
-            basePath: "/d",
+            basePath: "d",
             partitioning: [{ fieldId: "rg" }],
           },
         },

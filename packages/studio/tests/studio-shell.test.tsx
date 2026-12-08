@@ -338,7 +338,7 @@ describe("studio shell — logo, header affordances, content-fixed toolbar, glob
           fields: [{ name: "region", type: "String" }],
           mutation: {
             loadStrategy: "append",
-            basePath: "/d",
+            basePath: "d",
             partitioning: "ghost",
           },
         })

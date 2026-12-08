@@ -29,7 +29,7 @@ function definition(
     catalog: "c",
     schema: "s",
     fields,
-    mutation: { loadStrategy: "append", basePath: "/d", partitioning },
+    mutation: { loadStrategy: "append", basePath: "d", partitioning },
   }
 }
 

@@ -1,3 +1,4 @@
+import { findBasePathIssue } from "@lakeql/datasource"
 import type { LoadStrategy } from "@lakeql/datasource"
 import { z } from "zod"
 
@@ -294,7 +295,9 @@ export interface MutationConfig {
   writeMethod?: WriteMethod
   /**
    * Base path for endpoint data. Required (non-empty) for the `"storage"`
-   * write method and rejected for `"insert"`.
+   * write method and rejected for `"insert"`. It must not start with `/` or
+   * contain a `.` or `..` segment, a backslash, a control character or `%2e`
+   * (any case) in a segment; see `findBasePathIssue` in `@lakeql/datasource`.
    */
   basePath?: string
   /**
@@ -384,6 +387,11 @@ export const mutationConfigSchema = z
         path: ["basePath"],
         message: `A non-empty basePath is required when writeMethod is "storage".`,
       })
+    } else {
+      const issue = findBasePathIssue(data.basePath)
+      if (issue !== undefined) {
+        ctx.addIssue({ code: "custom", path: ["basePath"], message: issue })
+      }
     }
 
     // Only a string partitioning value is validated here; `false` and an
