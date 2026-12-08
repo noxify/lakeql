@@ -66,9 +66,13 @@ function printKey(key: string): string {
   return IDENTIFIER.test(key) ? key : JSON.stringify(key)
 }
 
+/** Prints a primitive; JSON.stringify would turn `-0` into `0`. */
+function printPrimitive(value: unknown): string {
+  return Object.is(value, -0) ? "-0" : JSON.stringify(value)
+}
 function printValue(value: unknown, depth: number): string {
   if (isPrimitive(value)) {
-    return JSON.stringify(value)
+    return printPrimitive(value)
   }
   const inner = "  ".repeat(depth + 1)
   const outer = "  ".repeat(depth)
@@ -77,7 +81,7 @@ function printValue(value: unknown, depth: number): string {
       return "[]"
     }
     if (value.every(isPrimitive)) {
-      return `[${value.map((item) => JSON.stringify(item)).join(", ")}]`
+      return `[${value.map((item) => printPrimitive(item)).join(", ")}]`
     }
     const lines = value.map((item) => `${inner}${printValue(item, depth + 1)},`)
     return `[\n${lines.join("\n")}\n${outer}]`
@@ -91,7 +95,7 @@ function printValue(value: unknown, depth: number): string {
     }
     if (entries.every(([, item]) => isPrimitive(item))) {
       const parts = entries.map(
-        ([key, item]) => `${printKey(key)}: ${JSON.stringify(item)}`
+        ([key, item]) => `${printKey(key)}: ${printPrimitive(item)}`
       )
       return `{ ${parts.join(", ")} }`
     }
