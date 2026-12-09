@@ -1,6 +1,6 @@
 {
   "name": "@lakeql/config",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "Adapter-factory registry and composition layer for LakeQL runtimes",
   "keywords": [
     "adapter",

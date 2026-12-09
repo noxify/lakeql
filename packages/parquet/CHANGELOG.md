@@ -1,3 +1,37 @@
+## @lakeql/parquet@2.0.0
+
+### Released with LakeQL 2.0
+
+This package has no changes of its own. It is released as 2.0.0 so all `@lakeql/*` packages share one version. See the changelog of `@lakeql/cli` for the 2.0 changes and the upgrade steps.
+
+### Columns and Sources Named `__proto__` Are Kept
+
+A column, data source or model named `__proto__` is now stored as an own key. Before, it was dropped and replaced the prototype of the result. This affects Trino row zipping, `parseColumns`, the CTE response normalizer, `defineConfig`, `generateJsonSchema`, `generateModel` and the auto-fill columns of the write pipeline.
+
+### Prototype Names Are Not Read as Values
+
+The Parquet writer reads only own properties of a record, so an absent column named `toString` or `constructor` is written as `null` instead of failing. The custom partition path in `@lakeql/storage` reports such a missing column as `missing` instead of building a path from the inherited function.
+
+### Strict value coercion with column-named errors
+
+A write no longer changes a value silently. An `integer` column takes a safe integer, a `bigint` or a decimal integer string; an `object` column takes a plain object; an `array` column takes an array. Anything else (for example `""`, `true`, `"0x10"`, `" 12 "`, `[5]` or a string for an object column) now throws a `DataSourceValidationError`, which the API returns as a 400. The error names the column path, and `transformRows` adds the row index. Inputs that worked by accident before now fail.
+
+`JsonSchema.required` is documented: a required property whose type also lists `"null"` is still an OPTIONAL column.
+
+### One date-time rule for Parquet writes and Trino inserts
+
+Date-time strings are now parsed as strict ISO 8601, the same way partition paths already are. A datetime without an offset is read as UTC, so the stored value no longer depends on the server time zone. An impossible day such as `2026-02-30`, or a string that is not ISO 8601 (`"1"`, `"Mar 5"`, `"2026-01-01 00:00:00"`), is rejected with a `DataSourceValidationError` that names the column, instead of being rolled over or guessed.
+
+A `Date` value in a `format: "date"` column is now written as `YYYY-MM-DD` in UTC instead of failing the whole write.
+
+`@lakeql/parquet` now exports `parseISODate` and depends on `@lakeql/datasource`.
+
+### Lone surrogates and non-primitive partition values are rejected
+
+A string with a lone surrogate (for example `"\ud800"`) is now rejected with a 400 `DataSourceValidationError` that names the column, instead of being stored as U+FFFD. The same check applies to partition values, where two different values used to share one directory.
+
+A partition value that is not a string, number, `bigint` or boolean (an array, an object, or a `Date` for a segment without a date component) is rejected with a `PartitionFieldError` with reason `invalid_value`. Date components are unchanged.
+
 ## @lakeql/parquet@1.0.1
 
 ### Package metadata and publishing

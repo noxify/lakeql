@@ -1,3 +1,13 @@
+## @lakeql/logger@2.0.0
+
+### Released with LakeQL 2.0
+
+This package has no changes of its own. It is released as 2.0.0 so all `@lakeql/*` packages share one version. See the changelog of `@lakeql/cli` for the 2.0 changes and the upgrade steps.
+
+### Redaction at any depth, URL cleanup and crash fixes
+
+Secrets are now redacted at any depth and inside arrays, and names match case-insensitively. The list now includes `authorization`, `cookie`, `set-cookie`, `apiKey`, `connectionString`, `secret`, `passwd`, `credential`, `private_key`, `access_token` and `refresh_token`, besides the earlier names. The network-error line prints the URL without `user:pass@` and without the query string. Logging a real socket error (a `code` but no `options`) no longer throws. A `%` in a message is printed as is.
+
 ## @lakeql/logger@1.0.1
 
 ### Package metadata and publishing
