@@ -1,3 +1,29 @@
+## @lakeql/column-parser@2.0.0
+
+### Released with LakeQL 2.0
+
+This package has no changes of its own. It is released as 2.0.0 so all `@lakeql/*` packages share one version. See the changelog of `@lakeql/cli` for the 2.0 changes and the upgrade steps.
+
+### Columns and Sources Named `__proto__` Are Kept
+
+A column, data source or model named `__proto__` is now stored as an own key. Before, it was dropped and replaced the prototype of the result. This affects Trino row zipping, `parseColumns`, the CTE response normalizer, `defineConfig`, `generateJsonSchema`, `generateModel` and the auto-fill columns of the write pipeline.
+
+### Prototype Names Are Not Read as Values
+
+The Parquet writer reads only own properties of a record, so an absent column named `toString` or `constructor` is written as `null` instead of failing. The custom partition path in `@lakeql/storage` reports such a missing column as `missing` instead of building a path from the inherited function.
+
+### Column types are parsed by bracket depth
+
+`parseColumns` no longer uses `json-column-parser`. Multi-word and multi-parameter types such as `timestamp(3) with time zone` and `decimal(10, 2)` are kept whole, also inside `array(...)` and `row(...)`. Row field names may be quoted, non-ASCII or start with a digit. A type the parser cannot read keeps its source text and is listed by the new `parseColumnsWithIssues`.
+
+`pull` and `bulk-pull` print a warning naming the table and column for a type that cannot be read, and generate that field as String.
+
+A re-pull of a table with `timestamp with time zone` columns changes those fields from String to DateTime in the generated definition. Columns with `decimal(p, s)` or `timestamp with time zone` inside an array or row, and rows with such fields or with quoted or non-ASCII field names, are now generated as Array or Object with the right item types instead of String or a broken array.
+
+### Report repeated row field names as unreadable
+
+A `row(...)` type that repeats a field name, such as `row(a varchar, a integer)`, is now reported as unreadable and kept as its source text. Before, the first field was dropped silently and the column parsed as a struct with one field.
+
 ## @lakeql/column-parser@1.0.1
 
 ### Package metadata and publishing

@@ -1,7 +1,4 @@
----
-packages:
-  "@lakeql/studio": major
----
+## @lakeql/studio@2.0.0
 
 ### Endpoint Builder
 
@@ -47,3 +44,27 @@ Partitioning is either Off or By fields. With By fields, "Add partition field" o
 Segments reference fields by a stable id, so renaming a field keeps its segments attached, and two fields with the same name do not make a segment ambiguous. Segments in an imported file whose name is missing or shared are kept, written back unchanged and reported as validation issues. An empty selection is reported once: "Choose at least one partition field, or set partitioning to "Off"". Removing a partitioned field, or changing its type so a segment becomes invalid, asks for confirmation and names the affected segments. Confirming applies the change and removes only those segments, in one undo step.
 
 A write-timestamp column is an ordinary auto-fill field. "Add write-timestamp field" adds a top-level `DateTime` field with `options.autoFill: "write_timestamp"` (default name `load_timestamp`, at most 122 characters) and confirms with a toast that offers "Show field". With By fields selected and no segments chosen yet, it also sets the partition path to the field's year, month and day, and one undo reverts both. The validity gate mirrors the schema's auto-fill rules: reserved companion names, top-level `DateTime` only, an enabled `append` or `full_load_append` mutation, and no partition segment on a derived companion column. Importing a definition with `version: "1.0"` fails with a "version no longer supported" message.
+
+### `create-endpoint` Checks the Data Source and Takes Its Adapter
+
+Without `--source-path`, `create-endpoint` reads `lakeql.config.ts` anyway, and now uses it. The data source of the definition must be configured, otherwise the command fails with `ENDPOINT_UNKNOWN_DATA_SOURCE` and lists the configured sources. The adapter is taken from that data source, so a Fabric endpoint no longer needs `--adapter fabric`. A given `--adapter` must match the data source, otherwise the command fails with `ENDPOINT_ADAPTER_MISMATCH`. With `--source-path` nothing is checked, the adapter is `--adapter` or `trino`, and the summary prints the adapter line as a warning.
+
+### The Default Data Source Fallback Is Visible
+
+A definition without `dataSource` targets the data source named `default`. `create-endpoint` prints that summary line as a warning, `dataSource: default (not set in the definition; ...)`, instead of a plain info line. The Endpoint Builder shows a hint under an empty Data source input that says the same. The hint does not block export.
+
+### Block exports the CLI validator rejects
+
+The export gate now blocks a partitioning that writes the same Hive key twice (for example `region/region`) and a field whose `min` is greater than its `max`. Each shows a finding next to the other partition and validation findings.
+
+### Block export when a partition field is not top-level
+
+Moving a partition field into an Object is still allowed, but the export gate now reports "Partition field is nested and must be top-level". The export is blocked and the message shows in the Validations list and under the partition picker. Before, the export went through with a partition that pointed at no top-level field.
+
+### Reject an empty regex pattern in the export gate
+
+An empty regex pattern is now rejected by the gate, like the inline check.
+
+### Harden import, draft restore and duplicate markers
+
+`importFromText` returns `{ ok: false }` for input nested too deeply instead of throwing. A saved draft with a damaged shape (for example `fields: null`) is dropped on load: Studio starts fresh and shows the existing storage warning. A duplicate field inside one of two same-named parents keeps its inline marker.
