@@ -53,7 +53,12 @@ describe("partition directories (1.x baseline)", () => {
       "event_date:hour/event_date:minute/event_date:second",
       "hour=05/minute=06/second=07",
     ],
-    ["Region Code/event_date:year", "Region Code=EU/year=2026"],
+    // Expected difference to 1.x: the directory name is the column in lower
+    // case, as Hive writes it. Trino lists the partition column as
+    // "region code" and does not match "Region Code=EU" (minitrino: 0 rows).
+    ["Region Code/event_date:year", "region code=EU/year=2026"],
+    // The value keeps its case; only the column name is lower-cased.
+    ["Region Code", "region code=EU"],
   ])("%s -> %s", (format, expected) => {
     expect(partitionDirectory(format, record)).toBe(expected)
   })

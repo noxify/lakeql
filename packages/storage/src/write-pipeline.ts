@@ -324,7 +324,11 @@ function rawSegment(
   if (text === undefined) {
     throw new PartitionFieldError(column, "invalid_value", recordIndex)
   }
-  return `${column}=${escapePartitionValue(text)}`
+  // Hive stores partition column names in lower case and writes the
+  // directories that way. Trino does not reliably match a mixed-case directory
+  // name that also contains a space or another special character, so the
+  // table would read no rows from it. The value keeps its case.
+  return `${column.toLowerCase()}=${escapePartitionValue(text)}`
 }
 /** The text of an accepted raw partition value, or `undefined` when it is rejected. */
 function rawText(value: unknown): string | undefined {

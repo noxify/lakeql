@@ -111,7 +111,7 @@ describe("column contract of the storage write path", () => {
       const paths = upload.mock.calls.map((call) => call[1])
       expect(paths).toHaveLength(1)
       expect(paths[0]).toMatch(
-        /^warehouse\/order_line_items\/all\.parquet\/year=2026\/Region Code=EU\/[\da-f-]+\.parquet$/u
+        /^warehouse\/order_line_items\/all\.parquet\/year=2026\/region code=EU\/[\da-f-]+\.parquet$/u
       )
     })
 
