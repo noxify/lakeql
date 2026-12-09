@@ -129,9 +129,15 @@ export async function createYogaServer(
           }
           return runtime.getReadStrategy(name)
         },
-        getWriteStrategy: runtime
-          ? (name: string) => runtime.getWriteStrategy(name)
-          : undefined,
+        getWriteStrategy: (name: string) => {
+          if (!runtime) {
+            throw new Error(
+              `Cannot resolve write strategy for "${name}": the API was configured without a runtime. ` +
+                `Pass a runtime to defineApiConfig.`
+            )
+          }
+          return runtime.getWriteStrategy(name)
+        },
       }
     },
     graphqlEndpoint: options.graphqlPath ?? "/graphql",

@@ -100,10 +100,13 @@ describe(createYogaServer, () => {
     )
   })
 
-  it("leaves getWriteStrategy undefined without a runtime", async () => {
+  it("provides a getWriteStrategy that throws when there is no runtime", async () => {
     const context = await buildContext()
 
-    expect(context.getWriteStrategy).toBeUndefined()
+    expect(context.getWriteStrategy).toBeTypeOf("function")
+    expect(() => context.getWriteStrategy?.("warehouse")).toThrow(
+      /Cannot resolve write strategy for "warehouse": the API was configured without a runtime/u
+    )
   })
 
   it("fails at startup when an endpoint does not match its data source", async () => {
