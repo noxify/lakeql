@@ -87,7 +87,8 @@ export class TrinoClient {
   headers: Headers
   private readonly retryConfig: RetryConfig
   private readonly defaultTimeout: number | undefined
-  private readonly activeQueries = new Set<string>()
+  /** In-flight queries of `query()`, mapped to their current `nextUri`. */
+  private readonly activeQueries = new Map<string, string | undefined>()
   private readonly allowedNextUriOrigins: ReadonlySet<string>
 
   /**
@@ -162,7 +163,8 @@ export class TrinoClient {
       signal,
       deadline
     )
-    this.activeQueries.add(result.id)
+    let { nextUri } = result
+    this.activeQueries.set(result.id, nextUri)
 
     try {
       const columns = result.columns ?? []
@@ -170,7 +172,6 @@ export class TrinoClient {
         ? (result.data ?? []).map((row) => transform(row as unknown[], columns))
         : (result.data ?? [])
 
-      let { nextUri } = result
       while (nextUri) {
         this.assertNotStopped(signal, deadline, result.id)
         // eslint-disable-next-line no-await-in-loop
@@ -191,12 +192,15 @@ export class TrinoClient {
           }
         }
         ;({ nextUri } = next)
+        if (this.activeQueries.has(result.id)) {
+          this.activeQueries.set(result.id, nextUri)
+        }
       }
 
       return allData
     } catch (error) {
       if (TrinoClient.isStop(error)) {
-        await this.cancelQuietly(result.id)
+        await this.cancelQuietly(result.id, nextUri)
       }
       throw error
     } finally {
@@ -249,6 +253,9 @@ export class TrinoClient {
           assertNotStopped(signal, deadline, queryId)
           // eslint-disable-next-line no-await-in-loop
           const next = await fetchNext<TRow>(nextUri, signal, deadline, queryId)
+          // Advance before yielding, so a stop while the caller holds a row
+          // cancels via the current nextUri.
+          ;({ nextUri } = next)
           const nextColumns = next.columns ?? columns
           if (next.data) {
             for (const row of next.data) {
@@ -256,18 +263,17 @@ export class TrinoClient {
               yield transform ? transform(row as unknown[], nextColumns) : row
             }
           }
-          ;({ nextUri } = next)
         }
       } catch (error) {
         failed = true
         if (TrinoClient.isStop(error)) {
-          await cancelQuietly(queryId)
+          await cancelQuietly(queryId, nextUri)
         }
         throw error
       } finally {
         // A caller that breaks out of the loop leaves the query unfinished.
         if (!failed && nextUri !== undefined) {
-          await cancelQuietly(queryId)
+          await cancelQuietly(queryId, nextUri)
         }
       }
     }
@@ -277,10 +283,31 @@ export class TrinoClient {
 
   /**
    * Cancels a running query via its query ID.
+   *
+   * For a query this client is running with `query()`, the request is a
+   * `DELETE` on the query's current `nextUri`, the cancel path of the Trino
+   * client protocol. Trino allows it for whoever holds the `nextUri`, so it
+   * also works when the query runs as an impersonated user (`impersonateAs`).
+   * For any other query ID it falls back to `DELETE /v1/query/{queryId}`,
+   * which Trino only allows when the authenticated user may kill queries of
+   * the query's owner.
+   *
+   * @param queryId - The Trino query ID.
+   * @throws {@link TrinoClientError} when Trino rejects the request with a
+   *   status other than 404 (query already gone).
    */
   async cancelQuery(queryId: string): Promise<void> {
+    await this.sendCancel(queryId, this.activeQueries.get(queryId))
+  }
+
+  /** Sends the cancel request for one query; see {@link cancelQuery}. */
+  private async sendCancel(queryId: string, nextUri?: string): Promise<void> {
+    if (nextUri !== undefined) {
+      this.assertAllowedNextUri(nextUri)
+    }
     const response = await fetch(
-      `${this.host}:${this.port}/v1/query/${encodeURIComponent(queryId)}`,
+      nextUri ??
+        `${this.host}:${this.port}/v1/query/${encodeURIComponent(queryId)}`,
       {
         method: "DELETE",
         headers: this.getHeaders(),
@@ -301,7 +328,7 @@ export class TrinoClient {
    * Cancels all currently active queries tracked by this client.
    */
   async cancelAllQueries(): Promise<void> {
-    const ids = [...this.activeQueries]
+    const ids = [...this.activeQueries.keys()]
     await Promise.allSettled(ids.map((id) => this.cancelQuery(id)))
   }
 
@@ -309,7 +336,7 @@ export class TrinoClient {
    * Returns the IDs of all currently active (in-flight) queries.
    */
   getActiveQueries(): string[] {
-    return [...this.activeQueries]
+    return [...this.activeQueries.keys()]
   }
 
   /** Lists all schemas in the given catalog. */
@@ -567,10 +594,16 @@ export class TrinoClient {
     )
   }
 
-  /** Cancels a query on Trino and ignores a failure, for cleanup paths. */
-  private async cancelQuietly(queryId: string): Promise<void> {
+  /**
+   * Cancels a query on Trino via `nextUri` (or its ID when there is none) and
+   * ignores a failure, for cleanup paths.
+   */
+  private async cancelQuietly(
+    queryId: string,
+    nextUri?: string
+  ): Promise<void> {
     try {
-      await this.cancelQuery(queryId)
+      await this.sendCancel(queryId, nextUri)
     } catch {
       // Cleanup is best-effort; the caller reports the original error.
     }

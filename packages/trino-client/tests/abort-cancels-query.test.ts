@@ -25,7 +25,7 @@ function stubSlowBodyFetch() {
   vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
     const method = init?.method ?? "GET"
     if (method === "DELETE") {
-      calls.deleted.push(String(input).split("/").at(-1) ?? "")
+      calls.deleted.push(new URL(String(input)).pathname)
       return Promise.resolve(new Response(null, { status: 204 }))
     }
     if (method === "POST") {
@@ -82,7 +82,8 @@ describe("stopping a query early cancels it on Trino", () => {
     controller.abort("user cancelled")
 
     await expect(pending).rejects.toThrow(TrinoCancellationError)
-    expect(calls.deleted).toStrictEqual(["q1"])
+    expect(calls.deletedNextUris).toHaveLength(1)
+    expect(calls.deleted).toStrictEqual([])
     expect(client.getActiveQueries()).toStrictEqual([])
   })
 
@@ -105,7 +106,8 @@ describe("stopping a query early cancels it on Trino", () => {
     })().catch((error_: unknown) => error_)
 
     expect(error).toBeInstanceOf(TrinoCancellationError)
-    expect(calls.deleted).toStrictEqual(["q1"])
+    expect(calls.deletedNextUris).toStrictEqual(["/v1/statement/q1/3"])
+    expect(calls.deleted).toStrictEqual([])
   })
 
   it("stream() cancels the query when the caller stops iterating early", async () => {
@@ -120,7 +122,8 @@ describe("stopping a query early cancels it on Trino", () => {
     })
     await rows.return(undefined)
 
-    expect(calls.deleted).toStrictEqual(["q1"])
+    expect(calls.deletedNextUris).toStrictEqual(["/v1/statement/q1/2"])
+    expect(calls.deleted).toStrictEqual([])
   })
 
   it("stream() does not cancel a query it read to the end", async () => {
@@ -134,6 +137,7 @@ describe("stopping a query early cancels it on Trino", () => {
 
     expect(rows).toHaveLength(3)
     expect(calls.deleted).toStrictEqual([])
+    expect(calls.deletedNextUris).toStrictEqual([])
   })
 
   it("an abort while a page body is read throws TrinoCancellationError and cancels", async () => {
@@ -151,7 +155,7 @@ describe("stopping a query early cancels it on Trino", () => {
     controller.abort("user cancelled")
 
     await expect(pending).rejects.toThrow(TrinoCancellationError)
-    expect(calls.deleted).toStrictEqual(["q1"])
+    expect(calls.deleted).toStrictEqual(["/v1/statement/q1/1"])
   })
 
   it("a deadline that passes while a page body is read throws TrinoTimeoutError and cancels", async () => {
@@ -161,7 +165,7 @@ describe("stopping a query early cancels it on Trino", () => {
     await expect(client.query({ sql: "SELECT 1" })).rejects.toThrow(
       TrinoTimeoutError
     )
-    expect(calls.deleted).toStrictEqual(["q1"])
+    expect(calls.deleted).toStrictEqual(["/v1/statement/q1/1"])
   })
 
   it("query() does not cancel a query that finished", async () => {
@@ -172,6 +176,7 @@ describe("stopping a query early cancels it on Trino", () => {
     await wait(10)
 
     expect(calls.deleted).toStrictEqual([])
+    expect(calls.deletedNextUris).toStrictEqual([])
   })
 
   it("an abort before the query was accepted sends no DELETE", async () => {
