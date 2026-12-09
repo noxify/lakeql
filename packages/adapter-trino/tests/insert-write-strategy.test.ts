@@ -1,5 +1,10 @@
 import type { DataSource, DataSourceWriteInput } from "@lakeql/datasource"
-import { DataSourceValidationError } from "@lakeql/datasource"
+import {
+  DataSourceError,
+  DataSourceValidationError,
+  QueryExecutionError,
+  TimeoutError,
+} from "@lakeql/datasource"
 import { TrinoQueryError } from "@lakeql/trino-client"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -353,6 +358,99 @@ describe(createTrinoInsertWriteStrategy, () => {
       )
       // The original table was never dropped.
       expect(failing.drops).not.toContain("hive.analytics.events")
+    })
+
+    // The API maps a DataSourceError by its category (query → QUERY_ERROR,
+    // 4xx/5xx by category); a plain Error becomes a 500 INTERNAL_SERVER_ERROR.
+    it("keeps the category of a failed pending-table create", async () => {
+      const cause = new QueryExecutionError(
+        "Trino query failed: NOT_FOUND (USER_ERROR)",
+        "trino",
+        "src"
+      )
+      const failing = createFakeDataSource({
+        queryImpl: async (sql) => {
+          if (sql.startsWith("CREATE TABLE")) {
+            throw cause
+          }
+          return []
+        },
+      })
+      const strategy = createTrinoInsertWriteStrategy({
+        dataSource: failing.dataSource,
+        dataSourceName: "src",
+        config: {},
+      })
+
+      const error = await strategy
+        .write(fullLoadInput())
+        .catch((error_: unknown) => error_)
+
+      expect(error).toBeInstanceOf(DataSourceError)
+      expect(error).toMatchObject({
+        category: "query",
+        adapter: "trino",
+        dataSource: "src",
+        cause,
+      })
+      expect((error as Error).message).toMatch(
+        /^Trino full_load for "src": failed to create pending table .*__pending_\d+": Trino query failed: NOT_FOUND/u
+      )
+    })
+
+    it("keeps the category of a failed insert into the pending table", async () => {
+      const cause = new TimeoutError("Query timed out", "trino", "src")
+      const failing = createFakeDataSource({
+        queryImpl: async (sql) => {
+          if (sql.startsWith("INSERT INTO")) {
+            throw cause
+          }
+          return []
+        },
+      })
+      const strategy = createTrinoInsertWriteStrategy({
+        dataSource: failing.dataSource,
+        dataSourceName: "src",
+        config: {},
+      })
+
+      const error = await strategy
+        .write(fullLoadInput())
+        .catch((error_: unknown) => error_)
+
+      expect(error).toBeInstanceOf(DataSourceError)
+      expect(error).toMatchObject({ category: "timeout", cause })
+      expect((error as Error).message).toMatch(
+        /pending table dropped, original unchanged: Query timed out$/u
+      )
+      expect(failing.drops).toContainEqual(
+        expect.stringContaining("__pending_")
+      )
+    })
+
+    it("still reports a failed rename as a plain error that names the pending table", async () => {
+      const failing = createFakeDataSource({
+        queryImpl: async (sql) => {
+          if (sql.includes("__pending_") && sql.startsWith("ALTER TABLE")) {
+            throw new QueryExecutionError("rename failed", "trino", "src")
+          }
+          return []
+        },
+      })
+      const strategy = createTrinoInsertWriteStrategy({
+        dataSource: failing.dataSource,
+        dataSourceName: "src",
+        config: {},
+      })
+
+      const error = await strategy
+        .write(fullLoadInput())
+        .catch((error_: unknown) => error_)
+
+      // A partly applied swap needs an operator: it stays a 500 and is logged
+      // as an error, with the recovery details in the message.
+      expect(error).not.toBeInstanceOf(DataSourceError)
+      expect((error as Error).message).toMatch(/Recover from pending table/u)
     })
   })
 
