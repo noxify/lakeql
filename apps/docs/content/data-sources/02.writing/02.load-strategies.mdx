@@ -29,6 +29,8 @@ You set the load strategy per endpoint, through the `loadStrategy` value in the 
 | Failure before the table is recreated or renamed | The old files are kept. The new file is removed again on a best-effort basis. | The pending table is dropped, or kept and named in the error, and the original is unchanged. |
 | Failure of the final step | If recreating the table fails, the old table state is left to the table manager, which keeps a shadow table for recovery. If deleting the old files fails, they stay next to the new file until the next write lists and removes them. | If the final rename fails, the original is renamed back and the error names the pending table. If the original cannot be restored, the error names the backup table that still holds it. If dropping the backup fails, the write still succeeds and a warning names the `<table>__previous_<timestamp>` table to drop by hand. |
 
+With INSERT INTO, an engine error while the pending table is created or filled reaches the client like the same error in an `append`, for example as `QUERY_ERROR` or `TIMEOUT`, because the original table is unchanged. A failed final rename is reported as an internal error, because the pending or backup table it names may need manual recovery.
+
 <Warning title="Not atomic">
   Hive tables cannot change their data in one step, and Trino cannot replace a
   table by renaming over it. A `full_load` can therefore show a short window

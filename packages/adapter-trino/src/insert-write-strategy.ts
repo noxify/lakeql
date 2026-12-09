@@ -13,6 +13,7 @@
  */
 
 import {
+  DataSourceError,
   DataSourceValidationError,
   isPlainObject,
   jsonSchemaToColumns,
@@ -478,9 +479,9 @@ async function fullLoadSwap(
   try {
     await createTable(dataSource, pending, prepared.columns)
   } catch (error) {
-    throw new Error(
+    throw withContext(
       `Trino full_load for "${dataSourceName}": failed to create pending table ${pendingFqn}: ${messageOf(error)}`,
-      { cause: error }
+      error
     )
   }
 
@@ -488,9 +489,9 @@ async function fullLoadSwap(
     await insertAll(dataSource, pending, prepared, limits)
   } catch (error) {
     await dropQuietly(dataSource, pending)
-    throw new Error(
+    throw withContext(
       `Trino full_load for "${dataSourceName}": insert into pending table failed; pending table dropped, original unchanged: ${messageOf(error)}`,
-      { cause: error }
+      error
     )
   }
 
@@ -581,6 +582,27 @@ async function dropQuietly(
   } catch {
     // Cleanup is best-effort; the caller reports the primary failure.
   }
+}
+
+/**
+ * Adds swap context to a failure that left the original table unchanged.
+ *
+ * A {@link DataSourceError} keeps its adapter, data source and category, so
+ * the API reports it like the same failure in an `append` (for example a
+ * query error as `QUERY_ERROR`, a timeout as `TIMEOUT`) instead of a 500.
+ * Any other error becomes a plain `Error`.
+ */
+function withContext(message: string, error: unknown): Error {
+  if (error instanceof DataSourceError) {
+    return new DataSourceError(
+      message,
+      error.adapter,
+      error.dataSource,
+      error.category,
+      { cause: error }
+    )
+  }
+  return new Error(message, { cause: error })
 }
 
 function messageOf(error: unknown): string {
