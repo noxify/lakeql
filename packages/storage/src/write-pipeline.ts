@@ -5,7 +5,7 @@ import {
   DataSourceValidationError,
   jsonSchemaToColumns,
 } from "@lakeql/datasource"
-import type { LoadStrategy } from "@lakeql/datasource"
+import type { ColumnTypeNode, LoadStrategy } from "@lakeql/datasource"
 import { parseISODate } from "@lakeql/parquet"
 import type { JsonSchema } from "@lakeql/parquet"
 import { AUTO_FILL_WRITE_TIMESTAMP } from "@lakeql/schema-generator/endpoint-schema"
@@ -431,6 +431,88 @@ export function generateCustomPartitionPath(
   return `${pathParts.join("/")}/${uuid}.${extension}`
 }
 
+/** Type of a partition column that holds a date component such as `year=2026`. */
+const DATE_COMPONENT_PARTITION_TYPE: ColumnTypeNode = {
+  kind: "scalar",
+  name: "VARCHAR",
+}
+
+/** Data and partition columns of a table whose files are partitioned. */
+export interface PartitionedTableColumns {
+  /** The data columns, without the columns of raw segments. */
+  columns: ManagedTableDefinition["columns"]
+  /** One partition column per segment, in directory order. */
+  partitionColumns: NonNullable<ManagedTableDefinition["partitionColumns"]>
+}
+
+/**
+ * Derives the partition columns a table needs to read the directories that
+ * {@link groupRecordsByCustomPartition} writes.
+ *
+ * Each segment becomes one partition column named like its directory: a raw
+ * segment `region` keeps the column's type and is removed from the data
+ * columns, because its value comes from the path. A date segment
+ * `event_date:year` becomes a `VARCHAR` column `year` holding the zero-padded
+ * value, and `event_date` stays a data column.
+ *
+ * @param columns - The data columns of the write.
+ * @param segments - The partition segments, in directory order.
+ * @returns The data columns and the partition columns.
+ * @throws {Error} When a layout cannot be declared as a table: two segments
+ *   that write the same directory name, a directory named like a data column
+ *   (both compared case-insensitively, as Trino does), or a raw segment whose
+ *   column is missing or not a scalar.
+ */
+export function partitionedTableColumns(
+  columns: ManagedTableDefinition["columns"],
+  segments: readonly PartitionSegment[]
+): PartitionedTableColumns {
+  const partitionColumns: PartitionedTableColumns["partitionColumns"] = []
+  const directories = new Map<string, string>()
+  const rawColumns = new Set<string>()
+
+  for (const segment of segments) {
+    const name = segment.component ?? segment.column
+    const key = name.toLowerCase()
+    if (directories.has(key)) {
+      throw new Error(
+        `Partitioning: the partition directory "${name}" is used by more than one segment. A table cannot declare two partition columns with one name, so the files could not be read. Use each directory name once.`
+      )
+    }
+    directories.set(key, name)
+
+    if (segment.component) {
+      partitionColumns.push({ name, type: DATE_COMPONENT_PARTITION_TYPE })
+      continue
+    }
+    const column = columns.find((c) => c.name === segment.column)
+    if (column === undefined) {
+      throw new Error(
+        `Partitioning: the partition segment "${segment.column}" names no column of the table.`
+      )
+    }
+    if (column.type.kind !== "scalar") {
+      throw new Error(
+        `Partitioning: the partition column "${column.name}" must have a scalar type, not ${column.type.kind}.`
+      )
+    }
+    partitionColumns.push({ name: column.name, type: column.type })
+    rawColumns.add(column.name)
+  }
+
+  const dataColumns = columns.filter((c) => !rawColumns.has(c.name))
+  for (const column of dataColumns) {
+    const directory = directories.get(column.name.toLowerCase())
+    if (directory !== undefined) {
+      throw new Error(
+        `Partitioning: the partition directory "${directory}" has the name of the column "${column.name}". A table cannot have a partition column and a data column with one name, so the files could not be read. Rename the column.`
+      )
+    }
+  }
+
+  return { columns: dataColumns, partitionColumns }
+}
+
 /**
  * Groups records by their custom partition path.
  * Records with the same partition key go to the same file (one UUID per unique partition key).
@@ -655,6 +737,8 @@ export async function executeWritePipeline(
 
     case "custom": {
       const { segments } = partitioning
+      // Checked before anything is serialized or uploaded.
+      const partitioned = partitionedTableColumns(columns, segments)
       const output = await serializer.serialize(
         effectiveRecords,
         effectiveSchema
@@ -712,6 +796,7 @@ export async function executeWritePipeline(
           externalLocation: hiveManager.buildExternalLocation(`${latestDir}/`),
           columns,
         }
+        // Only the history is partitioned; latest holds one flat file.
         const allDef: ManagedTableDefinition = {
           catalog: table.catalog,
           schema: table.schema,
@@ -719,7 +804,8 @@ export async function executeWritePipeline(
           externalLocation: hiveManager.buildExternalLocation(
             `${basePath}/all.${output.extension}/`
           ),
-          columns,
+          columns: partitioned.columns,
+          partitionColumns: partitioned.partitionColumns,
         }
         try {
           await hiveManager.recreateTablePair(
@@ -746,7 +832,8 @@ export async function executeWritePipeline(
           externalLocation: hiveManager.buildExternalLocation(
             `${basePath}/all.${output.extension}/`
           ),
-          columns,
+          columns: partitioned.columns,
+          partitionColumns: partitioned.partitionColumns,
         }
         await hiveManager.recreateTable(tableDef, tableManagerOptions)
       }

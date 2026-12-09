@@ -126,14 +126,34 @@ function renderCreateTableDdl(
     definition.schema,
     definition.tableName
   )
-  const columnDefs = definition.columns
+  const partitionColumns = definition.partitionColumns ?? []
+  // Hive requires the partition columns to be the last columns.
+  const columnDefs = [...definition.columns, ...partitionColumns]
     .map((c) => `${quoteIdentifier(c.name)} ${renderColumnType(c.type)}`)
     .join(",\n  ")
   const ifNotExistsClause = ifNotExists ? " IF NOT EXISTS" : ""
+  const partitionedBy =
+    partitionColumns.length > 0
+      ? `,\n  partitioned_by = ARRAY[${partitionColumns.map((c) => escapeLiteral(c.name)).join(", ")}]`
+      : ""
 
   return (
     `CREATE TABLE${ifNotExistsClause} ${qualifiedName} (\n  ${columnDefs}\n)\n` +
-    `WITH (\n  external_location = ${escapeLiteral(definition.externalLocation)},\n  format = 'PARQUET'\n)`
+    `WITH (\n  external_location = ${escapeLiteral(definition.externalLocation)},\n  format = 'PARQUET'${partitionedBy}\n)`
+  )
+}
+
+/**
+ * Renders the call that adds the partitions found below a table's location
+ * to the metastore. `ADD` keeps registered partitions and only adds missing
+ * ones. Directory names are matched case-insensitively (the default), like
+ * Trino treats column names.
+ */
+function renderSyncPartitionsCall(definition: ManagedTableDefinition): string {
+  return (
+    `CALL ${quoteIdentifier(definition.catalog)}.system.sync_partition_metadata(` +
+    `schema_name => ${escapeLiteral(definition.schema)}, ` +
+    `table_name => ${escapeLiteral(definition.tableName)}, mode => 'ADD')`
   )
 }
 
@@ -181,11 +201,41 @@ export function createHiveTableManager(
   const prefix =
     config.externalLocationPrefix ?? buildDefaultPrefix(config.files)
 
+  /**
+   * Registers the partitions of a partitioned table after it was created. A
+   * table without partition columns needs nothing. The table already exists
+   * when this fails, so the error says how to register the partitions later.
+   */
+  async function syncPartitions(
+    definition: ManagedTableDefinition
+  ): Promise<void> {
+    if ((definition.partitionColumns ?? []).length === 0) {
+      return
+    }
+    const sql = renderSyncPartitionsCall(definition)
+    try {
+      await dataSource.query({ sql })
+    } catch (error) {
+      const name = quoteQualifiedIdentifier(
+        definition.catalog,
+        definition.schema,
+        definition.tableName
+      )
+      throw new Error(
+        `Table ${name} was created, but its partitions could not be registered, so it returns no rows yet. ` +
+          `The next successful write registers them, or run: ${sql}. ` +
+          `Cause: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
+      )
+    }
+  }
+
   async function createTable(
     definition: ManagedTableDefinition
   ): Promise<void> {
     const sql = renderCreateTableDdl(definition, true)
     await dataSource.query({ sql })
+    await syncPartitions(definition)
   }
 
   async function createTableStrict(
@@ -285,6 +335,9 @@ export function createHiveTableManager(
     if (!keepShadowTables) {
       await dropTableSafe(definition.catalog, definition.schema, shadowName)
     }
+
+    // Step 5: The new table starts without partitions; register them.
+    await syncPartitions(definition)
   }
 
   /**
@@ -420,6 +473,10 @@ export function createHiveTableManager(
         allShadowName
       )
     }
+
+    // Phase 5: The new tables start without partitions; register them.
+    await syncPartitions(latestDefinition)
+    await syncPartitions(allDefinition)
   }
 
   function buildExternalLocation(path: string): string {

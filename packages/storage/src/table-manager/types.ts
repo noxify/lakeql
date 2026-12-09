@@ -18,6 +18,15 @@ export interface ManagedTableDefinition {
    * table manager renders for its backend.
    */
   columns: { name: string; type: ColumnTypeNode }[]
+  /**
+   * Partition columns, in directory order, for a table whose files lie in
+   * `<name>=<value>` subdirectories of {@link externalLocation}. They are not
+   * part of {@link columns}: the table manager adds them after the data
+   * columns, declares them as partition keys and registers the partitions it
+   * finds below the location after creating the table. Absent or empty means
+   * an unpartitioned table.
+   */
+  partitionColumns?: { name: string; type: ColumnTypeNode }[]
 }
 
 /**
