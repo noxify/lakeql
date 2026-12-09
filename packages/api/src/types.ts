@@ -59,10 +59,10 @@ export interface Context {
   /**
    * Resolves the write strategy for a configured data-source name.
    *
-   * Delegates to the runtime passed to `defineApiConfig`. Undefined when
-   * the API was configured without a runtime.
+   * Delegates to the runtime passed to `defineApiConfig`. Always present;
+   * when the API was configured without a runtime, calling it throws.
    */
-  getWriteStrategy?: (name: string) => DataSourceWriteStrategy
+  getWriteStrategy: (name: string) => DataSourceWriteStrategy
 }
 
 export interface UserScalars {
