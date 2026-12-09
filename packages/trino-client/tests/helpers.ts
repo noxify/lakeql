@@ -189,6 +189,11 @@ export function wait(ms: number): Promise<void> {
 /**
  * Registers a query `q1` on `server` whose result spans `pages` pages, each
  * served after `pageDelay` ms, and records the requests it receives.
+ *
+ * `deleted` holds the query ids cancelled via `DELETE /v1/query/{id}`,
+ * `deletedNextUris` the paths cancelled via `DELETE` on a `nextUri`.
+ * `queryDeleteStatus` sets the status `DELETE /v1/query/{id}` answers with;
+ * Trino answers 403 when the query runs as an impersonated user.
  */
 export function pagedQuery(
   server: SetupServer,
@@ -196,13 +201,20 @@ export function pagedQuery(
     pages,
     pageDelay,
     postDelay = 0,
+    queryDeleteStatus = 204,
   }: {
     pages: number
     pageDelay: number
     postDelay?: number
+    queryDeleteStatus?: number
   }
 ) {
-  const calls = { post: 0, get: 0, deleted: [] as string[] }
+  const calls = {
+    post: 0,
+    get: 0,
+    deleted: [] as string[],
+    deletedNextUris: [] as string[],
+  }
   server.use(
     http.post(`${mockUrl}/v1/statement`, async () => {
       calls.post += 1
@@ -233,9 +245,13 @@ export function pagedQuery(
         warnings: [],
       } satisfies QueryResult)
     }),
+    http.delete(`${mockUrl}/v1/statement/q1/:page`, ({ request }) => {
+      calls.deletedNextUris.push(new URL(request.url).pathname)
+      return new HttpResponse(null, { status: 204 })
+    }),
     http.delete(`${mockUrl}/v1/query/:queryId`, ({ params }) => {
       calls.deleted.push(params["queryId"] as string)
-      return new HttpResponse(null, { status: 204 })
+      return new HttpResponse(null, { status: queryDeleteStatus })
     })
   )
   return calls

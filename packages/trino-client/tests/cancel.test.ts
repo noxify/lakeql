@@ -8,8 +8,10 @@ import {
   baseStats,
   createClient,
   mockUrl,
+  pagedQuery,
   singlePageHandlers,
   State,
+  wait,
 } from "./helpers"
 
 const server = setupServer(...singlePageHandlers())
@@ -20,7 +22,58 @@ describe("cancel/abort behavior", () => {
 
   afterAll(() => server.close())
 
-  it("cancelQuery() sends DELETE to /v1/query/{queryId}", async () => {
+  it("cancelQuery() on a running query sends DELETE to its current nextUri", async () => {
+    // Trino answers DELETE /v1/query/{id} with 403 for an impersonated query.
+    const calls = pagedQuery(server, {
+      pages: 4,
+      pageDelay: 30,
+      queryDeleteStatus: 403,
+    })
+    let authorization: string | null = null
+    server.use(
+      http.delete(`${mockUrl}/v1/statement/q1/:page`, ({ request }) => {
+        authorization = request.headers.get("Authorization")
+        calls.deletedNextUris.push(new URL(request.url).pathname)
+        return new HttpResponse(null, { status: 204 })
+      })
+    )
+    const client = createClient({ retry: { maxRetries: 0 } })
+
+    const pending = client.query({ sql: "SELECT 1", impersonateAs: "alice" })
+    while (calls.get < 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await wait(5)
+    }
+    await client.cancelQuery("q1")
+
+    expect(calls.deletedNextUris).toHaveLength(1)
+    expect(calls.deletedNextUris[0]).toMatch(/^\/v1\/statement\/q1\/\d+$/u)
+    expect(calls.deleted).toStrictEqual([])
+    expect(authorization).toBe(`Basic ${btoa("vitest:vitest")}`)
+    await pending
+  })
+
+  it("cancelAllQueries() cancels a running query via its nextUri", async () => {
+    const calls = pagedQuery(server, {
+      pages: 4,
+      pageDelay: 30,
+      queryDeleteStatus: 403,
+    })
+    const client = createClient({ retry: { maxRetries: 0 } })
+
+    const pending = client.query({ sql: "SELECT 1" })
+    while (calls.get < 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await wait(5)
+    }
+    await client.cancelAllQueries()
+
+    expect(calls.deletedNextUris).toHaveLength(1)
+    expect(calls.deleted).toStrictEqual([])
+    await pending
+  })
+
+  it("cancelQuery() sends DELETE to /v1/query/{queryId} for a query it does not track", async () => {
     let receivedMethod: string | null = null
     let receivedPath: string | null = null
 
