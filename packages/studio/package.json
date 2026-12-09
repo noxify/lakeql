@@ -1,6 +1,6 @@
 {
   "name": "@lakeql/studio",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Shared Endpoint Builder UI and logic for LakeQL — a client-only authoring experience for endpoint definitions",
   "keywords": [
     "builder",

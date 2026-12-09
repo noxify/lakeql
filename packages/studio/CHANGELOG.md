@@ -1,3 +1,9 @@
+## @lakeql/studio@2.0.1
+
+### Rewrite the README
+
+The npm page now shows how to install the package with its peer dependencies, a usage example with `EndpointBuilder`, `ThemeProvider` and the stylesheet, the `desktopOnly` option, and a link to the Endpoint Builder documentation. No code changes.
+
 ## @lakeql/studio@2.0.0
 
 ### Endpoint Builder
