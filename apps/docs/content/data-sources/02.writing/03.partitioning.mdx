@@ -50,9 +50,37 @@ This reproduces the old timestamp layout (`year=…/month=…/day=…`) with eve
 
 The string form belongs to the endpoint definition and names fields by their API name. The generated storage config does not carry the string. It carries a list of segments, `{ column, component? }[]`, with each field name already resolved to its column. The storage layer reads the segments directly and does not parse a string. `false`, an empty list and an absent value all mean no partitioning.
 
-Partition directories use the column name. A field `region` with the column `order_region` writes `order_region=EU`. Because a column is the name an existing table already uses, adding a `column` to a definition does not change where files land. A bare segment writes `<column>=<value>`. The value is escaped the way Hive does it: a character that is reserved in a path or in the `column=value` form (`/`, `=`, `%`, `:`, `?`, `*`, `#`, `"`, `'`, `\`, `{`, `[`, `]`, `^` and control characters) becomes `%` and its two-digit hex code, so `EU/West` writes `region=EU%2FWest` and stays one directory level. Trino and other Hive readers decode it again. A segment with a `component` writes `<component>=<value>`, where the value is the zero-padded UTC component. The segment `order_date:year` writes `year=2026`, not `order_date=2026`. The directory name is the component, not the column. Two date fields that use the same component therefore share directory names. A date value must be a real calendar date: `2026-02-30` is rejected with `invalid_date`, not rounded to 2 March. A datetime without an offset (`2026-06-15T10:30:00`) is read as UTC, so the directory does not depend on the time zone of the server.
+Partition directories use the column name. A field `region` with the column `order_region` writes `order_region=EU`. Because a column is the name an existing table already uses, adding a `column` to a definition does not change where files land. A bare segment writes `<column>=<value>`. The value is escaped the way Hive does it: a character that is reserved in a path or in the `column=value` form (`/`, `=`, `%`, `:`, `?`, `*`, `#`, `"`, `'`, `\`, `{`, `[`, `]`, `^` and control characters) becomes `%` and its two-digit hex code, so `EU/West` writes `region=EU%2FWest` and stays one directory level. Trino and other Hive readers decode it again. A segment with a `component` writes `<component>=<value>`, where the value is the zero-padded UTC component. The segment `order_date:year` writes `year=2026`, not `order_date=2026`. The directory name is the component, not the column, so two date fields cannot use the same component in one layout (see [Reading Partitioned Tables in Trino](#reading-partitioned-tables-in-trino)). A date value must be a real calendar date: `2026-02-30` is rejected with `invalid_date`, not rounded to 2 March. A datetime without an offset (`2026-06-15T10:30:00`) is read as UTC, so the directory does not depend on the time zone of the server.
 
 The partitioning value is typed `unknown` on the adapter-neutral write config, so each adapter owns its shape. The Trino storage strategy accepts the segment list and rejects the old string form before anything is written.
+
+## Reading Partitioned Tables in Trino
+
+Trino reads files in `<name>=<value>` directories only through partition columns that the Hive metastore knows. So for a partitioned `append`, and for the `_all` table of a partitioned `full_load_append`, the Trino storage strategy creates the table with one partition column per segment, in directory order, after the data columns:
+
+- A bare segment such as `region` becomes the partition column `region` with the field's type. Its value comes from the directory, so the column is not also a data column.
+- A date segment such as `event_date:year` becomes a `VARCHAR` partition column named like the component, here `year`, holding the zero-padded value (`"2026"`, `"08"`). `event_date` stays a data column.
+
+`_latest` and `full_load` tables hold one flat directory and are never partitioned.
+
+After every table recreation, the strategy registers the partitions it finds below the table location with `CALL <catalog>.system.sync_partition_metadata(…, mode => 'ADD')`. This needs no catalog setting. If that call fails, the write fails with an error that names the table and the call to run; the next successful write registers the partitions too.
+
+A layout that cannot be declared as a table fails before anything is uploaded:
+
+- two segments that write the same directory name, such as `event_date:year/other_date:year`, or a bare `year` next to `event_date:year`
+- a date component named like a data column, such as `event_date:year` next to a field `year`
+
+Names are compared case-insensitively, like Trino compares column names.
+
+<Warning title="Cost grows with the number of partitions">
+  The table is recreated on every write, so every write registers all of its
+  partitions again, not only the new ones. The time depends on the number of
+  partition directories, not on the number of rows. On a local minitrino,
+  registering 1,096 daily partitions (2 million rows) took about 3 seconds per
+  write. On real object storage and a production metastore, expect more. Prefer
+  coarse partitioning, such as `year/month` instead of `year/month/day`, for
+  long-lived `append` tables.
+</Warning>
 
 ## Partition Strings
 

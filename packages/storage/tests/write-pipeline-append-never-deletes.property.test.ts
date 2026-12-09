@@ -63,11 +63,14 @@ const mockTableManager = {
 
 // --- Test fixtures ---
 
+// The partition fields are columns, as in every generated endpoint schema.
 const baseJsonSchema: JsonSchema = {
   type: "object",
   properties: {
     name: { type: "string" },
     age: { type: "integer" },
+    event_date: { type: "string", format: "date-time" },
+    region: { type: "string" },
   },
   required: ["name"],
 }

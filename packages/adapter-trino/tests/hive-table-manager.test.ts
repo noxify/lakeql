@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises"
+
 // oxlint-disable vitest/max-expects
 import type { DataSource } from "@lakeql/datasource"
 import type { ManagedTableDefinition } from "@lakeql/storage"
@@ -55,6 +57,22 @@ function createTableDefinition(
   }
 }
 
+function partitioned(
+  overrides: Partial<ManagedTableDefinition> = {}
+): ManagedTableDefinition {
+  return createTableDefinition({
+    externalLocation: "s3a://my-bucket/warehouse/events/all.parquet/",
+    partitionColumns: [
+      { name: "region", type: { kind: "scalar", name: "VARCHAR" } },
+      { name: "year", type: { kind: "scalar", name: "VARCHAR" } },
+    ],
+    ...overrides,
+  })
+}
+/** The SQL statements sent through `dataSource.query`, in order. */
+function sentSql(dataSource: DataSource): string[] {
+  return vi.mocked(dataSource.query).mock.calls.map(([p]) => p.sql)
+}
 // ─── Tests ───────────────────────────────────────────────────────────────────
 
 describe(createHiveTableManager, () => {
@@ -837,6 +855,171 @@ describe(createHiveTableManager, () => {
 
   // ─── buildExternalLocation ───────────────────────────────────────────────
 
+  // ─── Partitioned tables ──────────────────────────────────────────────────
+  // Files in `<name>=<value>` directories are only read through partition
+  // columns that the metastore knows. Without them Trino returns no rows
+  // (minitrino: storage write with `partitioning: "region"`, SELECT → 0 rows).
+  describe("partitioned tables", () => {
+    const SYNC =
+      "CALL \"hive\".system.sync_partition_metadata(schema_name => 'analytics', table_name => 'events', mode => 'ADD')"
+
+    it("declares the partition columns after the data columns", async () => {
+      const manager = createHiveTableManager({
+        dataSource: mockDataSource,
+        files: createMockFiles("s3", "my-bucket"),
+      })
+      await manager.createTable(partitioned())
+
+      const [ddl] = sentSql(mockDataSource)
+      expect(ddl).toMatch(
+        /"created_at" TIMESTAMP\(3\),\n {2}"region" VARCHAR,\n {2}"year" VARCHAR\n\)/u
+      )
+      expect(ddl).toContain("partitioned_by = ARRAY['region', 'year']")
+    })
+
+    it("registers the partitions after createTable", async () => {
+      const manager = createHiveTableManager({
+        dataSource: mockDataSource,
+        files: createMockFiles("s3", "my-bucket"),
+      })
+      await manager.createTable(partitioned())
+
+      expect(sentSql(mockDataSource)).toHaveLength(2)
+      expect(sentSql(mockDataSource)[1]).toBe(SYNC)
+    })
+
+    it("escapes partition column names in the DDL", async () => {
+      const manager = createHiveTableManager({
+        dataSource: mockDataSource,
+        files: createMockFiles("s3", "my-bucket"),
+      })
+      await manager.createTable(
+        partitioned({
+          partitionColumns: [
+            { name: "it's", type: { kind: "scalar", name: "VARCHAR" } },
+          ],
+        })
+      )
+
+      expect(sentSql(mockDataSource)[0]).toContain(
+        "partitioned_by = ARRAY['it''s']"
+      )
+    })
+
+    it("recreateTable registers the partitions of the real table only, after it is created", async () => {
+      const manager = createHiveTableManager({
+        dataSource: mockDataSource,
+        files: createMockFiles("s3", "my-bucket"),
+      })
+      await manager.recreateTable(partitioned())
+
+      const all = sentSql(mockDataSource)
+      // shadow create, real create, sync
+      expect(all).toHaveLength(3)
+      expect(all[0]).toContain('"events__shadow"')
+      expect(all[0]).toContain("partitioned_by")
+      expect(all[1]).toContain('"hive"."analytics"."events"')
+      expect(all[2]).toBe(SYNC)
+    })
+
+    it("recreateTablePair registers the partitions of the partitioned table only", async () => {
+      const manager = createHiveTableManager({
+        dataSource: mockDataSource,
+        files: createMockFiles("s3", "my-bucket"),
+      })
+      await manager.recreateTablePair(
+        createTableDefinition({ tableName: "events_latest" }),
+        partitioned({ tableName: "events_all" })
+      )
+
+      const calls = sentSql(mockDataSource).filter((sql) =>
+        sql.startsWith("CALL")
+      )
+      expect(calls).toStrictEqual([
+        "CALL \"hive\".system.sync_partition_metadata(schema_name => 'analytics', table_name => 'events_all', mode => 'ADD')",
+      ])
+      expect(sentSql(mockDataSource).at(-1)).toBe(calls[0])
+    })
+
+    it("recreateTablePair drops both originals, drops both shadows and registers both partition sets in parallel", async () => {
+      // Each call stays open for a tick, so calls that run in parallel overlap.
+      let active = 0
+      const overlaps: string[] = []
+      async function track(label: string): Promise<void> {
+        active += 1
+        if (active > 1) {
+          overlaps.push(label)
+        }
+        await delay(5)
+        active -= 1
+      }
+      vi.mocked(mockDataSource.dropTable).mockImplementation(
+        async (_catalog, _schema, table) => {
+          await track(`drop ${table}`)
+        }
+      )
+      vi.mocked(mockDataSource.query).mockImplementation(async ({ sql }) => {
+        if (sql.startsWith("CALL")) {
+          await track(sql)
+        }
+        return []
+      })
+      const manager = createHiveTableManager({
+        dataSource: mockDataSource,
+        files: createMockFiles("s3", "my-bucket"),
+      })
+
+      await manager.recreateTablePair(
+        partitioned({ tableName: "events_latest" }),
+        partitioned({ tableName: "events_all" })
+      )
+
+      // The second call of each pair starts while the first one still runs.
+      expect(overlaps).toStrictEqual([
+        "drop events_all",
+        "drop events_all__shadow",
+        "CALL \"hive\".system.sync_partition_metadata(schema_name => 'analytics', table_name => 'events_all', mode => 'ADD')",
+      ])
+    })
+
+    it("does not register partitions for an unpartitioned table", async () => {
+      const manager = createHiveTableManager({
+        dataSource: mockDataSource,
+        files: createMockFiles("s3", "my-bucket"),
+      })
+      await manager.recreateTable(createTableDefinition())
+
+      expect(
+        sentSql(mockDataSource).some((sql) => sql.startsWith("CALL"))
+      ).toBeFalsy()
+      expect(
+        sentSql(mockDataSource).some((sql) => sql.includes("partitioned_by"))
+      ).toBeFalsy()
+    })
+
+    it("names the table and the call to repeat when registering the partitions fails", async () => {
+      vi.mocked(mockDataSource.query).mockImplementation(async ({ sql }) => {
+        if (sql.startsWith("CALL")) {
+          throw new Error("metastore unavailable")
+        }
+        return []
+      })
+      const manager = createHiveTableManager({
+        dataSource: mockDataSource,
+        files: createMockFiles("s3", "my-bucket"),
+      })
+
+      const error = await manager
+        .recreateTable(partitioned())
+        .catch((error_: unknown) => error_)
+
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).message).toBe(
+        `Table "hive"."analytics"."events" was created, but its partitions could not be registered, so it returns no rows yet. The next successful write registers them, or run: ${SYNC}. Cause: metastore unavailable`
+      )
+      expect((error as Error).cause).toBeInstanceOf(Error)
+    })
+  })
   describe("buildExternalLocation", () => {
     it("concatenates prefix with path using /", () => {
       const manager = createHiveTableManager({
