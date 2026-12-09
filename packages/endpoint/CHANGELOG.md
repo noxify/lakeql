@@ -1,3 +1,9 @@
+## @lakeql/endpoint@2.0.1
+
+### Add a README
+
+The package page on npm now has a README with installation, a short `defineEndpoint` example and a link to the code-first documentation. No code changes.
+
 ## @lakeql/endpoint@2.0.0
 
 ### Code-First Endpoints with defineEndpoint
