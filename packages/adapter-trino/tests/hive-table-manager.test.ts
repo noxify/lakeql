@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises"
+
 // oxlint-disable vitest/max-expects
 import type { DataSource } from "@lakeql/datasource"
 import type { ManagedTableDefinition } from "@lakeql/storage"
@@ -937,6 +939,47 @@ describe(createHiveTableManager, () => {
         "CALL \"hive\".system.sync_partition_metadata(schema_name => 'analytics', table_name => 'events_all', mode => 'ADD')",
       ])
       expect(sentSql(mockDataSource).at(-1)).toBe(calls[0])
+    })
+
+    it("recreateTablePair drops both originals, drops both shadows and registers both partition sets in parallel", async () => {
+      // Each call stays open for a tick, so calls that run in parallel overlap.
+      let active = 0
+      const overlaps: string[] = []
+      async function track(label: string): Promise<void> {
+        active += 1
+        if (active > 1) {
+          overlaps.push(label)
+        }
+        await delay(5)
+        active -= 1
+      }
+      vi.mocked(mockDataSource.dropTable).mockImplementation(
+        async (_catalog, _schema, table) => {
+          await track(`drop ${table}`)
+        }
+      )
+      vi.mocked(mockDataSource.query).mockImplementation(async ({ sql }) => {
+        if (sql.startsWith("CALL")) {
+          await track(sql)
+        }
+        return []
+      })
+      const manager = createHiveTableManager({
+        dataSource: mockDataSource,
+        files: createMockFiles("s3", "my-bucket"),
+      })
+
+      await manager.recreateTablePair(
+        partitioned({ tableName: "events_latest" }),
+        partitioned({ tableName: "events_all" })
+      )
+
+      // The second call of each pair starts while the first one still runs.
+      expect(overlaps).toStrictEqual([
+        "drop events_all",
+        "drop events_all__shadow",
+        "CALL \"hive\".system.sync_partition_metadata(schema_name => 'analytics', table_name => 'events_all', mode => 'ADD')",
+      ])
     })
 
     it("does not register partitions for an unpartitioned table", async () => {

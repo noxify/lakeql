@@ -433,17 +433,20 @@ export function createHiveTableManager(
       )
     }
 
-    // Phase 2: Both shadows exist — safe to drop originals
-    await dropTableSafe(
-      latestDefinition.catalog,
-      latestDefinition.schema,
-      latestDefinition.tableName
-    )
-    await dropTableSafe(
-      allDefinition.catalog,
-      allDefinition.schema,
-      allDefinition.tableName
-    )
+    // Phase 2: Both shadows exist — safe to drop originals. The drops are
+    // independent and never throw, so they run in parallel.
+    await Promise.all([
+      dropTableSafe(
+        latestDefinition.catalog,
+        latestDefinition.schema,
+        latestDefinition.tableName
+      ),
+      dropTableSafe(
+        allDefinition.catalog,
+        allDefinition.schema,
+        allDefinition.tableName
+      ),
+    ])
 
     // Phase 3: Create real tables (we already know the DDL works from shadows)
     try {
@@ -462,21 +465,33 @@ export function createHiveTableManager(
 
     // Phase 4: Clean up shadows (only when keepShadowTables is false)
     if (!keepShadowTables) {
-      await dropTableSafe(
-        latestDefinition.catalog,
-        latestDefinition.schema,
-        latestShadowName
-      )
-      await dropTableSafe(
-        allDefinition.catalog,
-        allDefinition.schema,
-        allShadowName
-      )
+      await Promise.all([
+        dropTableSafe(
+          latestDefinition.catalog,
+          latestDefinition.schema,
+          latestShadowName
+        ),
+        dropTableSafe(
+          allDefinition.catalog,
+          allDefinition.schema,
+          allShadowName
+        ),
+      ])
     }
 
-    // Phase 5: The new tables start without partitions; register them.
-    await syncPartitions(latestDefinition)
-    await syncPartitions(allDefinition)
+    // Phase 5: The new tables start without partitions; register them in
+    // parallel. Both calls finish before the write reports a failure, so no
+    // registration is still running when the caller sees the error.
+    const synced = await Promise.allSettled([
+      syncPartitions(latestDefinition),
+      syncPartitions(allDefinition),
+    ])
+    const failed = synced.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected"
+    )
+    if (failed !== undefined) {
+      throw failed.reason
+    }
   }
 
   function buildExternalLocation(path: string): string {
