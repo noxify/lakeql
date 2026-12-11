@@ -97,7 +97,8 @@ pnpm exec vitest run <test-file>
 - Keep one feature scope per branch; derive a descriptive branch name from the task.
 - For a non-trivial feature, complete its `design.md`, `requirements.md`, and `tasks.md` before coding; small, well-scoped changes do not require a spec.
 - Base a feature branch on the branch it will integrate into, and integrate back through that same branch.
-- Do not add shims, deprecated aliases, re-exports, or fallback paths for backward compatibility unless an active design explicitly requires it.
+- Do not add shims, deprecated aliases, re-exports, or fallback paths for backward compatibility on your own initiative. Unpublished code and internal refactors get none.
+- If a change would break the public API of a published package, stop before implementing it. Describe the non-breaking alternatives, give a short example of each, and compare their pros and cons (including what a compatibility path costs to keep and which major removes it). Then let the user decide. Record the chosen approach in the design, and name the major that removes any compatibility path.
 - Update tasks and record validation results before declaring a slice complete.
 
 ## Stacked Pull Requests
