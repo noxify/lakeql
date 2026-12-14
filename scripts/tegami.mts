@@ -1,19 +1,91 @@
+import { execFileSync } from "node:child_process"
+
 import { tegami } from "tegami"
 import { runCli } from "tegami/cli"
 import { github } from "tegami/plugins/github"
+
+interface ReleaseLine {
+  /** npm dist-tag. Only the current stable line may claim `latest`. */
+  distTag: string
+  /** Prerelease identifier, omitted on stable lines. */
+  prerelease?: string
+}
+
+// Keep this file byte-identical on every release branch.
+// @link https://tegami.fuma-nama.dev/multi-version
+const lines: Record<string, ReleaseLine> = {
+  main: { distTag: "latest" },
+  canary: { distTag: "canary", prerelease: "canary" },
+}
+
+/* oxlint-disable eslint/no-restricted-properties -- config script runs before any validated env exists */
+function releaseBranch(): string {
+  // `pull_request` events check out a merge ref, so the line is the PR base.
+  if (process.env.GITHUB_BASE_REF) {
+    return process.env.GITHUB_BASE_REF
+  }
+  if (process.env.GITHUB_REF_NAME) {
+    return process.env.GITHUB_REF_NAME
+  }
+
+  return execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+    encoding: "utf-8",
+  }).trim()
+}
+
+const branch = releaseBranch()
+const line = lines[branch]
+
+if (!line) {
+  throw new Error(
+    `"${branch}" is not a release line. Add it to \`lines\` in scripts/tegami.mts.`
+  )
+}
 
 const paper = tegami({
   npm: {
     updateLockFile: true,
   },
+  // All published @lakeql/* packages move to the same version together.
+  groups: {
+    lakeql: {
+      prerelease: line.prerelease,
+      npm: { distTag: line.distTag },
+      syncBump: true,
+    },
+  },
+  packages: {
+    "@lakeql/adapter-fabric": { group: "lakeql" },
+    "@lakeql/adapter-trino": { group: "lakeql" },
+    "@lakeql/api": { group: "lakeql" },
+    "@lakeql/cli": { group: "lakeql" },
+    "@lakeql/column-parser": { group: "lakeql" },
+    "@lakeql/config": { group: "lakeql" },
+    "@lakeql/create-app": { group: "lakeql" },
+    "@lakeql/datasource": { group: "lakeql" },
+    "@lakeql/endpoint": { group: "lakeql" },
+    "@lakeql/fabric-client": { group: "lakeql" },
+    "@lakeql/file-generator": { group: "lakeql" },
+    "@lakeql/helpers": { group: "lakeql" },
+    "@lakeql/logger": { group: "lakeql" },
+    "@lakeql/parquet": { group: "lakeql" },
+    "@lakeql/query-builder": { group: "lakeql" },
+    "@lakeql/response-transformer": { group: "lakeql" },
+    "@lakeql/scaffold": { group: "lakeql" },
+    "@lakeql/schema-generator": { group: "lakeql" },
+    "@lakeql/sql-read-strategy": { group: "lakeql" },
+    "@lakeql/storage": { group: "lakeql" },
+    "@lakeql/studio": { group: "lakeql" },
+    "@lakeql/trino-client": { group: "lakeql" },
+  },
   plugins: [
     github({
       repo: "noxify/lakeql",
       versionPr: {
-        base: "main",
+        base: branch,
+        branch: `tegami/version-packages-${branch}`,
       },
     }),
   ],
 })
-
 await runCli(paper)
