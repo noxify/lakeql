@@ -15,13 +15,28 @@ interface ReleaseLine {
    * versions each package on its own.
    */
   syncBump: boolean
+  /**
+   * Title of the line's Version Packages pull request and commit, so a stable
+   * release and a prerelease are distinguishable in the pull request list and
+   * in the history.
+   */
+  versionTitle: string
 }
 
 // Keep this file byte-identical on every release branch.
 // @link https://tegami.fuma-nama.dev/multi-version
 const lines: Record<string, ReleaseLine> = {
-  main: { distTag: "latest", syncBump: false },
-  canary: { distTag: "canary", prerelease: "canary", syncBump: true },
+  main: {
+    distTag: "latest",
+    syncBump: false,
+    versionTitle: "Version Packages",
+  },
+  canary: {
+    distTag: "canary",
+    prerelease: "canary",
+    syncBump: true,
+    versionTitle: "Version Packages Canary",
+  },
 }
 
 /* oxlint-disable eslint/no-restricted-properties -- config script runs before any validated env exists */
@@ -110,6 +125,14 @@ const paper = tegami({
       versionPr: {
         base: lineName,
         branch: `tegami/version-packages-${lineName}`,
+        // Only the title is set; Tegami keeps its default body.
+        create: () => ({ title: line.versionTitle }),
+        // The version commit gets the same title. The lock-file update commit
+        // keeps Tegami's default message.
+        commit: (opts) =>
+          opts.type === "version-packages"
+            ? { title: line.versionTitle }
+            : undefined,
       },
     }),
   ],
