@@ -41,6 +41,7 @@ Rules:
 
 - `canary` is the integration branch that feature and bug pull requests target. `main` is the stable line and ships to `latest` and production.
 - Hotfixes for the current stable line go to `main` and are then ported to `canary` by cherry-picking the change with its `.tegami/` note, never a Version Packages commit. After each graduation `canary` is re-based on `main`.
+- The Version Packages pull requests (`tegami/version-packages-<branch>`) are pushed by `github-actions[bot]`, so their workflow runs wait for approval ("Approve and run", or `gh api -X POST repos/noxify/lakeql/actions/runs/<id>/approve`) before the required checks report. This is intended: the pull request is rewritten on every merge to its line, and its checks should only run when it is about to be merged. A blocked Version Packages pull request is not a CI failure.
 - Rules and details: `.kiro/steering/implementation-workflow.md` (Release Lines). The lines are defined in `scripts/tegami.mts`.
 
 ## TypeScript source conventions
