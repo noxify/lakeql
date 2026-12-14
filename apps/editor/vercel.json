@@ -7,5 +7,12 @@
       "main": true,
       "canary": true
     }
-  }
+  },
+  "headers": [
+    {
+      "source": "/(.*)",
+      "has": [{ "type": "host", "value": "canary-editor.lakeql.dev" }],
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    }
+  ]
 }

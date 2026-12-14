@@ -58,5 +58,6 @@ Rules:
 ## Vercel previews
 
 - Vercel's Git integration deploys `main` to production and every push to `canary` as a preview deployment (`git.deploymentEnabled` in `apps/docs/vercel.json` and `apps/editor/vercel.json`). Pushes to other branches do not create deployments.
+- The `canary` deployments are public at `canary.lakeql.dev` (docs) and `canary-editor.lakeql.dev` (editor). Both hosts send `X-Robots-Tag: noindex, nofollow` (`headers` in the same `vercel.json` files), so search engines index only production.
 - To get a preview for a pull request, add a label: `preview:docs`, `preview:editor`, or `preview` for both. `.github/workflows/vercel-preview.yml` then builds and deploys the selected apps, and tracks each app as a GitHub deployment (environment `preview-pr-<number>-<app>`) with the preview URL. Closing or merging the pull request removes the previews.
 - Only add the label when a preview is actually needed, and avoid pushing many small commits to a labeled pull request.
