@@ -37,6 +37,12 @@ Rules:
 - Do not edit the publish lock file (`.tegami/publish-lock.yaml`) or package `CHANGELOG.md` files directly
 - After creating or updating a `.tegami/` file, run `pnpm format:fix` so the note matches the repository's `oxfmt` formatting (for example, prose is not manually line-wrapped). The CI format check (`pnpm format`) runs `oxfmt --check` across the whole repo, including `.tegami/`, so an unformatted note fails CI even when all code paths are clean.
 
+## Release lines
+
+- `canary` is the integration branch that feature and bug pull requests target. `main` is the stable line and ships to `latest` and production.
+- Hotfixes for the current stable line go to `main` and are then ported to `canary` by cherry-picking the change with its `.tegami/` note, never a Version Packages commit. After each graduation `canary` is re-based on `main`.
+- Rules and details: `.kiro/steering/implementation-workflow.md` (Release Lines). The lines are defined in `scripts/tegami.mts`.
+
 ## TypeScript source conventions
 
 - Use extensionless relative import and export specifiers in TypeScript source files (for example, `from "./adapter"`, not `from "./adapter.js"`). Package build tooling owns emitted file extensions.
@@ -51,6 +57,6 @@ Rules:
 
 ## Vercel previews
 
-- Vercel's Git integration only deploys `main` (`git.deploymentEnabled` in `apps/docs/vercel.json` and `apps/editor/vercel.json`). Pushes to other branches do not create deployments.
+- Vercel's Git integration deploys `main` to production and every push to `canary` as a preview deployment (`git.deploymentEnabled` in `apps/docs/vercel.json` and `apps/editor/vercel.json`). Pushes to other branches do not create deployments.
 - To get a preview for a pull request, add a label: `preview:docs`, `preview:editor`, or `preview` for both. `.github/workflows/vercel-preview.yml` then builds and deploys the selected apps, and tracks each app as a GitHub deployment (environment `preview-pr-<number>-<app>`) with the preview URL. Closing or merging the pull request removes the previews.
 - Only add the label when a preview is actually needed, and avoid pushing many small commits to a labeled pull request.

@@ -101,25 +101,35 @@ pnpm exec vitest run <test-file>
 - If a change would break the public API of a published package, stop before implementing it. Describe the non-breaking alternatives, give a short example of each, and compare their pros and cons (including what a compatibility path costs to keep and which major removes it). Then let the user decide. Record the chosen approach in the design, and name the major that removes any compatibility path.
 - Update tasks and record validation results before declaring a slice complete.
 
+## Release Lines
+
+`canary` is the integration branch: feature and bug pull requests target it and are based on it. `main` is the stable line (`latest`, production deploys). The lines are defined in `scripts/tegami.mts`, which stays byte-identical on every release branch.
+
+- Features and normal fixes go to `canary`.
+- `main` only receives graduation merges from `canary` and hotfixes for the current stable line.
+- Port a hotfix to `canary` by cherry-picking the change together with its `.tegami/` note. Never cherry-pick a Version Packages commit.
+- After each graduation, re-base `canary` on `main`. Otherwise the prerelease counter only advances and a later `major` does not produce a new major.
+- Pull requests that change `scripts/tegami.mts` or the release workflows must keep every release branch in sync.
+
 ## Stacked Pull Requests
 
-Use a GitHub stack when a change builds on another open pull request, typically because both touch the same files. Each layer stays its own pull request with its own topic, Tegami note and validation. Independent changes still get their own pull request from `main`, outside any stack.
+Use a GitHub stack when a change builds on another open pull request, typically because both touch the same files. Each layer stays its own pull request with its own topic, Tegami note and validation. Independent changes still get their own pull request from `canary`, outside any stack.
 
 Stacks use the `github/gh-stack` extension of the GitHub CLI (`gh extension install github/gh-stack`):
 
 ```bash
 gh stack add <branch>          # new layer on top of the current branch
 gh stack link <pr> <pr> ...    # link open pull requests, bottom to top
-gh stack sync                  # rebase every layer onto main and push
+gh stack sync                  # rebase every layer onto its base branch and push
 gh stack merge <stack> --squash
 ```
 
 - Create a layer from the top branch of the stack, then open its pull request against the branch below.
 - Keep stacks short, usually two to four layers. A change to a lower layer rebases everything above it and reruns its checks.
 - `gh stack sync` force-pushes the stack branches with `--force-with-lease`. Ask before running it on a stack that someone else also pushes to.
-- `main` requires branches to be up to date. After another pull request lands on `main`, run `gh stack sync` before merging.
+- The base branch requires branches to be up to date. After another pull request lands on `canary` (or `main` for a hotfix), run `gh stack sync` before merging.
 - Merge with `gh stack merge <stack> --squash`, or from the stack view on GitHub. It merges every layer up to the chosen one, bottom to top, and either all of them land or none do. Always pass `--squash`; without it, `--yes` reuses the last merge method.
-- After the merge, update `main`, delete the local layer branches and run `gh stack unstack --local`.
+- After the merge, update the base branch, delete the local layer branches and run `gh stack unstack --local`.
 
 ## Release Notes and Tegami
 
