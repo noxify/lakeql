@@ -33,10 +33,29 @@ function releaseBranch(): string {
   }).trim()
 }
 
-const branch = releaseBranch()
-const line = lines[branch]
+// Commands that version or publish must run on a release line. Every other
+// command (changelog prompt, `pr preview`, `pr comment`) falls back to the
+// integration line, so feature branches and stacked pull requests keep working.
+const releaseCommands = new Set([
+  "version",
+  "ci",
+  "check-publish",
+  "publish",
+  "cleanup",
+])
+const fallbackLine = "canary"
 
-if (!line) {
+const branch = releaseBranch()
+const [command] = process.argv.slice(2)
+let lineName: string | undefined = fallbackLine
+if (Object.hasOwn(lines, branch)) {
+  lineName = branch
+} else if (command !== undefined && releaseCommands.has(command)) {
+  lineName = undefined
+}
+const line = lineName === undefined ? undefined : lines[lineName]
+
+if (lineName === undefined || !line) {
   throw new Error(
     `"${branch}" is not a release line. Add it to \`lines\` in scripts/tegami.mts.`
   )
@@ -82,8 +101,8 @@ const paper = tegami({
     github({
       repo: "noxify/lakeql",
       versionPr: {
-        base: branch,
-        branch: `tegami/version-packages-${branch}`,
+        base: lineName,
+        branch: `tegami/version-packages-${lineName}`,
       },
     }),
   ],

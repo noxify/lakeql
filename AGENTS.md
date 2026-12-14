@@ -57,6 +57,6 @@ Rules:
 
 ## Vercel previews
 
-- Vercel's Git integration only deploys `main` to production (`git.deploymentEnabled` in `apps/docs/vercel.json` and `apps/editor/vercel.json`). Pushes to other branches, including `canary`, do not create deployments.
+- Vercel's Git integration deploys `main` to production and every push to `canary` as a preview deployment (`git.deploymentEnabled` in `apps/docs/vercel.json` and `apps/editor/vercel.json`). Pushes to other branches do not create deployments.
 - To get a preview for a pull request, add a label: `preview:docs`, `preview:editor`, or `preview` for both. `.github/workflows/vercel-preview.yml` then builds and deploys the selected apps, and tracks each app as a GitHub deployment (environment `preview-pr-<number>-<app>`) with the preview URL. Closing or merging the pull request removes the previews.
 - Only add the label when a preview is actually needed, and avoid pushing many small commits to a labeled pull request.
