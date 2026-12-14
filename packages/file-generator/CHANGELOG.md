@@ -1,3 +1,9 @@
+## @lakeql/file-generator@3.0.0-canary.0 (canary)
+
+### Start the V3 canary line
+
+This release starts the V3 line on the `canary` channel. V3 is not backward compatible with V2: breaking changes land here first, and a migration guide accompanies the stable release. Install a canary build with the `canary` dist-tag, for example `npm i @lakeql/datasource@canary`.
+
 ## @lakeql/file-generator@2.0.0
 
 ### Endpoint Write Method: Storage or Insert

@@ -1,9 +1,6 @@
 core:changelogs:
-  - content: "---\npackages:\n  \"@lakeql/endpoint\":\n    type: patch\n---\n\n### Add a README\n\nThe package page on npm now has a README with installation, a short `defineEndpoint` example and a link to the code-first documentation. No code changes.\n"
-    filename: 2026-12-09-2b8e5f61.md
-    v: 0.0.0
-  - content: "---\npackages:\n  \"@lakeql/studio\":\n    type: patch\n---\n\n### Rewrite the README\n\nThe npm page now shows how to install the package with its peer dependencies, a usage example with `EndpointBuilder`, `ThemeProvider` and the stylesheet, the `desktopOnly` option, and a link to the Endpoint Builder documentation. No code changes.\n"
-    filename: 2026-12-09-8c4d1a7e.md
+  - content: "---\npackages:\n  group:lakeql:\n    type: major\n---\n\n### Start the V3 canary line\n\nThis release starts the V3 line on the `canary` channel. V3 is not backward compatible with V2: breaking changes land here first, and a migration guide accompanies the stable release. Install a canary build with the `canary` dist-tag, for example `npm i @lakeql/datasource@canary`.\n"
+    filename: 2026-12-14-3f7a9c21.md
     v: 0.0.0
 core:packages:
   - id: npm:lakeql
@@ -12,95 +9,157 @@ core:packages:
     updated: true
   - id: npm:editor
     updated: true
-  - id: npm:@lakeql/adapter-fabric
-    updated: false
-  - id: npm:@lakeql/adapter-trino
-    updated: false
-  - id: npm:@lakeql/api
-    updated: false
-  - id: npm:@lakeql/cli
-    updated: true
-  - id: npm:@lakeql/config
-    updated: false
-  - id: npm:@lakeql/column-parser
-    updated: false
-  - id: npm:@lakeql/create-app
-    updated: false
-  - id: npm:@lakeql/datasource
-    updated: false
   - changelogIds:
-      - 2026-12-09-2b8e5f61.md
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/adapter-fabric
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/adapter-trino
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/cli
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/column-parser
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/api
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/config
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/create-app
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/datasource
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
     id: npm:@lakeql/endpoint
     updated: true
-  - id: npm:@lakeql/fabric-client
-    updated: false
-  - id: npm:@lakeql/file-generator
-    updated: false
-  - id: npm:@lakeql/helpers
-    updated: false
-  - id: npm:@lakeql/logger
-    updated: false
-  - id: npm:@lakeql/parquet
-    updated: false
-  - id: npm:@lakeql/query-builder
-    updated: false
-  - id: npm:@lakeql/response-transformer
-    updated: false
-  - id: npm:@lakeql/scaffold
-    updated: false
-  - id: npm:@lakeql/schema-generator
-    updated: false
-  - id: npm:@lakeql/sql-read-strategy
-    updated: false
-  - id: npm:@lakeql/storage
-    updated: false
   - changelogIds:
-      - 2026-12-09-8c4d1a7e.md
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/fabric-client
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/file-generator
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/parquet
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/logger
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/helpers
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/query-builder
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/response-transformer
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/scaffold
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/schema-generator
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/sql-read-strategy
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/storage
+    updated: true
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
     id: npm:@lakeql/studio
     updated: true
-  - id: npm:@lakeql/trino-client
-    updated: false
+  - changelogIds:
+      - 2026-12-14-3f7a9c21.md
+    id: npm:@lakeql/trino-client
+    updated: true
   - id: npm:@lakeql/integration-tests
     updated: false
   - id: npm:@lakeql/test-data
     updated: false
   - id: npm:@lakeql/tsconfig
     updated: false
-  - id: npm:lakeql-app
-    updated: true
   - id: npm:@lakeql/type-tests
     updated: false
   - id: npm:@lakeql/vitest-config
     updated: false
+  - id: npm:lakeql-app
+    updated: true
 npm:packages:
   - id: npm:lakeql
   - id: npm:docs
   - id: npm:editor
-  - id: npm:@lakeql/adapter-fabric
-  - id: npm:@lakeql/adapter-trino
-  - id: npm:@lakeql/api
-  - id: npm:@lakeql/cli
-  - id: npm:@lakeql/config
-  - id: npm:@lakeql/column-parser
-  - id: npm:@lakeql/create-app
-  - id: npm:@lakeql/datasource
-  - id: npm:@lakeql/endpoint
-  - id: npm:@lakeql/fabric-client
-  - id: npm:@lakeql/file-generator
-  - id: npm:@lakeql/helpers
-  - id: npm:@lakeql/logger
-  - id: npm:@lakeql/parquet
-  - id: npm:@lakeql/query-builder
-  - id: npm:@lakeql/response-transformer
-  - id: npm:@lakeql/scaffold
-  - id: npm:@lakeql/schema-generator
-  - id: npm:@lakeql/sql-read-strategy
-  - id: npm:@lakeql/storage
-  - id: npm:@lakeql/studio
-  - id: npm:@lakeql/trino-client
+  - distTag: canary
+    id: npm:@lakeql/adapter-fabric
+  - distTag: canary
+    id: npm:@lakeql/adapter-trino
+  - distTag: canary
+    id: npm:@lakeql/cli
+  - distTag: canary
+    id: npm:@lakeql/column-parser
+  - distTag: canary
+    id: npm:@lakeql/api
+  - distTag: canary
+    id: npm:@lakeql/config
+  - distTag: canary
+    id: npm:@lakeql/create-app
+  - distTag: canary
+    id: npm:@lakeql/datasource
+  - distTag: canary
+    id: npm:@lakeql/endpoint
+  - distTag: canary
+    id: npm:@lakeql/fabric-client
+  - distTag: canary
+    id: npm:@lakeql/file-generator
+  - distTag: canary
+    id: npm:@lakeql/parquet
+  - distTag: canary
+    id: npm:@lakeql/logger
+  - distTag: canary
+    id: npm:@lakeql/helpers
+  - distTag: canary
+    id: npm:@lakeql/query-builder
+  - distTag: canary
+    id: npm:@lakeql/response-transformer
+  - distTag: canary
+    id: npm:@lakeql/scaffold
+  - distTag: canary
+    id: npm:@lakeql/schema-generator
+  - distTag: canary
+    id: npm:@lakeql/sql-read-strategy
+  - distTag: canary
+    id: npm:@lakeql/storage
+  - distTag: canary
+    id: npm:@lakeql/studio
+  - distTag: canary
+    id: npm:@lakeql/trino-client
   - id: npm:@lakeql/integration-tests
   - id: npm:@lakeql/test-data
   - id: npm:@lakeql/tsconfig
-  - id: npm:lakeql-app
   - id: npm:@lakeql/type-tests
   - id: npm:@lakeql/vitest-config
+  - id: npm:lakeql-app
