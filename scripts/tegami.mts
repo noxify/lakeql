@@ -9,13 +9,19 @@ interface ReleaseLine {
   distTag: string
   /** Prerelease identifier, omitted on stable lines. */
   prerelease?: string
+  /**
+   * Whether all published `@lakeql/*` packages bump together on this line.
+   * Only the line that develops the next major needs it; a stable line
+   * versions each package on its own.
+   */
+  syncBump: boolean
 }
 
 // Keep this file byte-identical on every release branch.
 // @link https://tegami.fuma-nama.dev/multi-version
 const lines: Record<string, ReleaseLine> = {
-  main: { distTag: "latest" },
-  canary: { distTag: "canary", prerelease: "canary" },
+  main: { distTag: "latest", syncBump: false },
+  canary: { distTag: "canary", prerelease: "canary", syncBump: true },
 }
 
 /* oxlint-disable eslint/no-restricted-properties -- config script runs before any validated env exists */
@@ -65,12 +71,13 @@ const paper = tegami({
   npm: {
     updateLockFile: true,
   },
-  // All published @lakeql/* packages move to the same version together.
+  // The group holds all published @lakeql/* packages. Whether they bump
+  // together is a per-line setting (see `lines`).
   groups: {
     lakeql: {
       prerelease: line.prerelease,
       npm: { distTag: line.distTag },
-      syncBump: true,
+      syncBump: line.syncBump,
     },
   },
   packages: {
