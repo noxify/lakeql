@@ -486,6 +486,49 @@ importers:
         specifier: 8.4.1
         version: 8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
 
+  packages/adapter-clickhouse:
+    dependencies:
+      '@clickhouse/client':
+        specifier: 1.26.0
+        version: 1.26.0
+      '@lakeql/datasource':
+        specifier: workspace:*
+        version: link:../datasource
+      '@lakeql/query-builder':
+        specifier: workspace:*
+        version: link:../query-builder
+      '@lakeql/response-transformer':
+        specifier: workspace:*
+        version: link:../response-transformer
+      '@lakeql/sql-read-strategy':
+        specifier: workspace:*
+        version: link:../sql-read-strategy
+      kysely:
+        specifier: 0.29.9
+        version: 0.29.9
+    devDependencies:
+      '@lakeql/tsconfig':
+        specifier: workspace:*
+        version: link:../../tooling/typescript
+      '@lakeql/vitest-config':
+        specifier: workspace:*
+        version: link:../../tooling/vitest
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      fast-check:
+        specifier: 4.11.0
+        version: 4.11.0
+      tsdown:
+        specifier: 0.23.8
+        version: 0.23.8(tsx@4.23.15)(typescript@6.0.3)
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(jsdom@31.0.1)(msw@3.0.9(@types/node@24.19.2)(graphql@17.1.0)(supports-color@10.2.2)(typescript@6.0.3)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   packages/adapter-fabric:
     dependencies:
       '@lakeql/datasource':
@@ -1953,6 +1996,10 @@ packages:
   '@clack/prompts@1.9.0':
     resolution: {integrity: sha512-tEj8X2No2A1c9NDnZECxiiJ8TP3vmFlN9tLlLeSaMqVW4tUmVG2R4qpv/eP4zymWxnymYLkLcIYVV0VcWj3RCQ==}
     engines: {node: '>= 20.12.0'}
+
+  '@clickhouse/client@1.26.0':
+    resolution: {integrity: sha512-3utFAT/UXuGpiX4TyqOAmaxq+Qt8mi82Fyyt2ZJk9pVGc70UASSVavkVM03Sm4KC0ij1Z6iE4Z/3YbbO1tJI0A==}
+    engines: {node: '>=22'}
 
   '@colors/colors@1.6.0':
     resolution: {integrity: sha512-Ir+AOibqzrIsL6ajt3Rz3LskB7OiMVHqltZmspbW/TJuTVuyOMirVqAkjfY6JISiLHgyNqicAC8AyHHGzNd/dA==}
@@ -7906,6 +7953,8 @@ snapshots:
       fast-string-width: 3.0.2
       fast-wrap-ansi: 0.2.2
       sisteransi: 2.0.0
+
+  '@clickhouse/client@1.26.0': {}
 
   '@colors/colors@1.6.0': {}
 
