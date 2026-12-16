@@ -326,7 +326,7 @@ export class ClickHouseDataSource implements DataSource {
     const queryParams = toNamedParams(props.parameters)
     const resultSet = await this.sendQuery(props.sql, queryParams, props.signal)
     this.openResultSets.add(resultSet)
-    const signal = props.signal
+    const { signal } = props
     // Registered here, not in the generator body, so that an abort between
     // stream() and the first next() is observed too.
     const onAbort = () => closeQuietly(resultSet)
