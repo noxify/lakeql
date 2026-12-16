@@ -41,11 +41,6 @@ describe("ClickHouse type parser: leaves", () => {
     ["UInt256", "BigInt"],
     ["Float32", "Float"],
     ["Float64", "Float"],
-    ["Decimal(18, 3)", "Float"],
-    ["Decimal32(2)", "Float"],
-    ["Decimal64(2)", "Float"],
-    ["Decimal128(2)", "Float"],
-    ["Decimal256(2)", "Float"],
     ["Bool", "Boolean"],
     ["Date", "Date"],
     ["Date32", "Date"],
@@ -58,6 +53,52 @@ describe("ClickHouse type parser: leaves", () => {
     "reads %s as the leaf %s",
     (type, expected) => {
       expect(parse(type)).toStrictEqual(primitive(expected))
+    }
+  )
+
+  it.each([
+    ["Decimal(10, 2)", { precision: 10, scale: 2 }],
+    ["Decimal(10,2)", { precision: 10, scale: 2 }],
+    ["Decimal(10)", { precision: 10, scale: 0 }],
+    ["Decimal32(2)", { precision: 9, scale: 2 }],
+    ["Decimal64(4)", { precision: 18, scale: 4 }],
+    ["Decimal128(10)", { precision: 38, scale: 10 }],
+    ["Decimal256(10)", { precision: 76, scale: 10 }],
+    ["Nullable(Decimal(10, 2))", { precision: 10, scale: 2 }],
+    ["LowCardinality(Nullable(Decimal(5, 1)))", { precision: 5, scale: 1 }],
+  ])(
+    "reads %s as a Decimal with its precision and scale",
+    (type, parameters) => {
+      expect(parse(type)).toStrictEqual({
+        kind: "primitive",
+        type: "Decimal",
+        ...parameters,
+      })
+    }
+  )
+
+  it("reads decimals inside arrays and maps", () => {
+    const decimal = {
+      kind: "primitive",
+      type: "Decimal",
+      precision: 10,
+      scale: 2,
+    }
+    expect(parse("Array(Decimal(10, 2))")).toStrictEqual({
+      kind: "array",
+      item: decimal,
+    })
+    expect(parse("Map(String, Decimal(10, 2))")).toStrictEqual({
+      kind: "map",
+      key: primitive("String"),
+      value: decimal,
+    })
+  })
+
+  it.each(["Decimal64(19)", "Decimal32(x)", "Decimal(77)", "Decimal(5, 6)"])(
+    "keeps the Decimal leaf of %s without parameters when they are not readable",
+    (type) => {
+      expect(parse(type)).toStrictEqual(primitive("Decimal"))
     }
   )
 

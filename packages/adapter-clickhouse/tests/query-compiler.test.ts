@@ -1,4 +1,4 @@
-import { DataSourceValidationError } from "@lakeql/datasource"
+import { DataSourceValidationError, DecimalValue } from "@lakeql/datasource"
 import {
   DummyDriver,
   Kysely,
@@ -41,6 +41,23 @@ describe(ClickHouseQueryCompiler, () => {
     expect(query.sql).toBe(`select "a" from "t" where "a" = {p1:${type}}`)
     expect(query.parameters).toStrictEqual([value])
   })
+
+  it.each([
+    ["12.50", "Decimal(4, 2)"],
+    ["-0.05", "Decimal(2, 2)"],
+    ["12", "Decimal(2, 0)"],
+    ["0", "Decimal(1, 0)"],
+    ["1.55", "Decimal(3, 2)"],
+    ["1".repeat(76), "Decimal(76, 0)"],
+  ])(
+    "binds the decimal %s as %s, with the digits of its own text",
+    (text, type) => {
+      const value = DecimalValue.parse(text)
+      const query = compileValue(value)
+      expect(query.sql).toBe(`select "a" from "t" where "a" = {p1:${type}}`)
+      expect(query.parameters).toStrictEqual([value])
+    }
+  )
 
   it.each([
     [2n ** 63n, "Int128"],

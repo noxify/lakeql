@@ -1,4 +1,4 @@
-import { DataSourceValidationError } from "@lakeql/datasource"
+import { DataSourceValidationError, DecimalValue } from "@lakeql/datasource"
 import { describe, expect, it } from "vitest"
 
 import {
@@ -30,6 +30,12 @@ describe(toNamedParams, () => {
       p2: 2,
       p3: true,
     })
+  })
+
+  it("sends a DecimalValue as its text", () => {
+    expect(
+      toNamedParams([DecimalValue.parse("12.50"), DecimalValue.parse("-0.05")])
+    ).toStrictEqual({ p1: "12.50", p2: "-0.05" })
   })
 
   it("formats a Date as UTC with milliseconds", () => {

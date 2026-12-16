@@ -108,6 +108,26 @@ describe(parseWriteType, () => {
     expect(parseWriteType("Decimal(10)").kind).toBe("unsupported")
   })
 
+  it("builds the write type of a decimal node, Nullable for a leaf", () => {
+    const node = { kind: "decimal", precision: 10, scale: 2 } as const
+    expect(renderWriteType(toWriteType(node, true))).toBe(
+      "Nullable(Decimal(10, 2))"
+    )
+    expect(renderWriteType(toWriteType(node, false))).toBe("Decimal(10, 2)")
+    expect(
+      renderWriteType(toWriteType({ kind: "array", item: node }, false))
+    ).toBe("Array(Nullable(Decimal(10, 2)))")
+  })
+
+  it("rejects a decimal node above 76 digits or with bad parameters", () => {
+    expect(() =>
+      toWriteType({ kind: "decimal", precision: 77, scale: 2 }, false)
+    ).toThrow(/from 1 to 76/u)
+    expect(() =>
+      toWriteType({ kind: "decimal", precision: 5, scale: 6 }, false)
+    ).toThrow(/from 1 to 76/u)
+  })
+
   it("reads dates and date times", () => {
     expect(parseWriteType("Date")).toMatchObject({ kind: "date", wide: false })
     expect(parseWriteType("Date32")).toMatchObject({ kind: "date", wide: true })

@@ -1,3 +1,4 @@
+import { DecimalValue } from "@lakeql/datasource"
 import type { DataSourceReadInput } from "@lakeql/datasource"
 import { describe, expect, it } from "vitest"
 
@@ -117,6 +118,67 @@ describe("ClickHouse read path", () => {
   })
 })
 
+describe("ClickHouse read path with decimals", () => {
+  const decimalFields = [
+    { column: "order_id", name: "order_id", type: "Integer" },
+    {
+      column: "price",
+      name: "price",
+      type: "Decimal",
+      precision: 10,
+      scale: 2,
+    },
+  ] as DataSourceReadInput["fields"]
+  const decimalSchema = {
+    type: "object",
+    properties: {
+      order_id: { type: "integer" },
+      price: { type: "string", format: "decimal", precision: 10, scale: 2 },
+    },
+  }
+  const input = (overrides: Partial<DataSourceReadInput> = {}) =>
+    readInput({
+      fields: decimalFields,
+      schema: decimalSchema,
+      selectFields: ["order_id", "price"],
+      ...overrides,
+    })
+
+  it("fills the scale up: ClickHouse trims trailing zeros", async () => {
+    // Measured: Decimal64(2) with 1.50 arrives as "1.5", 0.00 as "0".
+    const client = createFakeClient([
+      { ...dataRow(1, "x", 3), price: "1.5" },
+      { ...dataRow(2, "x", 3), price: "0" },
+      { ...dataRow(3, "x", 3), price: "12345678901234567.89" },
+    ])
+    const result = await strategyFor(client).read<{ price: string }>(input())
+    expect(result.nodes.map((node) => node.price)).toStrictEqual([
+      "1.50",
+      "0.00",
+      "12345678901234567.89",
+    ])
+  })
+
+  it("rejects a decimal that arrives as a number", async () => {
+    const client = createFakeClient([{ ...dataRow(1, "x", 1), price: 1.5 }])
+    await expect(strategyFor(client).read(input())).rejects.toThrow(
+      /field "price" is a Decimal field/u
+    )
+  })
+
+  it("binds a decimal filter as Decimal(P, S) with the text as the value", async () => {
+    const client = createFakeClient([])
+    await strategyFor(client).read(
+      input({ filter: { price: { eq: DecimalValue.parse("1.55") } } })
+    )
+    const sent = client.query.mock.calls[0]?.[0] as {
+      query: string
+      query_params: Record<string, unknown>
+    }
+    expect(sent.query).toContain("{p1:Decimal(3, 2)}")
+    expect(Object.values(sent.query_params)).toContain("1.55")
+  })
+})
 /** A row as the JSON reviver of the client delivers it. */
 function parsedRow(text: string): Record<string, unknown> {
   return parseClickHouseJson(text) as Record<string, unknown>

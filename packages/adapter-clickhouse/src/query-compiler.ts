@@ -1,4 +1,4 @@
-import { DataSourceValidationError } from "@lakeql/datasource"
+import { DataSourceValidationError, DecimalValue } from "@lakeql/datasource"
 import { PostgresQueryCompiler } from "kysely"
 /** Bounds of the ClickHouse integer types a `bigint` parameter can be bound as. */
 const INT128_MIN = -(2n ** 127n)
@@ -41,6 +41,12 @@ function bigintParameterType(value: bigint): string {
  * @throws {DataSourceValidationError} For a `bigint` outside -2^255 to 2^256-1.
  */
 function clickHouseParameterType(value: unknown): string {
+  // The precision and scale come from the text of the value, so ClickHouse
+  // never cuts off a fraction digit (it does when the type has fewer). A
+  // `DecimalValue` has at most 76 digits, the limit of `Decimal256`.
+  if (DecimalValue.is(value)) {
+    return `Decimal(${value.precision}, ${value.scale})`
+  }
   switch (typeof value) {
     case "string": {
       return "String"

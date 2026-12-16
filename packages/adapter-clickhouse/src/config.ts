@@ -31,7 +31,6 @@ export interface ClickHouseTlsConfig {
  * - The connection user must not have `readonly=1`. The adapter sets query
  *   settings on every request, so ClickHouse Cloud read roles with
  *   `readonly=1` are not supported. Grant `SELECT` instead.
- * - `Decimal` values may be rounded to double precision.
  * - Integers beyond +/-2^53 fail with a clear error instead of losing
  *   precision.
  * - `DateTime64(6)` and `DateTime64(9)` are truncated to milliseconds, and

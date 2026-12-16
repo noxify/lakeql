@@ -66,6 +66,7 @@ const CLICKHOUSE_CAPABILITIES: DataSourceCapabilities = {
     modes: ["append", "full_load", "full_load_append"],
   },
   ddl: { createTable: true, dropTable: true },
+  decimal: { maxPrecision: 76 },
 }
 
 /** @internal */
