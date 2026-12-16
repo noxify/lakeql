@@ -38,7 +38,7 @@ A field without any operator is no condition, and neither is a `null` on an oper
 
 ## Field Operators
 
-`FieldOptions` supports these operators. Comparison values are passed as strings; `is` / `isNot` take a boolean.
+`FieldOptions` supports these operators. Comparison values are usually strings; a value keeps its JavaScript type on the way to the dialect (a `number` for `Int` and `UnsignedInt` filters, a `bigint` for `BigInt` filters); `is` / `isNot` take a boolean.
 
 | Operator | Meaning |
 | --- | --- |
@@ -64,6 +64,18 @@ Filter values never become part of the statement text. `generateQuery` compiles 
 - The Fabric client binds the values as TDS request parameters for the placeholders `@1`, `@2` and so on.
 
 The values travel in `QueryProps.parameters` through the [data source contract](/docs/data-sources/overview/datasource-contract). See [Executing Queries](/docs/packages/fabric-client/executing-queries#bind-parameters) for a call with parameters.
+
+### BigInt Values
+
+A filter on a `BigInt` field carries a JavaScript `bigint`. The query builder passes it on unchanged. Each dialect binds it exactly and checks the range of its integer type before the query runs:
+
+| Adapter | Binding | Range check |
+| --- | --- | --- |
+| Trino | `CAST(<digits> AS bigint)` literal | -2^63 to 2^63-1, else a validation error |
+| Fabric | the decimal string, compared as `cast(@n as bigint)` | -2^63 to 2^63-1, else a validation error |
+| ClickHouse | a decimal string as `Int128`, `Int256` or `UInt256`, by the size of the value | -2^255 to 2^256-1, else a validation error |
+
+A `number` value (an `Int` or `UnsignedInt` filter) is a safe integer, so it is bound as it is, without a check or a cast. The check uses the range of the data source, not of the column: a value that fits `bigint` but not the column type is left to the data source.
 
 ## Combining Conditions
 

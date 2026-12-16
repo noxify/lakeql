@@ -184,6 +184,79 @@ describe.skipIf(!ENABLED)("ClickHouse write integration", () => {
     expect(await rows(ds, table, "count() AS n", "n")).toStrictEqual([{ n: 2 }])
   })
 
+  it("writes UInt64, Int64, Int128 and UInt32 values at their bounds", async () => {
+    const ds = open()
+    const table = tableName("wide")
+    const raw = createClient({
+      url: URL_ENV,
+      username: USER,
+      password: PASSWORD,
+    })
+    try {
+      await raw.command({
+        query: `CREATE TABLE "${SCRATCH}"."${table}" (order_id UInt32, big UInt64, signed Int64, huge Int128) ENGINE = MergeTree ORDER BY order_id`,
+      })
+    } finally {
+      await raw.close()
+    }
+    await writer(ds).write({
+      records: [
+        {
+          order_id: 4_294_967_295,
+          big: 18_446_744_073_709_551_615n,
+          signed: -9_223_372_036_854_775_808n,
+          huge: 170_141_183_460_469_231_731_687_303_715_884_105_727n,
+        },
+        { order_id: 1, big: "9007199254740993", signed: 5, huge: 0 },
+      ],
+      schema: {
+        properties: {
+          order_id: { type: "integer", format: "uint", minimum: 0 },
+          big: { type: "integer", format: "bigint" },
+          signed: { type: "integer", format: "bigint" },
+          huge: { type: "integer", format: "bigint" },
+        },
+      },
+      config: { table: target(table), loadStrategy: "append" },
+    })
+
+    expect(await rows(ds, table)).toStrictEqual([
+      { order_id: 1, big: 9_007_199_254_740_993n, signed: 5, huge: 0 },
+      {
+        order_id: 4_294_967_295,
+        big: 18_446_744_073_709_551_615n,
+        signed: -9_223_372_036_854_775_808n,
+        huge: 170_141_183_460_469_231_731_687_303_715_884_105_727n,
+      },
+    ])
+  })
+  it("rejects a value above the UInt32 maximum before the insert", async () => {
+    const ds = open()
+    const table = tableName("uint32")
+    const raw = createClient({
+      url: URL_ENV,
+      username: USER,
+      password: PASSWORD,
+    })
+    try {
+      await raw.command({
+        query: `CREATE TABLE "${SCRATCH}"."${table}" (order_id UInt32) ENGINE = MergeTree ORDER BY order_id`,
+      })
+    } finally {
+      await raw.close()
+    }
+
+    await expect(
+      writer(ds).write({
+        records: [{ order_id: 4_294_967_296 }],
+        schema: {
+          properties: { order_id: { type: "integer", format: "uint" } },
+        },
+        config: { table: target(table), loadStrategy: "append" },
+      })
+    ).rejects.toThrow(/out of range/u)
+    expect(await rows(ds, table, "count() AS n", "n")).toStrictEqual([{ n: 0 }])
+  })
   it("writes a map as an object and as entries", async () => {
     const ds = open()
     const table = tableName("map")

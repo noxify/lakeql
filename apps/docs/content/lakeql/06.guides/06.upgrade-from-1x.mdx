@@ -54,7 +54,7 @@ Generated folders contain only `endpoint.ts` afterwards. `create-endpoint` reads
 
 2.0 rejects definitions that could not generate working code. 1.x accepted them. Run `create-endpoint` and fix each issue it lists:
 
-- A validation that does not fit its field type. `email`, `url`, `uuid` and `regex` are valid only on `String` fields. `min` and `max` are valid on `String`, `Integer` and `Float` fields. See [Validation refinements](/docs/lakeql/endpoints/field-types#validation-refinements).
+- A validation that does not fit its field type. `email`, `url`, `uuid` and `regex` are valid only on `String` fields. `min` and `max` are valid on `String`, `Integer`, `UnsignedInteger` and `Float` fields (a `BigInt` field takes none). See [Validation refinements](/docs/lakeql/endpoints/field-types#validation-refinements).
 - `min` greater than `max`, or a fractional bound on an `Integer` field.
 - Two `Object` or `Array` of `Object` fields on one level whose names differ only in case after the first letter, such as `address` and `Address`. See [Nested Type Names](/docs/lakeql/endpoints/nested-fields#nested-type-names).
 - An endpoint whose top-level fields are all `Array` or `Object`. It needs at least one `String`, `Integer`, `Float`, `Boolean`, `Date` or `DateTime` field, because the sort enum needs a filterable field.
@@ -92,6 +92,24 @@ Recreate tables that the Trino insert method created with `autoCreateTable` in 1
 
 </Steps>
 
+## 64-Bit Integers
+
+GraphQL `Int` holds 32 bits, so Trino and Fabric `bigint` and the ClickHouse types `Int64` and wider failed for values above 2147483647. Two new field types fix this: `BigInt` for every integer that can exceed 2^53, and `UnsignedInteger` for ClickHouse `UInt32`. See [Integer types](/docs/lakeql/endpoints/field-types#integer-types).
+
+An endpoint file keeps `Integer` until you run `lakeql pull` again. After `pull`, the affected fields change:
+
+- The field type in the schema changes from `Int` to `BigInt` (or `UnsignedInt` for `UInt32`). `BigInt` values are **strings** in the response, for example `"id": "9223372036854775807"`. Read them with `BigInt(value)`, or with `Number(value)` below 2^53.
+- The filter type changes from `IntFieldComparison` to `BigIntFieldComparison` (or `UnsignedIntFieldComparison`). Variable types in your queries must change with it.
+- A mutation field takes `BigInt` instead of `Int`: a string of digits, or a number up to 2^53-1.
+- `min` and `max` on a field that is now `BigInt` are no longer valid. Remove them. The definition fails validation until you do.
+- A map in the `object` form returns `BigInt` values as strings, also below 2^53.
+
+If you set the type of a field back to `Integer` by hand, a value beyond 2^53 fails the read with an error that names the field.
+
+Update your client code generator: map the scalar `BigInt` to `string` (or a branded string type) and `UnsignedInt` to `number`. The `BigInt` scalar of LakeQL is not the one from `graphql-scalars`. It never writes a `console.warn` message. If your project patches `GraphQLInt.serialize` or `BigInt.prototype.toJSON` globally to get past the 32-bit limit, remove the patch.
+
+Reading changed too. ClickHouse used to fail with an error for an integer beyond 2^53. It now returns the exact value. The Trino client used to round such a value without an error. It now returns it exactly, see [Changes in the Trino Client](#changes-in-the-trino-client).
+
 ## Changes in create-app
 
 create-app 2.0 rejects input that 1.x accepted. See [Input rules](/docs/lakeql/create-app/usage#input-rules).
@@ -108,6 +126,7 @@ These changes affect every Trino data source and every direct `TrinoClient` user
 
 - A `nextUri` on another origin than `host` and `port` throws a `TrinoClientError`. 1.x followed it and sent the credentials along. If your coordinator sits behind a proxy and returns an internal host in `nextUri`, queries now fail with a message that names `allowNextUriOrigins`. Add that origin to the new `allowNextUriOrigins` list, in the data source `connection` or in the `TrinoClient` options. See [Follow nextUri Behind a Proxy](/docs/packages/trino-client/client-setup#follow-next-uri-behind-a-proxy).
 - The initial statement request is retried on 429 and 503 only. It was also retried on 500, 502, and 504. Requests for further result pages keep all five codes. A transient 500, 502 or 504 on the first request now fails the query instead of running it again. See [Retries](/docs/packages/trino-client/client-setup#retries).
+- `@lakeql/trino-client` requires Node.js 24 or newer (`engines.node`). It reads each response with a JSON reader that uses the source text of every number, so a `bigint` beyond 2^53 arrives exactly (as a JavaScript `bigint`) instead of rounded. On an older Node.js the reader throws an error instead of rounding. Code that calls `client.query` directly now sees a `bigint` where it saw a rounded number.
 - `TrinoClient.createTable` and `TrinoClient.dropTable` are removed, together with the `CreateTableProps`, `ColumnDefinition` and `DropTableProps` types of `@lakeql/trino-client`. No LakeQL package called them. Send your own `CREATE TABLE` and `DROP TABLE` statements with `client.query`, and quote identifiers yourself.
 
 ## Changes for Adapter Authors and Package Users
@@ -138,3 +157,4 @@ These changes affect code that imports package exports directly. A generated pro
 - `runtime.close()` in `@lakeql/config` still throws `One or more data sources failed to close`, but its `cause` is an `AggregateError` with every close error instead of the first error. Read `cause.errors`.
 - `PartitionFieldError` in `@lakeql/storage` extends `DataSourceValidationError`, with the column as `field`.
 - In `@lakeql/trino-client`, `ClientTypeSignatureParameter` has the wire shape. `kind` is `TYPE`, `NAMED_TYPE` or `LONG`, and the payload is in `value`. `ClientNamedTypeSignature` describes a named row field.
+- `PrimitiveType` has two new values, `BigInt` and `UnsignedInteger`. A type mapper maps source types that can exceed 2^53 to `BigInt`, and `UInt32`-like types to `UnsignedInteger`. Code with an exhaustive `switch` over `PrimitiveType` needs two new cases. A read path hands over an integer beyond +/-2^53 as a JavaScript `bigint`, and the response transformer converts it per field type.

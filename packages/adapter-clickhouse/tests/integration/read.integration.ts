@@ -175,22 +175,138 @@ describe.skipIf(!ENABLED)("ClickHouse read integration", () => {
       expect(result.totalCount).toBeGreaterThanOrEqual(1)
     })
 
-    it("fails clearly for a UInt64 above the safe range", async () => {
-      await expect(
-        readRows(
-          open(),
-          readInput("integer_boundaries", [
-            ID_FIELD,
-            {
-              column: "unsigned_value",
-              name: "unsigned_value",
-              type: "Integer",
-            },
-          ])
-        )
-      ).rejects.toThrow(/outside the safe range for field "unsigned_value"/u)
-    })
+    describe("64-bit integers", () => {
+      const wideFields = [
+        { column: "id", name: "id", type: "UnsignedInteger" },
+        { column: "unsigned_value", name: "unsigned_value", type: "BigInt" },
+        {
+          column: "nullable_unsigned",
+          name: "nullable_unsigned",
+          type: "BigInt",
+        },
+        { column: "signed_value", name: "signed_value", type: "BigInt" },
+      ] as const
+      const wideSchema = {
+        type: "object",
+        properties: {
+          id: { type: "integer", format: "uint", minimum: 0 },
+          unsigned_value: { type: "integer", format: "bigint" },
+          nullable_unsigned: { type: "integer", format: "bigint" },
+          signed_value: { type: "integer", format: "bigint" },
+        },
+      } as never
+      const wideInput = (filter: DataSourceReadInput["filter"] = {}) =>
+        readInput("integer_boundaries", wideFields, {
+          filter,
+          schema: wideSchema,
+        })
 
+      it("reads UInt64 and Int64 values above 2^53 as exact strings", async () => {
+        const result = await readRows(open(), wideInput())
+
+        expect(result.nodes).toStrictEqual([
+          {
+            id: 1,
+            unsigned_value: "0",
+            nullable_unsigned: "0",
+            signed_value: "0",
+          },
+          {
+            id: 2,
+            unsigned_value: "9007199254740991",
+            nullable_unsigned: "9007199254740991",
+            signed_value: "9007199254740991",
+          },
+          {
+            id: 3,
+            unsigned_value: "9007199254740993",
+            nullable_unsigned: "9007199254740993",
+            signed_value: "9007199254740993",
+          },
+          {
+            id: 4,
+            unsigned_value: "18446744073709551615",
+            nullable_unsigned: null,
+            signed_value: "9223372036854775807",
+          },
+          {
+            id: 5,
+            unsigned_value: "1",
+            nullable_unsigned: "18446744073709551615",
+            signed_value: "-9223372036854775808",
+          },
+        ])
+      })
+
+      it("filters a UInt64 column with the maximum value", async () => {
+        const result = await readRows(
+          open(),
+          wideInput({ unsigned_value: { eq: 18_446_744_073_709_551_615n } })
+        )
+
+        expect(result.nodes.map((node) => node["id"])).toStrictEqual([4])
+      })
+
+      it("filters an Int64 column with the minimum value and a range", async () => {
+        const minimum = await readRows(
+          open(),
+          wideInput({ signed_value: { eq: -9_223_372_036_854_775_808n } })
+        )
+
+        expect(minimum.nodes.map((node) => node["id"])).toStrictEqual([5])
+
+        const range = await readRows(
+          open(),
+          wideInput({
+            signed_value: {
+              gt: 9_007_199_254_740_992n,
+              lte: 9_223_372_036_854_775_807n,
+            },
+          })
+        )
+
+        expect(range.nodes.map((node) => node["id"])).toStrictEqual([3, 4])
+      })
+
+      it("filters with an in list beyond 2^53", async () => {
+        const result = await readRows(
+          open(),
+          wideInput({
+            unsigned_value: { in: [9_007_199_254_740_993n, 1n] },
+          })
+        )
+
+        expect(result.nodes.map((node) => node["id"])).toStrictEqual([3, 5])
+      })
+
+      it("fails for a value above 2^53 in an Integer field and names the field", async () => {
+        await expect(
+          readRows(
+            open(),
+            readInput(
+              "integer_boundaries",
+              [
+                ID_FIELD,
+                {
+                  column: "unsigned_value",
+                  name: "unsigned_value",
+                  type: "Integer",
+                },
+              ],
+              {
+                schema: {
+                  type: "object",
+                  properties: {
+                    id: { type: "integer" },
+                    unsigned_value: { type: "integer" },
+                  },
+                } as never,
+              }
+            )
+          )
+        ).rejects.toThrow(/Field "unsigned_value"/u)
+      })
+    })
     it("keeps Nullable null as null", async () => {
       const result = await readRows(
         open(),

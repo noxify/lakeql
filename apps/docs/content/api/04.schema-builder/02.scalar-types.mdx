@@ -6,13 +6,34 @@ description: The scalar types LakeQL registers on the schema.
 
 The builder registers these scalars in addition to GraphQL's built-ins (`Int`, `Float`, `String`, `Boolean`, `ID`):
 
-| Scalar     | Purpose                                                     |
-| ---------- | ----------------------------------------------------------- |
-| `Date`     | Calendar date, backed by `graphql-scalars`' `DateResolver`. |
-| `DateTime` | Timestamp, backed by `graphql-scalars`' `DateTimeResolver`. |
-| `File`     | Upload input scalar — usable only as an input type.         |
+| Scalar        | Purpose                                                     |
+| ------------- | ----------------------------------------------------------- |
+| `Date`        | Calendar date, backed by `graphql-scalars`' `DateResolver`. |
+| `DateTime`    | Timestamp, backed by `graphql-scalars`' `DateTimeResolver`. |
+| `BigInt`      | Integer of any width. Output is a string of digits.         |
+| `UnsignedInt` | Integer from 0 to 2^53-1. Output is a JSON number.          |
+| `File`        | Upload input scalar — usable only as an input type.         |
 
 Generated interfaces map column types to these scalars, so the GraphQL types match the underlying table. Date and timestamp columns surface as `Date` / `DateTime`. Clients get proper typing instead of raw strings.
+
+## BigInt
+
+`BigInt` carries 64-bit and wider integers (Trino and Fabric `bigint`, ClickHouse `Int64` to `UInt256`). It is a LakeQL scalar, not the one from `graphql-scalars`.
+
+- **Output:** always a string of digits, such as `"9223372036854775807"`. A small value is a string too, so the type of a field never depends on the size of the value.
+- **Input:** an integer literal (`9223372036854775807`), a string of digits (`"18446744073709551615"`) or a variable that is a string or a number up to 2^53-1. The resolver receives a JavaScript `bigint`. A number above 2^53-1 as a variable, a fraction (`"1.5"`) and any text that is not an integer (`"12abc"`) are rejected with an error. There is no range limit in the scalar. The adapter checks the range of its own integer type before it runs the query.
+- No `console.warn` output and no change to `JSON` or `BigInt.prototype`.
+
+Code generators map `BigInt` to `string`:
+
+```ts
+// graphql-codegen config
+const config = { scalars: { BigInt: "string", UnsignedInt: "number" } }
+```
+
+## UnsignedInt
+
+`UnsignedInt` is a JSON number from 0 to 9007199254740991 (2^53-1). ClickHouse `UInt32` uses it, because it does not fit `Int`. Input is strict: only a non-negative safe integer is accepted, as a literal or a variable. Negative numbers, fractions, strings (`"42"`, `"12abc"`) and `9007199254740992` are rejected.
 
 <Note>
   `File` serializes only as input. Using it as an output type throws. It exists

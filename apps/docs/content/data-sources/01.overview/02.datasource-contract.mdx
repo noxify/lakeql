@@ -38,7 +38,7 @@ An adapter delivers nested values as objects. A value of a nested `Object` field
 
 An adapter maps its engine's column types to LakeQL types through a `TypeMapper`. The contract has one member, `parseColumnType(engineType)`. It parses an engine type string into a `ParsedColumnType` tree and returns it. The tree has five node kinds:
 
-- `primitive` is a scalar leaf with a LakeQL primitive type (`String`, `Integer`, `Float`, `Boolean`, `Date` or `DateTime`).
+- `primitive` is a scalar leaf with a LakeQL primitive type (`String`, `Integer`, `BigInt`, `UnsignedInteger`, `Float`, `Boolean`, `Date` or `DateTime`). Map integer types that fit 32 bits to `Integer`, unsigned 32-bit types to `UnsignedInteger`, and every integer type that can exceed 2^53 to `BigInt`.
 - `array` is a list of one item type.
 - `row` holds named fields in source order. It covers structs and named tuples.
 - `map` keeps a key type and a value type.

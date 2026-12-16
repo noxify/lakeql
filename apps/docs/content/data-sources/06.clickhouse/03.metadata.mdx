@@ -35,7 +35,9 @@ The adapter parses each `system.columns` type string into a type tree and maps t
 | Engine type | LakeQL type |
 | --- | --- |
 | `String`, `FixedString`, `UUID`, `IPv4`, `IPv6`, `Enum8`, `Enum16` | `String` |
-| `Int8` to `Int256`, `UInt8` to `UInt256` | `Integer` |
+| `Int8` to `Int32`, `UInt8`, `UInt16` | `Integer` |
+| `UInt32` | `UnsignedInteger` |
+| `Int64`, `Int128`, `Int256`, `UInt64`, `UInt128`, `UInt256` | `BigInt` |
 | `Float32`, `Float64`, `Decimal*` | `Float` |
 | `Bool` | `Boolean` |
 | `Date`, `Date32` | `Date` |
@@ -51,11 +53,15 @@ A scalar type that is not in the table also becomes `String`. The same is true f
 
 ### Numbers
 
-LakeQL maps all integer widths to `Integer` and `Decimal` to `Float`. This has three consequences:
+LakeQL maps integer widths to three types, and `Decimal` to `Float`:
 
-- **64-bit integers.** JavaScript holds integers exactly only up to 2^53. A value beyond +/-2^53 fails the read with an error that names the field and does not contain the value. The adapter does not round it silently.
-- **Decimals.** A `Decimal` value may round to double precision. GraphQL `Float` is a double, so the precision would be lost in the response anyway.
-- **GraphQL `Int` is 32-bit.** An `Integer` field is served as GraphQL `Int`, which fails at serialization for values larger than 2147483647. The failure affects every adapter, for example Trino `bigint`, and applies to `Int64` and `UInt64` columns with large values. A 64-bit type is tracked in [issue #222](https://github.com/noxify/lakeql/issues/222).
+- **`Integer`** for `Int8` to `Int32`, `UInt8` and `UInt16`. They fit GraphQL `Int` (32 bits).
+- **`UnsignedInteger`** for `UInt32`. It reaches 4294967295, so it does not fit `Int`. It is served as the scalar `UnsignedInt`, a JSON number.
+- **`BigInt`** for every type that can exceed 2^53: `Int64`, `Int128`, `Int256`, `UInt64`, `UInt128` and `UInt256`. It is served as the scalar `BigInt`, a string of digits, so the value stays exact. See [field types](/docs/lakeql/endpoints/field-types#integer-types).
+
+The adapter reads 64-bit and wider integers exactly. The server sends them as bare JSON numbers, and the adapter reads the source text of each number, so a value beyond +/-2^53 never rounds. An `Integer` field that receives such a value (an endpoint file that `pull` wrote before 3.0) fails with an error that names the field and points to `lakeql pull`.
+
+A filter value of a `BigInt` field is bound as `Int128`, or as `Int256` or `UInt256` when it is larger. A value beyond `UInt256` fails before the query runs. A `Decimal` value may round to double precision. GraphQL `Float` is a double, so the precision would be lost in the response anyway.
 
 ### Dates
 

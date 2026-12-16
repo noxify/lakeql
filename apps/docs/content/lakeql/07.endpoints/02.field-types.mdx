@@ -1,25 +1,49 @@
 ---
 title: Field Types
 navTitle: Field Types
-description: The six primitive field types and field-level options.
+description: The eight primitive field types and field-level options.
 ---
 
-Every entry in `fields` has a `name`, a `type`, an optional `column` and an optional `options` object. The `name` is the field's name in the GraphQL API. It follows the name rule from [Definition Format](/docs/lakeql/endpoints/definition-format#name-validation): letters, digits and underscores, no leading digit, no leading `__`, up to 128 characters. Use `column` when the real column in the data source has a different name, see [Name and column](/docs/lakeql/endpoints/definition-format#name-and-column). This page covers the six primitive types. [Nested Fields](/docs/lakeql/endpoints/nested-fields) covers `Object` and `Array`.
+Every entry in `fields` has a `name`, a `type`, an optional `column` and an optional `options` object. The `name` is the field's name in the GraphQL API. It follows the name rule from [Definition Format](/docs/lakeql/endpoints/definition-format#name-validation): letters, digits and underscores, no leading digit, no leading `__`, up to 128 characters. Use `column` when the real column in the data source has a different name, see [Name and column](/docs/lakeql/endpoints/definition-format#name-and-column). This page covers the eight primitive types. [Nested Fields](/docs/lakeql/endpoints/nested-fields) covers `Object` and `Array`.
 
 ## Primitive types
 
-| Type       | Description                                                 |
-| ---------- | ----------------------------------------------------------- |
-| `String`   | Text value.                                                 |
-| `Integer`  | Whole number.                                               |
-| `Float`    | Decimal number.                                             |
-| `Boolean`  | `true` or `false`.                                          |
-| `Date`     | Calendar date without a time component.                     |
+| Type | Description |
+| --- | --- |
+| `String` | Text value. |
+| `Integer` | Whole number that fits 32 bits (GraphQL `Int`). |
+| `BigInt` | Whole number of any width, sent as a string. |
+| `UnsignedInteger` | Non-negative whole number up to 2^53-1, sent as a number. |
+| `Float` | Decimal number. |
+| `Boolean` | `true` or `false`. |
+| `Date` | Calendar date without a time component. |
 | `DateTime` | Date and time, with timezone handling owned by the adapter. |
 
 ```json
 { "name": "quantity", "type": "Integer" }
 ```
+
+### Integer types
+
+GraphQL `Int` holds 32 bits, so LakeQL has three integer types. `lakeql pull` picks one from the column type of the data source:
+
+| Type | GraphQL scalar | Output | Range | Source types |
+| --- | --- | --- | --- | --- |
+| `Integer` | `Int` | JSON number | -2^31 to 2^31-1 | Trino `integer`, `smallint`, `tinyint`; Fabric `int`, `smallint`, `tinyint`; ClickHouse `Int8` to `Int32`, `UInt8`, `UInt16` |
+| `UnsignedInteger` | `UnsignedInt` | JSON number | 0 to 2^53-1 | ClickHouse `UInt32` |
+| `BigInt` | `BigInt` | string of digits | any width | Trino and Fabric `bigint`; ClickHouse `Int64`, `Int128`, `Int256`, `UInt64`, `UInt128`, `UInt256` |
+
+`BigInt` values are strings in the response, for example `"id": "9223372036854775807"`. A JSON number cannot hold a value beyond 2^53 without rounding, so LakeQL sends every `BigInt` as text, small values too. A client turns it into a number with `Number(value)` (only below 2^53) or into a `bigint` with `BigInt(value)`. A `BigInt` field takes a GraphQL integer literal, a string of digits or a number up to 2^53-1 as input. A number above 2^53-1 is rejected, because the client has already rounded it. Send it as a string.
+
+`UnsignedInteger` is a plain JSON number from 0 to 2^53-1. Its input is strict: a negative number, a fraction, a string and a value above 2^53-1 are rejected.
+
+`Decimal` columns stay `Float`. Setting `Integer` on a column that holds values beyond 2^31 fails when such a value is read: GraphQL cannot return it as `Int`, and a value beyond 2^53 raises an error that names the field and points to `lakeql pull` or the type `BigInt`. An endpoint file written before 3.0 keeps `Integer` until you run `lakeql pull` again.
+
+<Note>
+  `BigInt` takes no `min` or `max` validation. The bounds are numbers in the
+  definition and cannot hold values beyond 2^53. The definition fails validation
+  when a `BigInt` field has one.
+</Note>
 
 The read path returns every `DateTime` field as an ISO 8601 UTC value with millisecond precision. A top-level field is converted in the query; a `DateTime` inside an `Object` or an `Array` is converted by the adapter (the Trino adapter for `timestamp` values). `Date` fields are never converted.
 
@@ -72,10 +96,10 @@ Each entry in `validations` is one of six kinds:
 A validation must fit the type of its field, or the definition fails validation:
 
 - `email`, `url`, `uuid` and `regex` are valid only on `String` fields.
-- `min` and `max` are valid on `String` fields, where they bound the length, and on `Integer` and `Float` fields, where they bound the value.
-- `Boolean`, `Date`, `DateTime`, `Object` and `Array` fields take no validations.
+- `min` and `max` are valid on `String` fields, where they bound the length, and on `Integer`, `UnsignedInteger` and `Float` fields, where they bound the value.
+- `BigInt`, `Boolean`, `Date`, `DateTime`, `Object` and `Array` fields take no validations.
 - `min` must not be greater than `max`.
-- A bound on an `Integer` field must be a whole number. A `Float` field accepts fractions.
+- A bound on an `Integer` or `UnsignedInteger` field must be a whole number. A bound on an `UnsignedInteger` field must not be negative. A `Float` field accepts fractions.
 
 ```json
 {
