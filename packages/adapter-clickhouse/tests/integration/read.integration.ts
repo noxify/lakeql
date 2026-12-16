@@ -147,6 +147,18 @@ describe.skipIf(!ENABLED)("ClickHouse read integration", () => {
       expect(result.nodes).toStrictEqual([])
     })
 
+    it("reads page 2 with a bound offset and keeps the total count", async () => {
+      const result = await readRows(
+        open(),
+        readInput("products", [ID_FIELD], {
+          paging: { page: 2, perPage: 2 },
+        })
+      )
+      expect(result.totalCount).toBe(3)
+      expect(result.nodes).toHaveLength(1)
+      expect(result.nodes[0]).toMatchObject({ id: 3 })
+    })
+
     it.each([
       ["day", "Date"],
       ["day32", "Date"],
