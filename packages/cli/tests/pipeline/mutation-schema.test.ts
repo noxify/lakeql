@@ -736,3 +736,42 @@ describe("generateMutationSchema - BigInt and UnsignedInteger inputs", () => {
     expect(root).toContain("plain: t.int({ required: false })")
   })
 })
+describe("generateMutationSchema - Decimal inputs", () => {
+  const decimal = { precision: 10, scale: 2 }
+  const fields: FieldDefinition[] = [
+    { name: "price", type: "Decimal", options: { required: true, ...decimal } },
+    { name: "tax", type: "Decimal", options: decimal },
+    {
+      name: "prices",
+      type: "Array",
+      items: { type: "Decimal", options: decimal },
+    },
+    { name: "ratio", type: "Float" },
+  ]
+  const output = printNodes(
+    generate({
+      models: modelsFor(fields),
+      mutationName: "createShopOrders",
+      mutationConfig: { loadStrategy: "append", basePath: "shop/orders" },
+      fieldDefinitions: fields,
+    })
+  )
+  const root = inputTypeBody(output, "Shop_OrdersInput")
+
+  it("uses the Decimal scalar for scalar fields, required or not", () => {
+    expect(root).toContain(
+      'price: t.field({ type: "Decimal", required: true })'
+    )
+    expect(root).toContain('tax: t.field({ type: "Decimal", required: false })')
+  })
+
+  it("uses the Decimal scalar for lists", () => {
+    expect(root).toContain(
+      'prices: t.field({ type: ["Decimal"], required: false })'
+    )
+  })
+
+  it("keeps Float on the shorthand method", () => {
+    expect(root).toContain("ratio: t.float({ required: false })")
+  })
+})

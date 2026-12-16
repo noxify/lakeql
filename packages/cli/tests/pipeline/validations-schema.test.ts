@@ -502,3 +502,23 @@ describe(generateValidationsSchema, () => {
     expect(output).toContain("count: z.number().int().max(100)")
   })
 })
+describe("generateValidationsSchema - Decimal fields", () => {
+  it("uses z.any() as the base type, and rejects no validation kind for it", () => {
+    const fields: FieldDefinition[] = [
+      {
+        name: "price",
+        type: "Decimal",
+        options: {
+          precision: 10,
+          scale: 2,
+          // `min` is rejected by the validator; the generator only has to
+          // fall back to z.any().
+          validations: [{ type: "min", value: 0 }],
+        },
+      },
+    ]
+    const result = generateValidationsSchema(fields)
+    expect(result).not.toBeNull()
+    expect(printNodes(result as ts.Node[])).toContain("price: z.any()")
+  })
+})

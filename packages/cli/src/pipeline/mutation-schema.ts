@@ -245,6 +245,7 @@ function generateInputType(
 const CUSTOM_SCALAR_INPUTS: ReadonlySet<string> = new Set([
   "BigInt",
   "UnsignedInt",
+  "Decimal",
 ])
 /**
  * Maps a field from the model to the appropriate Pothos input field call.

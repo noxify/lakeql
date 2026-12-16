@@ -2,11 +2,19 @@
   "definition": [
     {
       "name": "price",
-      "type": "Float"
+      "type": "Decimal",
+      "options": {
+        "precision": 18,
+        "scale": 2
+      }
     },
     {
       "name": "cash",
-      "type": "Float"
+      "type": "Decimal",
+      "options": {
+        "precision": 19,
+        "scale": 4
+      }
     }
   ],
   "jsonSchema": {
@@ -14,10 +22,16 @@
     "additionalProperties": false,
     "properties": {
       "cash": {
-        "type": "number"
+        "format": "decimal",
+        "precision": 19,
+        "scale": 4,
+        "type": "string"
       },
       "price": {
-        "type": "number"
+        "format": "decimal",
+        "precision": 18,
+        "scale": 2,
+        "type": "string"
       }
     },
     "type": "object"
@@ -28,11 +42,11 @@
       "fields": [
         [
           "price",
-          "Float"
+          "Decimal"
         ],
         [
           "cash",
-          "Float"
+          "Decimal"
         ]
       ]
     },
@@ -58,11 +72,11 @@
       "fields": [
         [
           "price",
-          "FloatFieldComparison"
+          "DecimalFieldComparison"
         ],
         [
           "cash",
-          "FloatFieldComparison"
+          "DecimalFieldComparison"
         ],
         [
           "and",
@@ -106,5 +120,5 @@
       "cash"
     ]
   },
-  "interfaceFile": "export interface Analytics_EventsInterface {\n  price?: number\n  cash?: number\n}\n\nexport interface TableDefinition {\n  price: number\n  cash: number\n}\n"
+  "interfaceFile": "export interface Analytics_EventsInterface {\n  price?: string\n  cash?: string\n}\n\nexport interface TableDefinition {\n  price: string\n  cash: string\n}\n"
 }

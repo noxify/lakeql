@@ -281,7 +281,11 @@ describe("columnsToDefinition with Trino trees", () => {
           type: "Object",
           fields: [
             { name: "sku", type: "String" },
-            { name: "price", type: "Float" },
+            {
+              name: "price",
+              type: "Decimal",
+              options: { precision: 10, scale: 2 },
+            },
           ],
         },
       },
@@ -338,7 +342,9 @@ describe("columnsToDefinition with DuckDB trees", () => {
   it("builds the trees of the DuckDB scalar types", () => {
     expect(parseDuckDbType("DECIMAL(18,3)")).toStrictEqual({
       kind: "primitive",
-      type: "Float",
+      type: "Decimal",
+      precision: 18,
+      scale: 3,
     })
     expect(parseDuckDbType("HUGEINT")).toStrictEqual(integer)
     expect(parseDuckDbType("TIMESTAMP WITH TIME ZONE")).toStrictEqual({
@@ -366,10 +372,14 @@ describe("columnsToDefinition with DuckDB trees", () => {
       "Object",
       "Array",
       "Array",
-      "Float",
+      "Decimal",
       "Integer",
       "DateTime",
     ])
+    expect(definition.fields[3]?.options).toStrictEqual({
+      precision: 18,
+      scale: 3,
+    })
     expect(definition.fields[2]?.map).toBeTruthy()
     expect(warnings).toStrictEqual([])
   })

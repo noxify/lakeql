@@ -7,7 +7,10 @@ import { generateCode } from "@lakeql/file-generator"
 import { generateConfig } from "@lakeql/file-generator/config"
 import { generateInterface } from "@lakeql/file-generator/interface"
 import { generateQuerySchema } from "@lakeql/file-generator/query-schema"
-import { deriveAutoFillColumns } from "@lakeql/schema-generator/endpoint-schema"
+import {
+  deriveAutoFillColumns,
+  maxDecimalPrecision,
+} from "@lakeql/schema-generator/endpoint-schema"
 import { generateModel } from "@lakeql/schema-generator/graphql-schema"
 import { generateJsonSchemaFromFields } from "@lakeql/schema-generator/json-schema"
 
@@ -154,6 +157,9 @@ export async function generateEndpoint(
     tableName,
     mutationName: [mutationName],
     storageConfig,
+    // The startup check compares it with the data source; absent without a
+    // Decimal field.
+    maxDecimalPrecision: maxDecimalPrecision(definition),
   })
 
   const configTemplate = await generateCode({

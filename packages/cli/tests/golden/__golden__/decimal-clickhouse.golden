@@ -2,25 +2,45 @@
   "definition": [
     {
       "name": "a_price",
-      "type": "Float"
+      "type": "Decimal",
+      "options": {
+        "precision": 10,
+        "scale": 2
+      }
     },
     {
       "name": "b_rate",
-      "type": "Float"
+      "type": "Decimal",
+      "options": {
+        "precision": 18,
+        "scale": 4
+      }
     },
     {
       "name": "c_wide",
-      "type": "Float"
+      "type": "Decimal",
+      "options": {
+        "precision": 76,
+        "scale": 10
+      }
     },
     {
       "name": "d_nullable",
-      "type": "Float"
+      "type": "Decimal",
+      "options": {
+        "precision": 10,
+        "scale": 2
+      }
     },
     {
       "name": "e_list",
       "type": "Array",
       "items": {
-        "type": "Float"
+        "type": "Decimal",
+        "options": {
+          "precision": 10,
+          "scale": 2
+        }
       }
     },
     {
@@ -36,7 +56,11 @@
           },
           {
             "name": "value",
-            "type": "Float"
+            "type": "Decimal",
+            "options": {
+              "precision": 10,
+              "scale": 2
+            }
           }
         ]
       },
@@ -50,20 +74,35 @@
     "additionalProperties": false,
     "properties": {
       "a_price": {
-        "type": "number"
+        "format": "decimal",
+        "precision": 10,
+        "scale": 2,
+        "type": "string"
       },
       "b_rate": {
-        "type": "number"
+        "format": "decimal",
+        "precision": 18,
+        "scale": 4,
+        "type": "string"
       },
       "c_wide": {
-        "type": "number"
+        "format": "decimal",
+        "precision": 76,
+        "scale": 10,
+        "type": "string"
       },
       "d_nullable": {
-        "type": "number"
+        "format": "decimal",
+        "precision": 10,
+        "scale": 2,
+        "type": "string"
       },
       "e_list": {
         "items": {
-          "type": "number"
+          "format": "decimal",
+          "precision": 10,
+          "scale": 2,
+          "type": "string"
         },
         "type": "array"
       },
@@ -75,7 +114,10 @@
               "type": "string"
             },
             "value": {
-              "type": "number"
+              "format": "decimal",
+              "precision": 10,
+              "scale": 2,
+              "type": "string"
             }
           },
           "type": "object"
@@ -91,23 +133,23 @@
       "fields": [
         [
           "a_price",
-          "Float"
+          "Decimal"
         ],
         [
           "b_rate",
-          "Float"
+          "Decimal"
         ],
         [
           "c_wide",
-          "Float"
+          "Decimal"
         ],
         [
           "d_nullable",
-          "Float"
+          "Decimal"
         ],
         [
           "e_list",
-          "[Float]"
+          "[Decimal]"
         ],
         [
           "f_map",
@@ -137,19 +179,19 @@
       "fields": [
         [
           "a_price",
-          "FloatFieldComparison"
+          "DecimalFieldComparison"
         ],
         [
           "b_rate",
-          "FloatFieldComparison"
+          "DecimalFieldComparison"
         ],
         [
           "c_wide",
-          "FloatFieldComparison"
+          "DecimalFieldComparison"
         ],
         [
           "d_nullable",
-          "FloatFieldComparison"
+          "DecimalFieldComparison"
         ],
         [
           "and",
@@ -193,7 +235,7 @@
         ],
         [
           "value",
-          "Float"
+          "Decimal"
         ]
       ]
     }
@@ -218,5 +260,5 @@
       "d_nullable"
     ]
   },
-  "interfaceFile": "export interface Analytics_Events_F_mapInterface {\n  key?: string\n  value?: number\n}\n\nexport interface Analytics_EventsInterface {\n  a_price?: number\n  b_rate?: number\n  c_wide?: number\n  d_nullable?: number\n  e_list?: number[]\n  f_map?: Analytics_Events_F_mapInterface[]\n}\n\nexport interface TableDefinition {\n  a_price: number\n  b_rate: number\n  c_wide: number\n  d_nullable: number\n}\n"
+  "interfaceFile": "export interface Analytics_Events_F_mapInterface {\n  key?: string\n  value?: string\n}\n\nexport interface Analytics_EventsInterface {\n  a_price?: string\n  b_rate?: string\n  c_wide?: string\n  d_nullable?: string\n  e_list?: string[]\n  f_map?: Analytics_Events_F_mapInterface[]\n}\n\nexport interface TableDefinition {\n  a_price: string\n  b_rate: string\n  c_wide: string\n  d_nullable: string\n}\n"
 }

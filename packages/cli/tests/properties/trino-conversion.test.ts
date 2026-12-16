@@ -15,7 +15,7 @@ const TRINO_TO_FIELD_TYPE: Record<string, string> = {
   bigint: "BigInt",
   double: "Float",
   real: "Float",
-  decimal: "Float",
+  decimal: "Decimal",
   boolean: "Boolean",
   timestamp: "DateTime",
   date: "Date",

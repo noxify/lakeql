@@ -2,11 +2,19 @@
   "definition": [
     {
       "name": "price",
-      "type": "Float"
+      "type": "Decimal",
+      "options": {
+        "precision": 10,
+        "scale": 2
+      }
     },
     {
       "name": "total",
-      "type": "Float"
+      "type": "Decimal",
+      "options": {
+        "precision": 38,
+        "scale": 0
+      }
     }
   ],
   "jsonSchema": {
@@ -14,10 +22,16 @@
     "additionalProperties": false,
     "properties": {
       "price": {
-        "type": "number"
+        "format": "decimal",
+        "precision": 10,
+        "scale": 2,
+        "type": "string"
       },
       "total": {
-        "type": "number"
+        "format": "decimal",
+        "precision": 38,
+        "scale": 0,
+        "type": "string"
       }
     },
     "type": "object"
@@ -28,11 +42,11 @@
       "fields": [
         [
           "price",
-          "Float"
+          "Decimal"
         ],
         [
           "total",
-          "Float"
+          "Decimal"
         ]
       ]
     },
@@ -58,11 +72,11 @@
       "fields": [
         [
           "price",
-          "FloatFieldComparison"
+          "DecimalFieldComparison"
         ],
         [
           "total",
-          "FloatFieldComparison"
+          "DecimalFieldComparison"
         ],
         [
           "and",
@@ -106,5 +120,5 @@
       "total"
     ]
   },
-  "interfaceFile": "export interface Analytics_EventsInterface {\n  price?: number\n  total?: number\n}\n\nexport interface TableDefinition {\n  price: number\n  total: number\n}\n"
+  "interfaceFile": "export interface Analytics_EventsInterface {\n  price?: string\n  total?: string\n}\n\nexport interface TableDefinition {\n  price: string\n  total: string\n}\n"
 }
