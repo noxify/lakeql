@@ -41,7 +41,6 @@ export interface ClickHouseTlsConfig {
  *   most 128 KiB (131072 bytes in UTF-8).
  * - TLS supports server verification through `tls.caCert` only, and
  *   authentication is basic auth only.
- * - This release is read only.
  */
 export interface ClickHouseConnectionConfig {
   /**
@@ -65,10 +64,60 @@ export interface ClickHouseConnectionConfig {
 }
 
 /**
- * Write configuration of the ClickHouse adapter. The adapter is read only in
- * this release, so the configuration has no fields.
+ * Write configuration of the ClickHouse adapter. Every field is optional.
+ *
+ * Notes for operators:
+ *
+ * - Writes use `INSERT ... FORMAT JSONEachRow` with the values in the request
+ *   body. Each request carries `async_insert=1` and `wait_for_async_insert=1`
+ *   unless `asyncInsert` is `false`. An insert takes about 60 ms with them. An
+ *   error at flush time (a `CHECK` constraint, a failing materialized view)
+ *   fails every insert collected in the same flush, including correct ones
+ *   from other writers. Set `asyncInsert` to `false` for tables with
+ *   constraints or materialized views.
+ * - A write of more rows than `batchSize` is sent in several requests and is
+ *   not atomic across them. A request with an error writes no row.
+ * - `full_load` loads a pending table and swaps it in with `EXCHANGE TABLES`,
+ *   so readers never see a half-loaded table. The connection user needs
+ *   `CREATE`, `DROP`, `INSERT`, `SELECT`, `ALTER` and `TRUNCATE` on the
+ *   database. The swap needs an `Atomic` or `Replicated` database engine. A
+ *   change of the columns against the existing table fails the load.
+ * - `full_load_append` differs from the neutral definition ("replace existing
+ *   partitions, append new ones"): it replaces the table `<table>_latest`
+ *   with the swap and appends to the table `<table>_all`, like the Trino
+ *   adapter.
+ * - Tables the adapter creates use `ENGINE = MergeTree` and `ORDER BY tuple()`
+ *   unless `orderBy` is set. The default sorting key makes filtered reads
+ *   slow on large tables. Columns are `Nullable` where ClickHouse allows it,
+ *   except the columns of `orderBy`. There is no `PARTITION BY`.
+ * - Values are checked before they are sent: integers against the range of
+ *   their type, 64-bit integers only as safe numbers, bigints or decimal
+ *   strings, dates only as ISO strings or `Date` objects, tuples with exactly
+ *   their fields. A map column accepts an object or a list of
+ *   `{ key, value }` entries.
  */
-export type ClickHouseWriteConfig = Record<string, never>
+export interface ClickHouseWriteConfig {
+  /** The write strategy; only `"insert"` exists and it is the default. */
+  strategy?: "insert"
+  /**
+   * Columns of the `ORDER BY` of tables the adapter creates. Names must be
+   * columns of the write schema. These columns are not `Nullable`. Without
+   * it, `ORDER BY tuple()` is used.
+   */
+  orderBy?: string[]
+  /** Rows per insert request. Default: 10000. */
+  batchSize?: number
+  /**
+   * Create the target table when it does not exist (`append`, and the
+   * `_all` table of `full_load_append`). Default: `false`.
+   */
+  autoCreateTable?: boolean
+  /**
+   * Send inserts with `async_insert=1` and `wait_for_async_insert=1`.
+   * Default: `true`.
+   */
+  asyncInsert?: boolean
+}
 
 const CONFIG_FIELDS: ReadonlySet<string> = new Set([
   "host",
@@ -220,14 +269,56 @@ export function validateClickHouseConfig(
   }
 }
 
+const WRITE_FIELDS: ReadonlySet<string> = new Set([
+  "strategy",
+  "orderBy",
+  "batchSize",
+  "autoCreateTable",
+  "asyncInsert",
+])
+
+function failWrite(message: string): never {
+  throw new Error(`Invalid ClickHouse writeConfig: ${message}`)
+}
+
+function assertWriteOptions(value: Record<string, unknown>): void {
+  const { orderBy, batchSize, autoCreateTable, asyncInsert } = value
+  if (
+    orderBy !== undefined &&
+    (!Array.isArray(orderBy) ||
+      orderBy.length === 0 ||
+      orderBy.some((name) => typeof name !== "string" || name === "") ||
+      new Set(orderBy).size !== orderBy.length)
+  ) {
+    failWrite(
+      '"orderBy" must be a non-empty list of unique column names; omit it for ORDER BY tuple()'
+    )
+  }
+  if (
+    batchSize !== undefined &&
+    (typeof batchSize !== "number" ||
+      !Number.isInteger(batchSize) ||
+      batchSize < 1)
+  ) {
+    failWrite('"batchSize" must be a positive integer')
+  }
+  if (autoCreateTable !== undefined && typeof autoCreateTable !== "boolean") {
+    failWrite('"autoCreateTable" must be a boolean')
+  }
+  if (asyncInsert !== undefined && typeof asyncInsert !== "boolean") {
+    failWrite('"asyncInsert" must be a boolean')
+  }
+}
+
 /**
  * Assertion-style validator for {@link ClickHouseWriteConfig}.
  *
- * `undefined`, `null` and an empty object are accepted. Any other content is
- * rejected until the write path exists.
+ * `undefined`, `null` and an empty object are accepted. Unknown fields, the
+ * `"storage"` strategy and `partitionBy` are rejected with a message that
+ * says why.
  *
  * @param value - The unknown write configuration.
- * @throws {Error} When the value has any content.
+ * @throws {Error} When the value is not a valid write configuration.
  */
 export function validateClickHouseWriteConfig(
   value: unknown
@@ -235,9 +326,24 @@ export function validateClickHouseWriteConfig(
   if (value === undefined || value === null) {
     return
   }
-  if (!isPlainObject(value) || Object.keys(value).length > 0) {
-    throw new Error(
-      "Invalid ClickHouse writeConfig: writing is not supported in this release; remove the option"
+  if (!isPlainObject(value)) {
+    failWrite("expected a plain object")
+  }
+  if (value.strategy !== undefined && value.strategy !== "insert") {
+    failWrite(
+      value.strategy === "storage"
+        ? '"strategy" "storage" is not supported; ClickHouse writes use the "insert" strategy'
+        : '"strategy" must be "insert"'
     )
   }
+  if ("partitionBy" in value || "partitioning" in value) {
+    failWrite(
+      "partitioning is not supported; tables are created without PARTITION BY"
+    )
+  }
+  const surplus = Object.keys(value).filter((key) => !WRITE_FIELDS.has(key))
+  if (surplus.length > 0) {
+    failWrite(`unexpected field(s): ${surplus.join(", ")}`)
+  }
+  assertWriteOptions(value)
 }

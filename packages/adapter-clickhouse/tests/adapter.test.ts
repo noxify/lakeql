@@ -34,13 +34,13 @@ function serverError(code: string, type: string): Error {
 }
 
 describe("ClickHouseDataSource identity", () => {
-  it("declares read-only capabilities", () => {
+  it("declares the supported capabilities", () => {
     const { ds } = build()
     expect(ds.adapter).toBe(ADAPTER_NAME)
     expect(ds.capabilities).toBe(CLICKHOUSE_CAPABILITIES)
     expect(ds.capabilities.write).toStrictEqual({
-      supported: false,
-      modes: [],
+      supported: true,
+      modes: ["append", "full_load", "full_load_append"],
     })
     expect(ds.capabilities.ddl).toStrictEqual({
       createTable: true,
@@ -339,27 +339,35 @@ describe("ClickHouse adapter factory", () => {
     expect(message).not.toContain(MARKER)
   })
 
-  it("returns a strategy that rejects writes", async () => {
+  it("builds a write strategy for its own data source", () => {
     const { ds } = build()
     const strategy = clickhouseAdapterFactory.createWriteStrategy({
       dataSource: ds,
       dataSourceName: DS,
       writeConfig: null,
     })
-    await expect(strategy.write({} as never)).rejects.toThrow(
-      UnsupportedOperationError
-    )
+    expect(strategy.write).toBeTypeOf("function")
   })
 
-  it("rejects a non-empty write configuration", () => {
+  it("rejects an invalid write configuration", () => {
     const { ds } = build()
     expect(() =>
       clickhouseAdapterFactory.createWriteStrategy({
         dataSource: ds,
         dataSourceName: DS,
-        writeConfig: { strategy: "insert" },
+        writeConfig: { strategy: "storage" },
       })
-    ).toThrow(Error)
+    ).toThrow("not supported")
+  })
+
+  it("rejects a data source of another adapter", () => {
+    expect(() =>
+      clickhouseAdapterFactory.createWriteStrategy({
+        dataSource: {} as never,
+        dataSourceName: DS,
+        writeConfig: {},
+      })
+    ).toThrow("requires the data source created by the ClickHouse adapter")
   })
 
   it("exposes the definition with the factory and validators", () => {

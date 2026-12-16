@@ -1,0 +1,391 @@
+// oxlint-disable vitest/no-conditional-in-test, vitest/max-expects, vitest/require-hook, no-restricted-properties -- manual tests against a local server
+import { createClient } from "@clickhouse/client"
+import { AuthenticationError } from "@lakeql/datasource"
+import type { DataSourceWriteConfig } from "@lakeql/datasource"
+import { afterAll, describe, expect, it } from "vitest"
+
+import { clickhouseAdapterFactory } from "../../src/adapter"
+import type { ClickHouseDataSource } from "../../src/adapter"
+import type { ClickHouseWriteConfig } from "../../src/config"
+
+/**
+ * Manual tests against the local ClickHouse of `infrastructure/clickhouse`.
+ * Start it with `COMPOSE_PROFILES=clickhouse pnpm infra:up` and run
+ * `CLICKHOUSE_INTEGRATION=1 pnpm --filter @lakeql/adapter-clickhouse test:integration`.
+ * Every test writes into its own table of `demo_scratch`.
+ */
+const ENABLED = process.env.CLICKHOUSE_INTEGRATION === "1"
+const URL_ENV = process.env.CLICKHOUSE_URL ?? "http://127.0.0.1:8123"
+const USER = process.env.CLICKHOUSE_USER ?? "lakeql"
+const PASSWORD = process.env.CLICKHOUSE_PASSWORD ?? "lakeql-local-only"
+const READER_USER = process.env.CLICKHOUSE_READER_USER ?? "lakeql_reader"
+const READER_PASSWORD =
+  process.env.CLICKHOUSE_READER_PASSWORD ?? "lakeql-reader-local-only"
+const SCRATCH = "demo_scratch"
+
+function connect(username: string, password: string): ClickHouseDataSource {
+  const url = new URL(URL_ENV)
+  return clickhouseAdapterFactory.createDataSource(
+    {
+      host: `${url.protocol}//${url.hostname}`,
+      port: Number(url.port || (url.protocol === "https:" ? 443 : 80)),
+      auth: { type: "basic", username, password },
+      timeout: 20_000,
+    },
+    "integration"
+  ) as ClickHouseDataSource
+}
+
+const dataSources: ClickHouseDataSource[] = []
+const created: string[] = []
+
+function open(username = USER, password = PASSWORD): ClickHouseDataSource {
+  const dataSource = connect(username, password)
+  dataSources.push(dataSource)
+  return dataSource
+}
+
+let counter = 0
+
+/** A unique table name; every table of a test is dropped afterwards. */
+function tableName(label: string): string {
+  counter += 1
+  const name = `w_${label}_${Date.now()}_${counter}`
+  created.push(name, `${name}_latest`, `${name}_all`)
+  return name
+}
+
+function writer(
+  dataSource: ClickHouseDataSource,
+  writeConfig: ClickHouseWriteConfig = {}
+) {
+  return clickhouseAdapterFactory.createWriteStrategy({
+    dataSource,
+    dataSourceName: "integration",
+    writeConfig,
+  })
+}
+
+function target(table: string): DataSourceWriteConfig["table"] {
+  return { catalog: "clickhouse", schema: SCRATCH, tableName: table }
+}
+
+async function rows(
+  dataSource: ClickHouseDataSource,
+  table: string,
+  select = "*",
+  order = "order_id"
+): Promise<Record<string, unknown>[]> {
+  return dataSource.query<Record<string, unknown>>({
+    sql: `SELECT ${select} FROM "${SCRATCH}"."${table}" ORDER BY ${order}`,
+  })
+}
+
+async function tablesWithPrefix(
+  dataSource: ClickHouseDataSource,
+  prefix: string
+): Promise<string[]> {
+  const names = await dataSource.tables("clickhouse", SCRATCH)
+  return names.filter((name) => name.startsWith(prefix))
+}
+
+const SCHEMA = {
+  properties: {
+    order_id: { type: "integer" },
+    status: { type: "string" },
+    amount: { type: "number" },
+    paid: { type: "boolean" },
+    created_at: { type: "string", format: "date-time" },
+    tags: { type: "array", items: { type: "string" } },
+    address: {
+      type: "object",
+      properties: { city: { type: "string" }, zip: { type: "integer" } },
+    },
+  },
+}
+
+const RECORDS = [
+  {
+    order_id: 1,
+    status: "open",
+    amount: 12.5,
+    paid: true,
+    created_at: "2026-07-01T10:00:00.123Z",
+    tags: ["a", "b"],
+    address: { city: "Springfield", zip: 12_345 },
+  },
+  {
+    order_id: 2,
+    status: null,
+    amount: null,
+    paid: false,
+    created_at: new Date("2026-07-02T10:00:00.000Z"),
+    tags: [],
+    address: { city: "Shelbyville", zip: null },
+  },
+]
+
+describe.skipIf(!ENABLED)("ClickHouse write integration", () => {
+  afterAll(async () => {
+    const [first] = dataSources
+    if (first !== undefined) {
+      await Promise.all(
+        created.map(async (name) =>
+          first.dropTable("clickhouse", SCRATCH, name)
+        )
+      )
+    }
+    await Promise.all(dataSources.map(async (ds) => ds.close()))
+  })
+
+  it("appends every column type into a table it creates and reads it back", async () => {
+    const ds = open()
+    const table = tableName("append")
+    await writer(ds, { autoCreateTable: true, orderBy: ["order_id"] }).write({
+      records: RECORDS,
+      schema: SCHEMA,
+      config: { table: target(table), loadStrategy: "append" },
+    })
+    const result = await rows(
+      ds,
+      table,
+      "toString(order_id) AS order_id, status, amount, paid, toString(created_at) AS created_at, tags, address"
+    )
+    expect(result).toStrictEqual([
+      {
+        order_id: "1",
+        status: "open",
+        amount: 12.5,
+        paid: true,
+        created_at: "2026-07-01 10:00:00.123",
+        tags: ["a", "b"],
+        address: { city: "Springfield", zip: 12_345 },
+      },
+      {
+        order_id: "2",
+        status: null,
+        amount: null,
+        paid: false,
+        created_at: "2026-07-02 10:00:00.000",
+        tags: [],
+        address: { city: "Shelbyville", zip: null },
+      },
+    ])
+  })
+
+  it("appends with synchronous inserts", async () => {
+    const ds = open()
+    const table = tableName("sync")
+    await writer(ds, { autoCreateTable: true, asyncInsert: false }).write({
+      records: RECORDS,
+      schema: SCHEMA,
+      config: { table: target(table) },
+    })
+    expect(await rows(ds, table, "count() AS n", "n")).toStrictEqual([{ n: 2 }])
+  })
+
+  it("writes a map as an object and as entries", async () => {
+    const ds = open()
+    const table = tableName("map")
+    const raw = createClient({
+      url: URL_ENV,
+      username: USER,
+      password: PASSWORD,
+    })
+    try {
+      await raw.command({
+        query: `CREATE TABLE "${SCRATCH}"."${table}" (order_id Int32, labels Map(String, Int32)) ENGINE = MergeTree ORDER BY order_id`,
+      })
+    } finally {
+      await raw.close()
+    }
+    await writer(ds).write({
+      records: [
+        { order_id: 1, labels: { a: 1 } },
+        { order_id: 2, labels: [{ key: "b", value: 2 }] },
+      ],
+      schema: {
+        properties: {
+          order_id: { type: "integer" },
+          labels: { type: "object" },
+        },
+      },
+      config: { table: target(table) },
+    })
+    expect(await rows(ds, table, "order_id, labels")).toStrictEqual([
+      { order_id: 1, labels: { a: 1 } },
+      { order_id: 2, labels: { b: 2 } },
+    ])
+  })
+
+  it("writes nothing for a batch with one wrong row, and the check runs before the request", async () => {
+    const ds = open()
+    const table = tableName("bad")
+    await writer(ds, { autoCreateTable: true }).write({
+      records: [RECORDS[0] as Record<string, unknown>],
+      schema: SCHEMA,
+      config: { table: target(table) },
+    })
+    await expect(
+      writer(ds).write({
+        records: [
+          RECORDS[1] as Record<string, unknown>,
+          { ...RECORDS[0], order_id: 3, created_at: 1_751_364_000_000 },
+        ],
+        schema: SCHEMA,
+        config: { table: target(table) },
+      })
+    ).rejects.toThrow('Row 2, column "created_at"')
+    expect(await rows(ds, table, "count() AS n", "n")).toStrictEqual([{ n: 1 }])
+  })
+
+  it("full_load replaces the data and leaves no helper table", async () => {
+    const ds = open()
+    const table = tableName("full")
+    const write = async (records: Record<string, unknown>[]) =>
+      writer(ds, { autoCreateTable: true, orderBy: ["order_id"] }).write({
+        records,
+        schema: SCHEMA,
+        config: { table: target(table), loadStrategy: "full_load" },
+      })
+    await write([RECORDS[0] as Record<string, unknown>])
+    expect(await rows(ds, table, "count() AS n", "n")).toStrictEqual([{ n: 1 }])
+    await write(RECORDS)
+    expect(await rows(ds, table, "count() AS n", "n")).toStrictEqual([{ n: 2 }])
+    const names = await tablesWithPrefix(ds, table)
+    expect(names).toStrictEqual([table])
+  })
+
+  it("full_load leaves the target unchanged when the load fails", async () => {
+    const ds = open()
+    const table = tableName("fullfail")
+    const config = { table: target(table), loadStrategy: "full_load" as const }
+    await writer(ds).write({
+      records: [RECORDS[0] as Record<string, unknown>],
+      schema: SCHEMA,
+      config,
+    })
+    await expect(
+      writer(ds).write({
+        records: [{ ...RECORDS[1], order_id: "9223372036854775808" }],
+        schema: SCHEMA,
+        config,
+      })
+    ).rejects.toThrow("out of range")
+    expect(
+      await rows(ds, table, "toString(order_id) AS order_id")
+    ).toStrictEqual([{ order_id: "1" }])
+    expect(await tablesWithPrefix(ds, table)).toStrictEqual([table])
+  })
+
+  it("full_load fails on a column change and keeps the table", async () => {
+    const ds = open()
+    const table = tableName("fullschema")
+    const config = { table: target(table), loadStrategy: "full_load" as const }
+    await writer(ds).write({
+      records: [RECORDS[0] as Record<string, unknown>],
+      schema: SCHEMA,
+      config,
+    })
+    await expect(
+      writer(ds).write({
+        records: [{ order_id: 1 }],
+        schema: { properties: { order_id: { type: "integer" } } },
+        config,
+      })
+    ).rejects.toThrow("table columns not in the write")
+    expect(await rows(ds, table, "count() AS n", "n")).toStrictEqual([{ n: 1 }])
+  })
+
+  it("full_load keeps the previous data with keepShadowTables", async () => {
+    const ds = open()
+    const table = tableName("fullkeep")
+    const config = {
+      table: target(table),
+      loadStrategy: "full_load" as const,
+      keepShadowTables: true,
+    }
+    await writer(ds).write({
+      records: [RECORDS[0] as Record<string, unknown>],
+      schema: SCHEMA,
+      config,
+    })
+    await writer(ds).write({ records: RECORDS, schema: SCHEMA, config })
+    const kept = await tablesWithPrefix(ds, `${table}__previous_`)
+    expect(kept).toHaveLength(1)
+    created.push(...kept)
+  })
+
+  it("full_load_append replaces the latest table and extends the all table", async () => {
+    const ds = open()
+    const table = tableName("both")
+    const write = async (records: Record<string, unknown>[]) =>
+      writer(ds, { autoCreateTable: true }).write({
+        records,
+        schema: SCHEMA,
+        config: { table: target(table), loadStrategy: "full_load_append" },
+      })
+    await write([RECORDS[0] as Record<string, unknown>])
+    await write(RECORDS)
+    expect(
+      await rows(ds, `${table}_latest`, "count() AS n", "n")
+    ).toStrictEqual([{ n: 2 }])
+    expect(await rows(ds, `${table}_all`, "count() AS n", "n")).toStrictEqual([
+      { n: 3 },
+    ])
+  })
+
+  it("rejects a read-only user on a table it can see", async () => {
+    const reader = open(READER_USER, READER_PASSWORD)
+    await expect(
+      writer(reader).write({
+        records: [
+          { id: 99, name: "x", category: "y", price: "1.00", in_stock: true },
+        ],
+        schema: {
+          properties: {
+            id: { type: "integer" },
+            name: { type: "string" },
+            category: { type: "string" },
+            price: { type: "string" },
+            in_stock: { type: "boolean" },
+          },
+        },
+        config: {
+          table: {
+            catalog: "clickhouse",
+            schema: "demo_sales",
+            tableName: "products",
+          },
+        },
+      })
+    ).rejects.toBeInstanceOf(AuthenticationError)
+  })
+
+  it("checks the Decimal, UInt32 and Bool columns of an existing table", async () => {
+    const ds = open()
+    await expect(
+      writer(ds).write({
+        records: [
+          { id: -1, name: "x", category: "y", price: "1.00", in_stock: true },
+        ],
+        schema: {
+          properties: {
+            id: { type: "integer" },
+            name: { type: "string" },
+            category: { type: "string" },
+            price: { type: "string" },
+            in_stock: { type: "boolean" },
+          },
+        },
+        config: {
+          table: {
+            catalog: "clickhouse",
+            schema: "demo_sales",
+            tableName: "products",
+          },
+        },
+      })
+    ).rejects.toThrow('column "id": is out of range for UInt32')
+  })
+})

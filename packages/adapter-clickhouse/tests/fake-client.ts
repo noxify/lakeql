@@ -10,6 +10,7 @@ export interface FakeResultSet {
 export interface FakeClient {
   query: ReturnType<typeof vi.fn>
   command: ReturnType<typeof vi.fn>
+  insert: ReturnType<typeof vi.fn>
   close: ReturnType<typeof vi.fn>
 }
 
@@ -33,6 +34,7 @@ export function createFakeClient(
   return {
     query: vi.fn(async () => fakeResultSet(rows)),
     command: vi.fn(async () => ({ query_id: "q" })),
+    insert: vi.fn(async () => ({ executed: true, query_id: "q" })),
     close: vi.fn().mockResolvedValue(null),
   }
 }

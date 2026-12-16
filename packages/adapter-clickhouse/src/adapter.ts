@@ -22,7 +22,6 @@ import {
   DataSourceValidationError,
   QueryExecutionError,
   UnsupportedOperationError,
-  UnsupportedWriteStrategy,
 } from "@lakeql/datasource"
 import { createSqlReadStrategy } from "@lakeql/sql-read-strategy"
 
@@ -34,11 +33,14 @@ import {
 import { ADAPTER_NAME, CATALOG } from "./constants"
 import { clickhouseDialect } from "./dialect"
 import { classifyClickHouseError } from "./errors"
+import { createClickHouseInsertWriteStrategy } from "./insert-write-strategy"
 import { COLUMNS_QUERY, SCHEMAS_QUERY, listObjectsQuery } from "./metadata"
 import { clickhouseResponseNormalizer } from "./normalizer"
 import { toNamedParams } from "./query-params"
 import { quoteIdentifier, quoteQualifiedIdentifier } from "./sql-helpers"
 import { clickhouseTypeMapper } from "./type-mapper"
+import { WRITE_ACCESS } from "./write-access"
+import type { ClickHouseWriteAccess, InsertRowsOptions } from "./write-access"
 
 /** Result set of a `JSONEachRow` query. */
 type RowResultSet = ResultSet<"JSONEachRow">
@@ -46,8 +48,8 @@ type RowResultSet = ResultSet<"JSONEachRow">
 /**
  * Capabilities declared by every `ClickHouseDataSource`.
  *
- * Supports query, stream, all metadata discovery and DDL; writes are not
- * supported in this release.
+ * Supports query, stream, all metadata discovery, DDL and the three insert
+ * load strategies.
  */
 const CLICKHOUSE_CAPABILITIES: DataSourceCapabilities = {
   query: true,
@@ -59,12 +61,26 @@ const CLICKHOUSE_CAPABILITIES: DataSourceCapabilities = {
     views: true,
     columns: true,
   },
-  write: { supported: false, modes: [] },
+  write: {
+    supported: true,
+    modes: ["append", "full_load", "full_load_append"],
+  },
   ddl: { createTable: true, dropTable: true },
 }
 
 /** @internal */
 export { CLICKHOUSE_CAPABILITIES }
+
+/**
+ * Settings of every insert request. The server accepts several wrong values
+ * silently under its defaults: an unknown field is dropped, a `null` becomes
+ * the column default and a missing column is filled with its default.
+ */
+const STRICT_INSERT_SETTINGS = {
+  input_format_skip_unknown_fields: 0,
+  input_format_null_as_default: 0,
+  date_time_input_format: "best_effort",
+} as const
 
 /** Column types accepted by `createTable()` and the ClickHouse type they map to. */
 const COLUMN_TYPES: ReadonlyMap<string, string> = new Map([
@@ -403,6 +419,49 @@ export class ClickHouseDataSource implements DataSource {
     }
   }
 
+  /**
+   * The write operations of this data source for its own write strategy.
+   *
+   * @internal
+   */
+  [WRITE_ACCESS](): ClickHouseWriteAccess {
+    return {
+      insertRows: (table, rows, options) =>
+        this.insertRows(table, rows, options),
+      execute: (sql) => this.executeStatement(sql),
+    }
+  }
+
+  /** Sends rows with `INSERT ... FORMAT JSONEachRow` under the strict settings. */
+  private async insertRows(
+    table: string,
+    rows: readonly Record<string, unknown>[],
+    options: InsertRowsOptions
+  ): Promise<void> {
+    this.assertNotClosed()
+    await this.executeWithErrorHandling(async () => {
+      await this.client.insert({
+        table,
+        values: rows as Record<string, unknown>[],
+        format: "JSONEachRow",
+        clickhouse_settings: {
+          ...STRICT_INSERT_SETTINGS,
+          ...(options.asyncInsert
+            ? { async_insert: 1, wait_for_async_insert: 1 }
+            : { async_insert: 0 }),
+        },
+      })
+    })
+  }
+
+  /** Runs one statement that was built from quoted identifiers. */
+  private async executeStatement(sql: string): Promise<void> {
+    this.assertNotClosed()
+    await this.executeWithErrorHandling(async () => {
+      await this.client.command({ query: sql })
+    })
+  }
+
   /** Lists the catalogs: a ClickHouse server has exactly one. */
   async catalogs(): Promise<string[]> {
     this.assertNotClosed()
@@ -609,6 +668,7 @@ export const clickhouseAdapterFactory: AdapterFactory = {
   },
 
   createWriteStrategy({
+    dataSource,
     dataSourceName,
     writeConfig,
   }: {
@@ -616,10 +676,12 @@ export const clickhouseAdapterFactory: AdapterFactory = {
     dataSourceName: string
     writeConfig: unknown
   }) {
-    validateClickHouseWriteConfig(writeConfig ?? {})
-    return new UnsupportedWriteStrategy({
-      adapter: ADAPTER_NAME,
-      dataSource: dataSourceName,
+    const config = writeConfig ?? {}
+    validateClickHouseWriteConfig(config)
+    return createClickHouseInsertWriteStrategy({
+      dataSource,
+      dataSourceName,
+      config,
     })
   },
 }
