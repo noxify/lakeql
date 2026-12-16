@@ -342,3 +342,26 @@ describe("config file generator", () => {
     expect(generated.text).not.toContain("autoFillFields")
   })
 })
+describe("maxDecimalPrecision export", () => {
+  const props = {
+    adapter: "trino",
+    dataSourceName: "test",
+    catalog: "c",
+    schema: "s",
+    tableName: "t",
+    queryName: "q",
+  } as const
+
+  it("is exported only when it has a value", async () => {
+    const withValue = await generateCode({
+      fileName: "config.ts",
+      nodes: generateConfig({ ...props, maxDecimalPrecision: 38 }),
+    })
+    const without = await generateCode({
+      fileName: "config.ts",
+      nodes: generateConfig(props),
+    })
+    expect(withValue.text).toContain("export const maxDecimalPrecision = 38")
+    expect(without.text).not.toContain("maxDecimalPrecision")
+  })
+})

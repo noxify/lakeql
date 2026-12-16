@@ -29,6 +29,13 @@ function toNodes(fields: readonly FieldDefinition[]): EndpointFieldNode[] {
       column: effectiveColumn(field),
       type: field.type,
     }
+    if (field.type === "Decimal") {
+      const { precision, scale } = field.options ?? {}
+      if (precision !== undefined && scale !== undefined) {
+        node.precision = precision
+        node.scale = scale
+      }
+    }
     if (field.map === true) {
       const format = field.options?.mapFormat ?? DEFAULT_MAP_FORMAT
       node.map = format
