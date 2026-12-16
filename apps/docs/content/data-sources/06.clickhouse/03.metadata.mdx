@@ -1,0 +1,97 @@
+---
+title: Metadata
+navTitle: Metadata
+description: How the ClickHouse adapter exposes schemas, tables, views, and columns, and how ClickHouse types map to LakeQL types.
+---
+
+The ClickHouse adapter reads the `system` tables of the server to discover what it can serve. The [CLI introspection commands](/docs/cli/commands) use this to list schemas, tables, views, and columns, and to generate typed endpoints with [`pull`](/docs/cli/commands/pull).
+
+<Command variant="exec">lakeql-cli list-schemas --source events</Command>
+
+<Command variant="exec">
+  lakeql-cli list-tables --source events --schema sales
+</Command>
+
+<Command variant="exec">
+  lakeql-cli list-columns --source events --schema sales --table orders
+</Command>
+
+## Namespace
+
+ClickHouse has no catalog level. The catalog is always `clickhouse`, and a ClickHouse database is a LakeQL schema. When a command or an endpoint asks for a catalog, pass `clickhouse`. Any other catalog fails with a validation error, and the generated SQL names a table as `database.table`.
+
+## Schemas, Tables, and Views
+
+- **Schemas** come from `system.databases`. The databases `system`, `information_schema` and `INFORMATION_SCHEMA` are left out.
+- **Tables** come from `system.tables`, limited to an allowlist of engines that LakeQL can read: the `MergeTree` family (every engine whose name ends in `MergeTree`, including `Replicated*` and `SharedMergeTree`), the `Log` family (`Log`, `TinyLog`, `StripeLog`), `Memory`, `Distributed` and `Merge`. Other engines, such as `Kafka` or `File`, do not appear.
+- **Views** are the objects with the engine `View` or `MaterializedView`.
+- Temporary tables and the hidden `.inner_id.*` storage tables of materialized views are never listed.
+- **Columns** come from `system.columns` in table order. Columns with the default kind `EPHEMERAL` exist only on insert and cannot be selected, so the adapter hides them.
+
+## Type Mapping
+
+The adapter parses each `system.columns` type string into a type tree and maps the leaves to LakeQL primitive types. The wrapper types `Nullable`, `LowCardinality` and `SimpleAggregateFunction` are unwrapped, so `Nullable(LowCardinality(String))` is a `String`.
+
+| Engine type | LakeQL type |
+| --- | --- |
+| `String`, `FixedString`, `UUID`, `IPv4`, `IPv6`, `Enum8`, `Enum16` | `String` |
+| `Int8` to `Int256`, `UInt8` to `UInt256` | `Integer` |
+| `Float32`, `Float64`, `Decimal*` | `Float` |
+| `Bool` | `Boolean` |
+| `Date`, `Date32` | `Date` |
+| `DateTime`, `DateTime64` | `DateTime` |
+| `Array(T)` | An array of the mapped `T` |
+| `Tuple(a T1, b T2)` (named) | An object with the fields `a` and `b`, in source order |
+| `Map(K, V)` | A map, see [Map Columns](#map-columns) |
+| `JSON`, `Variant`, `Dynamic`, `AggregateFunction`, `Object`, `Nested`, geo types, unnamed `Tuple` | `String` with a warning |
+
+A scalar type that is not in the table also becomes `String`. The same is true for a type string the parser cannot read.
+
+`pull` prints a warning for every column that falls back to `String` because its type is unsupported. Unnamed tuples (`Tuple(Int32, String)`) belong to that group, because the server delivers them as arrays without field names. Check the warnings after a `pull`.
+
+### Numbers
+
+LakeQL maps all integer widths to `Integer` and `Decimal` to `Float`. This has three consequences:
+
+- **64-bit integers.** JavaScript holds integers exactly only up to 2^53. A value beyond +/-2^53 fails the read with an error that names the field and does not contain the value. The adapter does not round it silently.
+- **Decimals.** A `Decimal` value may round to double precision. GraphQL `Float` is a double, so the precision would be lost in the response anyway.
+- **GraphQL `Int` is 32-bit.** An `Integer` field is served as GraphQL `Int`, which fails at serialization for values larger than 2147483647. The failure affects every adapter, for example Trino `bigint`, and applies to `Int64` and `UInt64` columns with large values. A 64-bit type is tracked in [issue #222](https://github.com/noxify/lakeql/issues/222).
+
+### Dates
+
+- `Date` and `Date32` are served as `YYYY-MM-DD`.
+- `DateTime` and `DateTime64` are served as a `DateTime` with millisecond precision. `DateTime64(6)` and `DateTime64(9)` are truncated to milliseconds.
+- A filter value is bound as `DateTime64(3, 'UTC')`. A filter against a second-precision `DateTime` column truncates the fraction of a second.
+- A `DateTime` filter matches the same instant in `DateTime64(3, 'UTC')`, `DateTime64(3, 'Europe/Berlin')` and `DateTime('Europe/Berlin')` columns.
+
+## Map Columns
+
+A ClickHouse `Map` column becomes an `Array` field of `{ key, value }` objects in the endpoint definition, marked as a map. The `mapFormat` option decides the GraphQL form:
+
+| `mapFormat` | Form | Notes |
+| --- | --- | --- |
+| `entries` | A list of `{ key, value }` objects | Typed, keeps key types, and keeps source order |
+| `object` | One `JSONObject` | The object that ClickHouse delivers |
+
+The ClickHouse adapter defaults to `object`, because ClickHouse delivers a `Map` as an object. The first level that sets a value wins:
+
+- the `--map-format <entries|object>` flag of [`pull`](/docs/cli/commands/pull),
+- `dataSources.<name>.codegen.mapFormat` in `lakeql.config.ts`,
+- the global `codegen.mapFormat`,
+- the adapter default (`object` for ClickHouse),
+- `entries`.
+
+```ts
+export default defineConfig({
+  adapters: [clickhouseAdapterDefinition],
+  dataSources: {
+    events: {
+      adapter: "clickhouse",
+      connection: {/* ... */},
+      codegen: { mapFormat: "entries" },
+    },
+  },
+})
+```
+
+The format applies when you run `pull`, so run it again after you change the value. See [Code Generation](/docs/lakeql/configuration/config-file#code-generation) for the config and [Nested Fields](/docs/lakeql/endpoints/nested-fields) for the field definition. A map cannot be filtered or sorted.

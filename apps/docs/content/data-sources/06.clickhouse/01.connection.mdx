@@ -1,0 +1,128 @@
+---
+title: Connection
+navTitle: Connection
+description: Configure the connection to a ClickHouse server, the server permissions it needs, timeouts, and hosted services.
+---
+
+A ClickHouse data source's `connection` is a [`ClickHouseConnectionConfig`](/docs/data-sources/clickhouse/api-reference#click-house-connection-config). The config is validated at the `defineConfig` boundary and again when the data source is created, with the same rules. Error messages name the offending field and never include passwords or certificates.
+
+```ts
+dataSources: {
+  events: {
+    adapter: "clickhouse",
+    connection: {
+      host: "http://localhost",
+      port: 8123,
+      auth: { type: "basic", username: "lakeql", password: "..." },
+    },
+  },
+}
+```
+
+## Required Fields
+
+- `host` — base URL with protocol, for example `http://localhost` or `https://abc.example.cloud`. It must not contain user info, a path, a query string, or a fragment.
+- `port` — HTTP(S) port (1–65535). Use `8123` for a local server and `8443` for ClickHouse Cloud.
+- `auth` — [`ClickHouseBasicAuth`](/docs/data-sources/clickhouse/api-reference#click-house-basic-auth) with `type: "basic"`, `username` and `password`. Basic auth is the only form. The `type` field leaves room for other forms later.
+
+## Optional Fields
+
+- `tls` — TLS options. It is only allowed when `host` starts with `https://`.
+- `timeout` — time limit in milliseconds. See [Timeouts](#timeouts).
+- `maxOpenConnections` — maximum number of concurrent sockets (1–1024). The client default applies when you omit it.
+
+## TLS
+
+Set `tls.caCert` to verify a server certificate that a private certificate authority signed. The value is PEM text, not a path. It must contain a `-----BEGIN` marker and be at most 64 KiB.
+
+```ts
+import { readFileSync } from "node:fs"
+
+connection: {
+  host: "https://clickhouse.internal.example.com",
+  port: 8443,
+  auth: { type: "basic", username: "lakeql", password: "..." },
+  tls: { caCert: readFileSync("./certs/ca.pem", "utf8") },
+}
+```
+
+Client certificates (mutual TLS) are not supported. A config with `tls.cert` or `tls.key` fails with a message that says so.
+
+## Required Server Permissions
+
+The connection user needs these grants:
+
+| Use | Grants on the databases you expose |
+| --- | --- |
+| Reads and metadata | `SELECT` |
+| Writes | `CREATE`, `DROP`, `INSERT`, `SELECT`, `ALTER`, `TRUNCATE` |
+
+A write needs `DROP` and `ALTER` because `full_load` swaps tables with `EXCHANGE TABLES`, and ClickHouse checks `DROP TABLE` for that statement. The adapter lists metadata from `system.databases`, `system.tables` and `system.columns`, and ClickHouse shows a user only the objects that user may access. See [Write Config](/docs/data-sources/clickhouse/write-config#full-load).
+
+```sql
+-- Reads only
+GRANT SELECT ON sales.* TO lakeql_reader;
+
+-- Reads and writes
+GRANT CREATE, DROP, INSERT, SELECT, ALTER, TRUNCATE ON sales.* TO lakeql;
+```
+
+### Users With readonly=1
+
+A user with the setting `readonly=1` does not work. The adapter sends query settings with every request, for example `join_use_nulls` and `max_execution_time`, and ClickHouse rejects a setting change in that mode. The request fails with the server code `164` (`READONLY`), which surfaces as `ClickHouse query failed: READONLY (code 164)`.
+
+Use one of these instead:
+
+- Give the user plain `GRANT SELECT` privileges and no `readonly` profile setting.
+- Set `readonly=2`. That mode allows setting changes and still blocks writes.
+
+<Warning title="Hosted read roles">
+  A hosted read role that uses `readonly=1` is not supported for the same
+  reason. Create a user with `GRANT SELECT` instead.
+</Warning>
+
+## Timeouts
+
+`timeout` sets two limits at once:
+
+- The client option `request_timeout`, in milliseconds. This is an idle timeout. It fires when the connection receives no data for that long. A query that keeps streaming rows is not stopped by it.
+- The server setting `max_execution_time`, rounded up to whole seconds. This stops the query on the server, so the work does not continue after the client gives up.
+
+Both limits end the request with a `timeout` error. Set `timeout` for every production data source. Without it, LakeQL sets neither limit and the client and server defaults apply.
+
+## Hosted Service
+
+ClickHouse Cloud and other hosted servers use the same config with an HTTPS URL and port `8443`:
+
+```ts
+connection: {
+  host: "https://abc123.eu-central-1.aws.clickhouse.cloud",
+  port: 8443,
+  auth: { type: "basic", username: "lakeql", password: "..." },
+}
+```
+
+ClickHouse Cloud uses a public certificate, so you do not need `tls.caCert`.
+
+<Note title="Not tested in CI">
+  The adapter is tested against a mocked client in CI and against a local server
+  by hand. Runs against ClickHouse Cloud are not part of CI. This includes
+  `EXCHANGE TABLES` and `async_insert` on ClickHouse Cloud database engines.
+  Test `full_load` against your service before you rely on it.
+</Note>
+
+## Local Development
+
+To run a server on your machine, start the shared stack with `COMPOSE_PROFILES=clickhouse pnpm infra:up`. [Local Development](/docs/lakeql/contributing/local-development#click-house) lists the ports, the demo users, and the demo data.
+
+## Troubleshooting
+
+<Note title="Common setup issues">
+
+- **Server unreachable** — check that `host` includes the protocol and that `port` is the HTTP(S) port (`8123` or `8443`), not the native port `9000`. A connection failure points to network or firewall reachability.
+- **Authentication rejected** — check the user and password. The error is `ClickHouse authentication failed`.
+- **Access denied** — the user lacks a grant. The error message names the grant and the object.
+- **Certificate errors** — a self-signed or private-CA certificate needs `tls.caCert`.
+- **READONLY (code 164)** — the user has `readonly=1`. See [Users With readonly=1](#users-with-readonly1).
+
+</Note>

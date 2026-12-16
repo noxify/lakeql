@@ -14,7 +14,7 @@ Composition layer
   config / runtime / adapter registry
         │
 Adapter layer
-  adapter-trino / adapter-fabric / future adapters
+  adapter-trino / adapter-fabric / adapter-clickhouse / future adapters
         │
 Core contracts
   datasource / query contracts
@@ -26,7 +26,7 @@ Infrastructure
 ## Responsibilities
 
 - **Core contracts** ([`@lakeql/datasource`](/docs/data-sources/overview/datasource-contract)) define neutral interfaces for data sources, strategies, auth, and errors. They import nothing from Trino, Fabric, GraphQL, or Kysely.
-- **Adapters** ([Trino](/docs/data-sources/trino), [Fabric](/docs/data-sources/fabric)) own every engine-specific decision: connection, SQL dialect, strategies, and error mapping.
+- **Adapters** ([Trino](/docs/data-sources/trino), [Fabric](/docs/data-sources/fabric), [ClickHouse](/docs/data-sources/clickhouse)) own every engine-specific decision: connection, SQL dialect, strategies, and error mapping.
 - **Composition** ([`@lakeql/config`](/docs/packages/config)) loads configuration, registers adapter factories, and composes a runtime — without knowing SQL or storage details.
 - **Application** ([api](/docs/api), [cli](/docs/cli)) consumes only the runtime and the core contracts. It does not import adapter packages for normal runtime decisions.
 

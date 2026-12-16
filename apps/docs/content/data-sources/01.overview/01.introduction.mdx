@@ -17,7 +17,7 @@ An adapter owns everything engine-specific:
 - **Response decoding** — how raw protocol responses become keyed records.
 - **Errors** — mapping engine errors to the normalized [`DataSourceError`](/docs/data-sources/overview/api-reference#data-source-error) categories.
 
-LakeQL ships two adapters: [Trino](/docs/data-sources/trino) and [Fabric](/docs/data-sources/fabric). The layer is neutral, so one project can register both and route each named data source to a different engine.
+LakeQL ships three adapters: [Trino](/docs/data-sources/trino), [Fabric](/docs/data-sources/fabric), and [ClickHouse](/docs/data-sources/clickhouse). The layer is neutral, so one project can register several of them and route each named data source to a different engine.
 
 ## Registration
 

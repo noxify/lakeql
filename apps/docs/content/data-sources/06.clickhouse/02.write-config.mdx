@@ -1,0 +1,108 @@
+---
+title: Write Config
+navTitle: Write Config
+description: The writeConfig of the ClickHouse adapter, its load strategies, the full_load swap, async inserts, and value checks.
+---
+
+The ClickHouse adapter has one write strategy, `insert`. It is the default, so you can omit `strategy`. The `storage` strategy does not exist for ClickHouse, and a config that sets it is rejected. Rows travel in the request body as `INSERT ... FORMAT JSONEachRow`, never as SQL text.
+
+```ts
+dataSources: {
+  events: {
+    adapter: "clickhouse",
+    connection: { /* ... */ },
+    writeConfig: {
+      orderBy: ["order_id"],
+      autoCreateTable: true,
+      batchSize: 10_000,
+      asyncInsert: true,
+    },
+  },
+}
+```
+
+Every field is optional, and an empty or missing `writeConfig` is valid.
+
+<ApiReference
+  variant="table"
+  file="adapter-clickhouse/src/config"
+  name="ClickHouseWriteConfig"
+/>
+
+## Matching the Endpoint
+
+The endpoint's `mutation.writeMethod` must be `"insert"`. The value `"storage"` fails before any row is written. Writes also need a matching `Mutation` permission rule. See [Mutations](/docs/lakeql/endpoints/mutations) for the `mutation` block and [Writing](/docs/data-sources/writing) for the two axes of write strategy and load strategy.
+
+The user needs the grants listed under [Required Server Permissions](/docs/data-sources/clickhouse/connection#required-server-permissions).
+
+## Load Strategies
+
+The adapter supports all three load strategies. The neutral behavior is described in [Load Strategies](/docs/data-sources/writing/load-strategies). This table lists how ClickHouse implements each one.
+
+| Load strategy | Behavior |
+| --- | --- |
+| `append` | Inserts the rows into the target table. With `autoCreateTable`, the table is created when it does not exist. |
+| `full_load` | Loads a pending table and swaps it in with `EXCHANGE TABLES`. |
+| `full_load_append` | Replaces `<table>_latest` like `full_load` and appends to `<table>_all`. |
+
+### Full Load
+
+`full_load` runs these steps:
+
+- Create the pending table `<table>__pending_<timestamp>` with `CREATE TABLE ... AS <target>`. It keeps the engine and sorting key of the target.
+- Insert all rows into the pending table.
+- Swap the two tables with `EXCHANGE TABLES`.
+- Drop the pending table, which now holds the old data.
+
+Readers see the old table or the new table and never a half-loaded one. A failure before the swap drops the pending table and leaves the target unchanged. When the target does not exist, the adapter creates the pending table from the write schema and moves it into place with `RENAME TABLE`.
+
+`EXCHANGE TABLES` needs a database with the `Atomic` or `Replicated` engine. The user needs `CREATE`, `DROP`, `INSERT`, `SELECT`, `ALTER` and `TRUNCATE` on the database, because the swap checks `DROP TABLE`.
+
+<Warning title="Column changes fail the load">
+  A change of the columns against the existing table fails the load, and the
+  error names the columns. Drop or alter the table yourself before you load a
+  new shape.
+</Warning>
+
+### Full Load Append
+
+`full_load_append` differs from the neutral definition ("replace existing partitions, append new ones"). ClickHouse tables are created without `PARTITION BY`, so the adapter works with two tables, as the Trino INSERT strategy does:
+
+- `<table>_latest` holds the rows of the last load. The adapter replaces it with the `full_load` swap.
+- `<table>_all` collects every load. The adapter appends to it.
+
+Read the `_latest` table for the current state and the `_all` table for the history.
+
+## Tables the Adapter Creates
+
+With `autoCreateTable`, the adapter creates a missing table with `ENGINE = MergeTree`.
+
+- **Sorting key.** The table uses `ORDER BY tuple()` unless you set `orderBy`. That default means no sorting key, so filtered reads on large tables are slow. Set `orderBy` to the columns you filter on. The names must be columns of the write schema.
+- **Nullable columns.** Columns are `Nullable` where ClickHouse allows it. The columns of `orderBy` are not `Nullable`, and `Array`, `Tuple` and `Map` columns cannot be.
+- **No partitioning.** There is no `PARTITION BY`. A config with `partitionBy` or `partitioning` is rejected.
+
+## Async Inserts
+
+Each insert request carries `async_insert=1` and `wait_for_async_insert=1`. The request returns after the server flushed the data, and an insert takes about 60 ms.
+
+An error at flush time fails every insert that the server collected in the same flush, including correct inserts from other writers. A `CHECK` constraint and a failing materialized view cause such errors. Set `asyncInsert: false` for tables with constraints or materialized views. The adapter then sends synchronous inserts, and an error affects only your own request.
+
+## Batches
+
+A write of more rows than `batchSize` (default 10,000) is sent in several requests. The batches are not atomic across each other. When batch three fails, batches one and two stay in the table. A single request with an error writes no row. Use `full_load` when readers must never see a partial result.
+
+## Value Checks
+
+The adapter checks every value before it sends it, because ClickHouse accepts several wrong values silently. The inserts also set `input_format_skip_unknown_fields=0` and `input_format_null_as_default=0`, so an unknown field or a `null` for a non-nullable column fails instead of becoming a default.
+
+- Integers must be inside the range of their column type.
+- 64-bit integers must be safe numbers, bigints, or decimal strings.
+- Dates must be ISO strings or `Date` objects.
+- A tuple must have exactly the fields of its type.
+- A map column accepts an object or a list of `{ key, value }` entries.
+
+A failed check ends the write with an error that names the field and never the value.
+
+## Query Parameter Limits
+
+A request carries at most 998 query parameters, and each value is at most 128 KiB (131072 bytes in UTF-8). A larger request fails before it is sent with an error that names the limit and the position of the parameter. This affects filters with very long `in` lists. Split them into several requests.

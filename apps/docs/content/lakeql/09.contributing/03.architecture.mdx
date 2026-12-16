@@ -45,10 +45,12 @@ flowchart LR
     cfg --> ds["@lakeql/datasource"]
     at["@lakeql/adapter-trino"] --> ds
     af["@lakeql/adapter-fabric"] --> ds
+    ac["@lakeql/adapter-clickhouse"] --> ds
     at --> qb["@lakeql/query-builder"]
     at --> tc["@lakeql/trino-client"]
     at --> st["@lakeql/storage"]
     af --> fc["@lakeql/fabric-client"]
+    ac --> qb
 ```
 
 Adapter packages depend on the core contracts (`@lakeql/datasource`) and on the infrastructure for the strategy they provide. They never depend on `@lakeql/config`, which keeps the core free of any engine-specific code.

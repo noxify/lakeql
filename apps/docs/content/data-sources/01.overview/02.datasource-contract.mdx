@@ -4,7 +4,7 @@ navTitle: Datasource Contract
 description: The neutral contracts in @lakeql/datasource that adapters implement.
 ---
 
-`@lakeql/datasource` defines the adapter-neutral contracts. It imports nothing engine-specific: no Trino, Fabric, GraphQL, or Kysely. The core stays independent of any backend.
+`@lakeql/datasource` defines the adapter-neutral contracts. It imports nothing engine-specific: no Trino, Fabric, ClickHouse, GraphQL, or Kysely. The core stays independent of any backend.
 
 ## The Core Interfaces
 
@@ -28,11 +28,52 @@ The write path receives records that are already keyed by columns at every level
 
 ## Bind Parameters
 
-`QueryProps.parameters` carries the bind values of a compiled query, in placeholder order. The placeholder syntax is the one the adapter's query dialect emits. An adapter binds the values and never splices them into the statement text. The Trino adapter runs `EXECUTE IMMEDIATE … USING`, and the Fabric client binds TDS request parameters.
+`QueryProps.parameters` carries the bind values of a compiled query, in placeholder order. The placeholder syntax is the one the adapter's query dialect emits. An adapter binds the values and never splices them into the statement text. The Trino adapter runs `EXECUTE IMMEDIATE … USING`, the Fabric client binds TDS request parameters, and the ClickHouse adapter sends them as named query parameters (`{p1:Type}`).
 
 ## Nested Values
 
 An adapter delivers nested values as objects. A value of a nested `Object` field is an object keyed by the field names of the stored struct, and an `Array` of objects is an array of such objects, even when the engine's wire format is positional. The Trino adapter, for example, zips each positional `ROW` value with the field names from the column's type signature. Lookups from a stored name to its field node are case-insensitive, because Hive stores struct field names in lower case.
+
+## Type Mapping
+
+An adapter maps its engine's column types to LakeQL types through a `TypeMapper`. The contract has one member, `parseColumnType(engineType)`. It parses an engine type string into a `ParsedColumnType` tree and returns it. The tree has five node kinds:
+
+- `primitive` is a scalar leaf with a LakeQL primitive type (`String`, `Integer`, `Float`, `Boolean`, `Date` or `DateTime`).
+- `array` is a list of one item type.
+- `row` holds named fields in source order. It covers structs and named tuples.
+- `map` keeps a key type and a value type.
+- `unreadable` is a type the adapter cannot represent. It keeps the source text.
+
+The adapter maps engine types to primitives while it parses, so nothing downstream reads engine syntax. Nullability is not part of the tree. `parseColumnType` must not throw. A type it cannot read becomes an `unreadable` node, and a scalar type without a known mapping becomes `String`. The CLI turns an `unreadable` node into a `String` field and prints a warning.
+
+`createTypeMapper` builds a `TypeMapper` from a `toPrimitive` lookup table. Without a `parse` function, it reads every type as one flat leaf. That default suits an engine without nested types, such as T-SQL. An engine with nested types passes a `parse` function that builds the tree.
+
+```ts
+import { createTypeMapper } from "@lakeql/datasource"
+
+export const myTypeMapper = createTypeMapper({
+  toPrimitive: { text: "String", int4: "Integer", float8: "Float" },
+})
+```
+
+The ClickHouse adapter parses `Array`, named `Tuple` and `Map` types this way. See [Type Mapping](/docs/data-sources/clickhouse/metadata#type-mapping).
+
+## Conformance Suite
+
+`@lakeql/datasource/testing/conformance` exports `runDataSourceConformanceTests`, a reusable suite that checks a `DataSource` against the contract. Call it from a test file of your adapter with a factory that creates a fresh data source. Pass the catalog, schema, table and column type of your engine as the second argument, because the defaults suit a fake and not a real server.
+
+```ts
+import { runDataSourceConformanceTests } from "@lakeql/datasource/testing/conformance"
+
+runDataSourceConformanceTests(() => createMyDataSource(fakeClient), {
+  catalog: "clickhouse",
+  schema: "analytics",
+  table: "events",
+  columnType: "Int32",
+})
+```
+
+The suite runs on `vitest`. Install `vitest` in your adapter, because it is an optional peer dependency of `@lakeql/datasource`. Plain users of `@lakeql/datasource` never load it.
 
 ## Normalized Errors
 

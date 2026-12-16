@@ -1,0 +1,55 @@
+---
+title: ClickHouse
+navTitle: ClickHouse
+description: The ClickHouse adapter — connection, write config, metadata, type mapping, and capabilities.
+---
+
+## Capabilities
+
+| Capability | Support |
+| --- | --- |
+| Reads | Yes |
+| Writes | Yes — INSERT strategy with `append`, `full_load`, `full_load_append` |
+| DDL (create / drop tables) | Yes |
+| Metadata introspection | Yes |
+
+For how writing works across adapters, see [Writing](/docs/data-sources/writing).
+
+`@lakeql/adapter-clickhouse` connects LakeQL to a ClickHouse server over HTTP or HTTPS. It implements the datasource contract with the official `@clickhouse/client` and provides the ClickHouse SQL dialect.
+
+Install the adapter:
+
+<Command variant="install">@lakeql/adapter-clickhouse</Command>
+
+If you scaffolded with create-app and selected ClickHouse, the adapter is already installed.
+
+Register it in your config:
+
+```ts
+import { defineConfig } from "@lakeql/config"
+import { clickhouseAdapterDefinition } from "@lakeql/adapter-clickhouse"
+
+export default defineConfig({
+  adapters: [clickhouseAdapterDefinition],
+  dataSources: {
+    events: {
+      adapter: "clickhouse",
+      connection: {
+        host: "http://localhost",
+        port: 8123,
+        auth: { type: "basic", username: "lakeql", password: "..." },
+      },
+    },
+  },
+})
+```
+
+ClickHouse has no catalog level. The adapter always reports the catalog `clickhouse`, and a ClickHouse database is a LakeQL schema. See [Metadata](/docs/data-sources/clickhouse/metadata#namespace).
+
+The adapter has these limits:
+
+- Authentication is basic auth only. Per-request credentials (`requestAuth`) are rejected, so every request runs as the connection user.
+- A user with `readonly=1` does not work. See [Required Server Permissions](/docs/data-sources/clickhouse/connection#required-server-permissions).
+- Write tables get no `PARTITION BY`, and the `storage` write strategy does not exist.
+
+This section covers the [connection](/docs/data-sources/clickhouse/connection), the [write config](/docs/data-sources/clickhouse/write-config), and [metadata and type mapping](/docs/data-sources/clickhouse/metadata). The full [API reference](/docs/data-sources/clickhouse/api-reference) closes the section. For how a read executes end to end, see [data flow](/docs/lakeql/architecture/data-flow). To run a server on your machine, see [Local Development](/docs/lakeql/contributing/local-development#click-house).
