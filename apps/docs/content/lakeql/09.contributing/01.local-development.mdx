@@ -70,6 +70,41 @@ The local environment uses [minitrino](https://minitrino.readthedocs.io/) to pro
 
 Minitrino exposes only the MinIO Console (port 9001) by default. The `mt:start` command also starts a lightweight proxy that makes the S3 API available on `localhost:9000` for local tooling.
 
+## ClickHouse
+
+The ClickHouse stack lives in `infrastructure/clickhouse/` and runs as part of the shared `infrastructure/` Compose project. It is independent of minitrino and needs no MinIO or OAuth2. Select the stack with the `clickhouse` Compose profile.
+
+### Available Commands
+
+| Command | Description |
+| --- | --- |
+| `COMPOSE_PROFILES=clickhouse pnpm infra:up` | Start the server and wait until it is ready |
+| `COMPOSE_PROFILES=clickhouse pnpm infra:restart` | Restart the server |
+| `COMPOSE_PROFILES=clickhouse pnpm infra:down` | Stop and remove the container and its data |
+| `COMPOSE_PROFILES=clickhouse pnpm infra:clean` | Same as `infra:down`, plus volumes |
+
+The server keeps no volume, so every `infra:down` followed by `infra:up` gives a fresh state with the init scripts applied again. Docker Compose 2.20 or later is required.
+
+### Connection Details
+
+| Setting | Default | Variable |
+| --- | --- | --- |
+| HTTP URL | `http://127.0.0.1:8123` | `CLICKHOUSE_URL` (port: `CLICKHOUSE_HTTP_PORT`) |
+| Writer user | `lakeql` / `lakeql-local-only` | `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` |
+| Reader user | `lakeql_reader` / `lakeql-reader-local-only` | `CLICKHOUSE_READER_USER`, `CLICKHOUSE_READER_PASSWORD` |
+
+The values are placeholders for local use. `infrastructure/clickhouse/.env.example` lists all variables; copy it to `.env` in the same folder only to override a default. The reader password is also written in `infrastructure/clickhouse/init/001-database-and-users.sql`, so change both together.
+
+### Demo Data
+
+The init scripts create the databases `demo_sales` (read access for the reader user) and `demo_scratch` (scratch space for write tests). `demo_sales` holds small tables with fixed rows that cover the column type cases: `Nullable`, `LowCardinality`, `Array`, named `Tuple`, `Map`, `Decimal`, `DateTime64` and `UInt64` boundary values.
+
+<Note>
+  The connection user must not use the `readonly=1` setting, because LakeQL
+  sends session settings with every request. Grant read access with `GRANT
+  SELECT` instead.
+</Note>
+
 ## Seeding Test Data
 
 The seed command generates Parquet files, uploads them to MinIO, and creates the corresponding Trino schemas and tables. Each run is a full reset. It replaces existing tables and data with freshly generated records.

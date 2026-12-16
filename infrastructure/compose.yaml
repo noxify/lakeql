@@ -1,0 +1,11 @@
+name: lakeql-infra
+
+# Every stack file lives in its own folder, joins the project network and puts
+# its services behind a profile. Select stacks with COMPOSE_PROFILES, for
+# example `COMPOSE_PROFILES=clickhouse pnpm infra:up`.
+include:
+  - path: clickhouse/compose.yaml
+
+networks:
+  default:
+    name: lakeql-infra
