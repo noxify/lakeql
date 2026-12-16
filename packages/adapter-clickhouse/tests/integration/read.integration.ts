@@ -1,6 +1,8 @@
 // oxlint-disable vitest/no-conditional-in-test, vitest/max-expects, vitest/require-hook, no-restricted-properties -- manual tests against a local server
+import { createClient } from "@clickhouse/client"
+import { DecimalValue } from "@lakeql/datasource"
 import type { DataSourceReadInput } from "@lakeql/datasource"
-import { afterAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { clickhouseAdapterFactory } from "../../src/adapter"
 import type { ClickHouseDataSource } from "../../src/adapter"
@@ -386,6 +388,223 @@ describe.skipIf(!ENABLED)("ClickHouse read integration", () => {
       expect(parseClickHouseJson('{"v":18446744073709551615}')).toStrictEqual({
         v: 18_446_744_073_709_551_615n,
       })
+    })
+  })
+})
+
+/** Decimal fields of the scratch table `decimal_cases` (see `beforeAll`). */
+const DECIMAL_FIELDS = [
+  { column: "id", name: "id", type: "Integer" },
+  { column: "price", name: "price", type: "Decimal", precision: 10, scale: 2 },
+  { column: "wide", name: "wide", type: "Decimal", precision: 38, scale: 10 },
+  { column: "huge", name: "huge", type: "Decimal", precision: 76, scale: 10 },
+  { column: "ratio", name: "ratio", type: "Float" },
+  {
+    column: "prices",
+    name: "prices",
+    type: "Array",
+    children: [{ column: "value", name: "value", type: "Decimal" }],
+  },
+] as const
+const DECIMAL_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "integer" },
+    price: { type: "string", format: "decimal", precision: 10, scale: 2 },
+    wide: { type: "string", format: "decimal", precision: 38, scale: 10 },
+    huge: { type: "string", format: "decimal", precision: 76, scale: 10 },
+    ratio: { type: "number" },
+    prices: {
+      type: "array",
+      items: { type: "string", format: "decimal", precision: 10, scale: 2 },
+    },
+  },
+} as never
+const DECIMAL_TABLE = `decimal_cases_${Date.now()}`
+const raw = () =>
+  createClient({ url: URL_ENV, username: USER, password: PASSWORD })
+const input = (
+  filter: DataSourceReadInput["filter"] = {},
+  overrides: Partial<DataSourceReadInput> = {}
+) =>
+  readInput(
+    DECIMAL_TABLE,
+    DECIMAL_FIELDS as unknown as DataSourceReadInput["fields"],
+    { filter, schema: DECIMAL_SCHEMA, ...overrides }
+  )
+describe.skipIf(!ENABLED)("ClickHouse decimal read integration", () => {
+  beforeAll(async () => {
+    const client = raw()
+    try {
+      await client.command({
+        query: `CREATE TABLE demo_scratch.${DECIMAL_TABLE} (id UInt32, price Decimal(10, 2), wide Decimal(38, 10), huge Decimal256(10), ratio Float64, prices Array(Decimal(10, 2)), by_name Map(String, Decimal(10, 2))) ENGINE = MergeTree ORDER BY id`,
+      })
+      await client.command({
+        query: `INSERT INTO demo_scratch.${DECIMAL_TABLE} VALUES (1, 1.50, 12345678901234567.8901234567, 123456789012345678901234567890.1234567891, 0.1, [1.50, 0.00], map('a', 1.50)), (2, 0.00, 0, 0, 2.5, [], map()), (3, -0.05, -1.5, -1, 3.5, [100], map('b', 2.00, 'c', 0.10)), (4, 12345678.90, 99999999999999999999999999.9999999999, 1, 4.5, [], map())`,
+      })
+    } finally {
+      await client.close()
+    }
+  })
+  afterAll(async () => {
+    await open().dropTable("clickhouse", "demo_scratch", DECIMAL_TABLE)
+  })
+  const scratchInput = (
+    filter: DataSourceReadInput["filter"] = {},
+    overrides: Partial<DataSourceReadInput> = {}
+  ): DataSourceReadInput => ({
+    ...input(filter, overrides),
+    sourceConfig: {
+      dataSource: "integration",
+      adapter: "clickhouse",
+      catalog: "clickhouse",
+      schema: "demo_scratch",
+      tableName: DECIMAL_TABLE,
+    },
+  })
+  it("fills the scale up and keeps values above 15 digits exact", async () => {
+    const result = await readRows(open(), scratchInput())
+    const [first, second, third, fourth] = result.nodes
+    expect(first).toMatchObject({
+      price: "1.50",
+      wide: "12345678901234567.8901234567",
+      huge: "123456789012345678901234567890.1234567891",
+      ratio: 0.1,
+      prices: ["1.50", "0.00"],
+    })
+    expect(second).toMatchObject({
+      price: "0.00",
+      wide: "0.0000000000",
+      huge: "0.0000000000",
+      prices: [],
+    })
+    expect(third).toMatchObject({
+      price: "-0.05",
+      wide: "-1.5000000000",
+      huge: "-1.0000000000",
+      prices: ["100.00"],
+    })
+    expect(fourth).toMatchObject({
+      price: "12345678.90",
+      wide: "99999999999999999999999999.9999999999",
+    })
+  })
+  it("keeps Float64 a number next to the decimals", async () => {
+    const result = await readRows(open(), scratchInput())
+    expect(result.nodes.map((node) => typeof node["ratio"])).toStrictEqual([
+      "number",
+      "number",
+      "number",
+      "number",
+    ])
+  })
+  it("filters with eq, lt and in against columns of another scale", async () => {
+    const eq = await readRows(
+      open(),
+      scratchInput({ price: { eq: DecimalValue.parse("1.5") } })
+    )
+    expect(eq.nodes.map((node) => node["id"])).toStrictEqual([1])
+    const lt = await readRows(
+      open(),
+      scratchInput({ price: { lt: DecimalValue.parse("0.1") } })
+    )
+    expect(lt.nodes.map((node) => node["id"])).toStrictEqual([2, 3])
+    const inList = await readRows(
+      open(),
+      scratchInput({
+        price: {
+          in: [DecimalValue.parse("-0.05"), DecimalValue.parse("12345678.9")],
+        },
+      })
+    )
+    expect(inList.nodes.map((node) => node["id"])).toStrictEqual([3, 4])
+    const wide = await readRows(
+      open(),
+      scratchInput({
+        wide: { eq: DecimalValue.parse("12345678901234567.8901234567") },
+      })
+    )
+    expect(wide.nodes.map((node) => node["id"])).toStrictEqual([1])
+  })
+  it("does not cut off fraction digits of a filter value", async () => {
+    // 1.55 as Decimal(3, 1) would be cut to 1.5; the parameter type comes
+    // from the text, so it stays Decimal(3, 2) and matches nothing.
+    const result = await readRows(
+      open(),
+      scratchInput({ price: { eq: DecimalValue.parse("1.505") } })
+    )
+    expect(result.nodes).toStrictEqual([])
+  })
+  it("reads a Map(String, Decimal) as entries (padded) and as an object", async () => {
+    const mapFields = [
+      ID_FIELD,
+      {
+        column: "by_name",
+        name: "by_name",
+        type: "Array",
+        map: "entries",
+        children: [
+          { column: "key", name: "key", type: "String" },
+          {
+            column: "value",
+            name: "value",
+            type: "Decimal",
+            precision: 10,
+            scale: 2,
+          },
+        ],
+      },
+    ] as unknown as DataSourceReadInput["fields"]
+    const entries = await readRows(open(), {
+      ...readInput(DECIMAL_TABLE, mapFields, {
+        schema: {
+          type: "object",
+          properties: {
+            id: { type: "integer" },
+            by_name: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  key: { type: "string" },
+                  value: {
+                    type: "string",
+                    format: "decimal",
+                    precision: 10,
+                    scale: 2,
+                  },
+                },
+              },
+            },
+          },
+        } as never,
+      }),
+      sourceConfig: scratchInput().sourceConfig,
+    })
+    expect(entries.nodes[2]?.["by_name"]).toStrictEqual([
+      { key: "b", value: "2.00" },
+      { key: "c", value: "0.10" },
+    ])
+    const objectFields = [
+      ID_FIELD,
+      { column: "by_name", name: "by_name", type: "Array", map: "object" },
+    ] as unknown as DataSourceReadInput["fields"]
+    const asObject = await readRows(open(), {
+      ...readInput(DECIMAL_TABLE, objectFields, {
+        schema: {
+          type: "object",
+          properties: {
+            id: { type: "integer" },
+            by_name: { type: "object", additionalProperties: true },
+          },
+        } as never,
+      }),
+      sourceConfig: scratchInput().sourceConfig,
+    })
+    // The object form has no type information: the text is not padded.
+    expect(asObject.nodes[2]?.["by_name"]).toStrictEqual({
+      b: "2",
+      c: "0.1",
     })
   })
 })
