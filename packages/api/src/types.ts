@@ -2,6 +2,7 @@ import type { JWTPayload, Permission, ResolvedIdentity } from "@lakeql/config"
 import type {
   DataSourceReadStrategy,
   DataSourceWriteStrategy,
+  DecimalValue,
 } from "@lakeql/datasource"
 import type { MergedScalars } from "@pothos/core"
 import type { createYoga } from "graphql-yoga"
@@ -86,6 +87,10 @@ export interface UserScalars {
     UnsignedInt: {
       Output: number
       Input: number
+    }
+    Decimal: {
+      Output: string
+      Input: DecimalValue
     }
     JSONObject: {
       Output: Record<string, unknown>

@@ -21,7 +21,7 @@ import { hasReadPermission, hasWritePermission } from "./auth"
 import { BadUserInputError } from "./bad-user-input-error"
 import { createComparisonTypes } from "./comparison"
 import { throwFirstError } from "./helpers"
-import { BigIntScalar, UnsignedIntScalar } from "./scalars"
+import { BigIntScalar, DecimalScalar, UnsignedIntScalar } from "./scalars"
 import type {
   Context,
   PageInfoInterface,
@@ -82,6 +82,7 @@ builder.addScalarType("DateTime", DateTimeResolver, {})
 builder.addScalarType("JSONObject", JSONObjectResolver, {})
 builder.addScalarType("BigInt", BigIntScalar, {})
 builder.addScalarType("UnsignedInt", UnsignedIntScalar, {})
+builder.addScalarType("Decimal", DecimalScalar, {})
 builder.scalarType("File", {
   serialize: () => {
     throw new Error("Uploads can only be used as input types")
@@ -134,6 +135,7 @@ export const IntFieldComparison = comparisonTypes.Int
 export const BigIntFieldComparison = comparisonTypes.BigInt
 export const UnsignedIntFieldComparison = comparisonTypes.UnsignedInt
 export const FloatFieldComparison = comparisonTypes.Float
+export const DecimalFieldComparison = comparisonTypes.Decimal
 export const BooleanFieldComparison = comparisonTypes.Boolean
 export const DateFieldComparison = comparisonTypes.Date
 export const DateTimeFieldComparison = comparisonTypes.DateTime

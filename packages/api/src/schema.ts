@@ -50,6 +50,13 @@ export interface EndpointSourceBinding {
   dataSource: string
   /** Adapter the endpoint was generated for. */
   adapter: string
+  /**
+   * The largest `Decimal` precision of the endpoint, read from the
+   * `maxDecimalPrecision` export of its `config` module. Absent for an
+   * endpoint without a `Decimal` field and for one generated before the
+   * export existed; the startup check then skips the precision.
+   */
+  maxDecimalPrecision?: number
 }
 
 interface LoadedSchema {
@@ -77,6 +84,14 @@ function toSourceBinding(
   }
   if (typeof dataSource !== "string" || typeof adapter !== "string") {
     return undefined
+  }
+  const { maxDecimalPrecision } = module as { maxDecimalPrecision?: unknown }
+  if (
+    typeof maxDecimalPrecision === "number" &&
+    Number.isInteger(maxDecimalPrecision) &&
+    maxDecimalPrecision > 0
+  ) {
+    return { configPath, dataSource, adapter, maxDecimalPrecision }
   }
   return { configPath, dataSource, adapter }
 }

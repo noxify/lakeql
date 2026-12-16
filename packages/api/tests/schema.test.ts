@@ -108,4 +108,21 @@ describe(loadEndpointSources, () => {
       },
     ])
   })
+
+  it("reads maxDecimalPrecision when it is a positive integer", async () => {
+    await writeModule("schemas/a/query-schema.mjs", "export {}\n")
+    await writeModule(
+      "schemas/a/config.mjs",
+      'export const sourceConfig = { dataSource: "w", adapter: "trino" }\nexport const maxDecimalPrecision = 38\n'
+    )
+    await writeModule("schemas/b/query-schema.mjs", "export {}\n")
+    await writeModule(
+      "schemas/b/config.mjs",
+      'export const sourceConfig = { dataSource: "w", adapter: "trino" }\nexport const maxDecimalPrecision = "38"\n'
+    )
+    const sources = await loadEndpointSources({ schemaPath: dir })
+    expect(
+      sources.map((source) => source.maxDecimalPrecision).toSorted()
+    ).toStrictEqual([38, undefined])
+  })
 })

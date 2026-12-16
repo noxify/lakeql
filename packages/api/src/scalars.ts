@@ -1,13 +1,16 @@
 /**
- * The integer scalars `BigInt` and `UnsignedInt`.
+ * The integer scalars `BigInt` and `UnsignedInt`, and the exact `Decimal`
+ * scalar.
  *
  * `BigInt` carries integers of any width as text, so a JSON client never
- * rounds them. `UnsignedInt` is a JSON number from 0 to 2^53-1. Both parse
- * their input strictly: nothing is read with `parseInt`, a fraction or a
+ * rounds them. `UnsignedInt` is a JSON number from 0 to 2^53-1. `Decimal`
+ * carries a fixed-point number as text with the scale of its column. All
+ * parse their input strictly: nothing is read with `parseInt`, a fraction or a
  * trailing character is an error, and no value is rounded.
  *
  * @module
  */
+import { DecimalValue } from "@lakeql/datasource"
 import { GraphQLError, GraphQLScalarType, Kind } from "graphql"
 import type { ValueNode } from "graphql"
 /** An optional minus and decimal digits only. */
@@ -132,4 +135,102 @@ export const UnsignedIntScalar = new GraphQLScalarType<number, number>({
   serialize: parseUnsignedIntValue,
   parseValue: parseUnsignedIntValue,
   parseLiteral: parseUnsignedIntLiteral,
+})
+/** Decimal text: an optional minus, digits, and an optional fraction. */
+const DECIMAL_TEXT = /^-?\d+(?:\.\d+)?$/u
+/** The most significant digits a variable number may have (a double keeps about 15). */
+const MAX_NUMBER_DIGITS = 15
+/**
+ * Parses decimal text exactly. The message never contains the text.
+ *
+ * @param text - The text to parse.
+ * @param nodes - The literal node, when the text comes from a literal.
+ * @returns The value.
+ * @throws {GraphQLError} When the text is not decimal text of at most 76 digits.
+ */
+function parseDecimalText(text: string, nodes?: ValueNode): DecimalValue {
+  const value = DecimalValue.tryParse(text)
+  if (value === undefined) {
+    throw new GraphQLError(
+      "Decimal cannot represent this value: send digits with an optional minus sign and an optional fraction, without an exponent, at most 76 digits.",
+      nodes === undefined ? undefined : { nodes }
+    )
+  }
+  return value
+}
+/** Counts the significant digits of a plain number text (no leading zeros). */
+function significantDigits(text: string): number {
+  return text.replaceAll(/[-.]/gu, "").replace(/^0+/u, "").length
+}
+/**
+ * Reads a variable value for `Decimal`: a string, or a number without
+ * exponent and with at most 15 significant digits. A longer number has
+ * already been rounded by the client, so it is rejected with a hint to send a
+ * string.
+ */
+function parseDecimalValue(value: unknown): DecimalValue {
+  if (typeof value === "string") {
+    return parseDecimalText(value)
+  }
+  if (typeof value === "number") {
+    const text = String(value)
+    if (
+      !Number.isFinite(value) ||
+      text.includes("e") ||
+      significantDigits(text) > MAX_NUMBER_DIGITS
+    ) {
+      throw new GraphQLError(
+        "Decimal cannot represent this number exactly: send the value as a string."
+      )
+    }
+    return parseDecimalText(text)
+  }
+  throw new GraphQLError(
+    "Decimal cannot represent a value that is not a string or a number."
+  )
+}
+/**
+ * Reads a literal for `Decimal`: an `IntValue`, a `FloatValue` without
+ * exponent, or a `StringValue`, each by its exact source text.
+ */
+function parseDecimalLiteral(ast: ValueNode): DecimalValue {
+  if (ast.kind === Kind.FLOAT && /e/iu.test(ast.value)) {
+    throw new GraphQLError(
+      "Decimal cannot represent a number with an exponent: send the value as a string without an exponent.",
+      { nodes: ast }
+    )
+  }
+  if (
+    ast.kind === Kind.INT ||
+    ast.kind === Kind.FLOAT ||
+    ast.kind === Kind.STRING
+  ) {
+    return parseDecimalText(ast.value, ast)
+  }
+  throw new GraphQLError(
+    "Decimal cannot represent a value that is not a number or a string.",
+    { nodes: ast }
+  )
+}
+/**
+ * Formats a resolver value as the text `Decimal` sends. The response
+ * transformer has already checked and padded the text; this only accepts that
+ * form. A number or `bigint` is an error, never a guess.
+ */
+function serializeDecimal(value: unknown): string {
+  if (typeof value === "string" && DECIMAL_TEXT.test(value)) {
+    return value
+  }
+  throw new GraphQLError(
+    "Decimal cannot represent a resolver value that is not decimal text."
+  )
+}
+/** The `Decimal` scalar: output as text with the scale of the column, input a `DecimalValue`. */
+export const DecimalScalar = new GraphQLScalarType<DecimalValue, string>({
+  name: "Decimal",
+  description:
+    "An exact decimal number. It is sent as a string with the scale of the column, so no client rounds it. Input is a string, an integer or float literal, or a number without exponent and with at most 15 significant digits.",
+  serialize: serializeDecimal,
+  parseValue: parseDecimalValue,
+  parseLiteral: parseDecimalLiteral,
 })

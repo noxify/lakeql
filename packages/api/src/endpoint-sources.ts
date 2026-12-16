@@ -71,10 +71,18 @@ export function findEndpointSourceIssues(
 ): EndpointSourceIssue[] {
   const issues: EndpointSourceIssue[] = []
 
-  for (const { configPath, dataSource, adapter } of sources) {
+  for (const {
+    configPath,
+    dataSource,
+    adapter,
+    maxDecimalPrecision,
+  } of sources) {
     let configuredAdapter: string
+    let maxPrecision: number | undefined
     try {
-      configuredAdapter = runtime.getDataSource(dataSource).adapter
+      const source = runtime.getDataSource(dataSource)
+      configuredAdapter = source.adapter
+      maxPrecision = source.capabilities?.decimal?.maxPrecision
     } catch (error) {
       if (error instanceof UnknownDataSourceError) {
         issues.push({ configPath, dataSource, reason: error.message })
@@ -90,6 +98,21 @@ export function findEndpointSourceIssues(
         reason:
           `generated for adapter "${adapter}", but data source "${dataSource}" ` +
           `uses adapter "${configuredAdapter}"`,
+      })
+      continue
+    }
+    if (
+      maxDecimalPrecision !== undefined &&
+      maxPrecision !== undefined &&
+      maxDecimalPrecision > maxPrecision
+    ) {
+      issues.push({
+        configPath,
+        dataSource,
+        reason:
+          `uses Decimal precision ${maxDecimalPrecision}, but data source "${dataSource}" ` +
+          `(adapter "${configuredAdapter}") supports at most ${maxPrecision} digits. ` +
+          `Lower options.precision of the field, or change the field to Float.`,
       })
     }
   }

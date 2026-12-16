@@ -9,14 +9,17 @@ import {
 } from "../src/endpoint-sources"
 
 /** A runtime stub whose data sources map name → adapter. */
-function runtimeWith(adapters: Record<string, string>) {
+function runtimeWith(
+  adapters: Record<string, string>,
+  capabilities: Record<string, unknown> = {}
+) {
   return {
     getDataSource(name: string): DataSource {
       const adapter = adapters[name]
       if (adapter === undefined) {
         throw new UnknownDataSourceError(name, Object.keys(adapters))
       }
-      return { adapter } as unknown as DataSource
+      return { adapter, capabilities } as unknown as DataSource
     },
   }
 }
@@ -77,6 +80,62 @@ describe(findEndpointSourceIssues, () => {
   })
 })
 
+const decimalBinding = (maxDecimalPrecision: number, adapter = "trino") => ({
+  ...binding("warehouse", adapter),
+  maxDecimalPrecision,
+})
+describe("decimal precision", () => {
+  it("reports a precision above the adapter limit, without a value", () => {
+    const [issue] = findEndpointSourceIssues(
+      [decimalBinding(50)],
+      runtimeWith({ warehouse: "trino" }, { decimal: { maxPrecision: 38 } })
+    )
+    expect(issue?.reason).toContain("Decimal precision 50")
+    expect(issue?.reason).toContain("at most 38 digits")
+  })
+
+  it("accepts a precision at the limit, and 50 on ClickHouse", () => {
+    expect(
+      findEndpointSourceIssues(
+        [decimalBinding(38)],
+        runtimeWith({ warehouse: "trino" }, { decimal: { maxPrecision: 38 } })
+      )
+    ).toStrictEqual([])
+    expect(
+      findEndpointSourceIssues(
+        [decimalBinding(50, "clickhouse")],
+        runtimeWith(
+          { warehouse: "clickhouse" },
+          { decimal: { maxPrecision: 76 } }
+        )
+      )
+    ).toStrictEqual([])
+  })
+
+  it("checks nothing without capabilities.decimal or without the export", () => {
+    expect(
+      findEndpointSourceIssues(
+        [decimalBinding(70)],
+        runtimeWith({ warehouse: "trino" })
+      )
+    ).toStrictEqual([])
+    expect(
+      findEndpointSourceIssues(
+        [binding("warehouse", "trino")],
+        runtimeWith({ warehouse: "trino" }, { decimal: { maxPrecision: 38 } })
+      )
+    ).toStrictEqual([])
+  })
+
+  it("reports only the adapter mismatch when both are wrong", () => {
+    const issues = findEndpointSourceIssues(
+      [decimalBinding(50)],
+      runtimeWith({ warehouse: "fabric" }, { decimal: { maxPrecision: 38 } })
+    )
+    expect(issues).toHaveLength(1)
+    expect(issues[0]?.reason).toContain("uses adapter")
+  })
+})
 describe(assertEndpointSources, () => {
   it("lists every failing endpoint in one error", () => {
     const runtime = runtimeWith({ warehouse: "fabric" })
