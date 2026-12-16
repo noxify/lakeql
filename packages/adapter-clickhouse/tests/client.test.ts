@@ -88,7 +88,7 @@ describe(createClickHouseClient, () => {
       join_use_nulls: 1,
       output_format_json_named_tuples_as_objects: 1,
       output_format_json_quote_64bit_integers: 0,
-      output_format_json_quote_decimals: 0,
+      output_format_json_quote_decimals: 1,
       prefer_column_name_to_alias: 1,
     })
     expect(options).not.toHaveProperty("request_timeout")

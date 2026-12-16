@@ -424,12 +424,16 @@ export const primitiveTypes = [
   "BigInt",
   "UnsignedInteger",
   "Float",
+  "Decimal",
   "Boolean",
   "Date",
   "DateTime",
 ] as const
 
 export type PrimitiveType = (typeof primitiveTypes)[number]
+
+/** The largest `precision` of a `Decimal` field (ClickHouse `Decimal256`). */
+export const MAX_DECIMAL_PRECISION = 76
 
 /**
  * The GraphQL forms of a map field: `"entries"` is a list of `{ key, value }`
@@ -489,6 +493,18 @@ export interface FieldOptions {
    * enabled mutation cannot have one.
    */
   mapFormat?: MapFormat
+  /**
+   * Number of digits of a `Decimal` field (1 to 76). Set together with
+   * `scale`. `lakeql pull` fills it from the column; it is required on every
+   * `Decimal` field of an endpoint with an enabled mutation, because the
+   * write path needs it.
+   */
+  precision?: number
+  /**
+   * Number of fraction digits of a `Decimal` field (0 up to `precision`). Set
+   * together with `precision`.
+   */
+  scale?: number
 }
 
 /**
@@ -515,11 +531,23 @@ export const fieldOptionsSchema: z.ZodType<FieldOptions> = z.object({
   // rejects it on every non-DateTime member instead (C12).
   autoFill: z.literal("write_timestamp").optional(),
   mapFormat: z.enum(mapFormats).optional(),
+  // Declared on the shared schema so the keys are never silently stripped;
+  // `reportDecimalOptionIssues` rejects them on every non-Decimal field.
+  precision: z.number().int().min(1).max(MAX_DECIMAL_PRECISION).optional(),
+  scale: z.number().int().min(0).max(MAX_DECIMAL_PRECISION).optional(),
 })
 
+/**
+ * One item type of an `Array` field.
+ */
 export interface ArrayItemDefinition {
   type: PrimitiveType | "Object"
   fields?: FieldDefinition[]
+  /**
+   * The `precision` and `scale` of `Decimal` items. Valid only when `type` is
+   * `"Decimal"`.
+   */
+  options?: { precision?: number; scale?: number }
 }
 
 export interface FieldDefinition {
@@ -631,6 +659,81 @@ function reportMapMutationIssues(
   }
 }
 
+/** Zod schema for the options of `Decimal` array items. */
+const decimalItemOptionsSchema = z.object({
+  precision: z.number().int().min(1).max(MAX_DECIMAL_PRECISION).optional(),
+  scale: z.number().int().min(0).max(MAX_DECIMAL_PRECISION).optional(),
+})
+
+/**
+ * Reports the `precision` and `scale` rules of one options object: valid only
+ * on a `Decimal`, both or neither, and `scale` not above `precision`.
+ */
+function reportDecimalParameterIssues(
+  options: { precision?: number; scale?: number } | undefined,
+  isDecimal: boolean,
+  label: string,
+  basePath: (string | number)[],
+  ctx: z.RefinementCtx
+): void {
+  if (options === undefined) {
+    return
+  }
+  const { precision, scale } = options
+  if (!isDecimal) {
+    for (const key of ["precision", "scale"] as const) {
+      if (options[key] !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: [...basePath, key],
+          message: `${label} cannot use ${key}. ${key} is only valid on a Decimal field.`,
+        })
+      }
+    }
+    return
+  }
+  if ((precision === undefined) !== (scale === undefined)) {
+    ctx.addIssue({
+      code: "custom",
+      path: basePath,
+      message: `${label} must set precision and scale together, or neither.`,
+    })
+    return
+  }
+  if (precision !== undefined && scale !== undefined && scale > precision) {
+    ctx.addIssue({
+      code: "custom",
+      path: [...basePath, "scale"],
+      message: `${label} has scale ${scale}, which is above its precision ${precision}.`,
+    })
+  }
+}
+
+/**
+ * Reports the `precision` and `scale` rules of a field and of its array items.
+ */
+function reportDecimalOptionIssues(
+  field: FieldDefinition,
+  ctx: z.RefinementCtx
+): void {
+  reportDecimalParameterIssues(
+    field.options,
+    field.type === "Decimal",
+    `Field "${field.name}" of type "${field.type}"`,
+    ["options"],
+    ctx
+  )
+  if (field.type === "Array" && field.items !== undefined) {
+    reportDecimalParameterIssues(
+      field.items.options,
+      field.items.type === "Decimal",
+      `The items of field "${field.name}" (type "${field.items.type}")`,
+      ["items", "options"],
+      ctx
+    )
+  }
+}
+
 /**
  * Zod schema for field definitions using a discriminated union on "type".
  * Supports recursive nesting via z.lazy for Object fields and Array items.
@@ -672,6 +775,11 @@ export const fieldDefinitionSchema: z.ZodType<FieldDefinition> = z
       }),
       z.object({
         ...fieldIdentity,
+        type: z.literal("Decimal"),
+        options: fieldOptionsSchema.optional(),
+      }),
+      z.object({
+        ...fieldIdentity,
         type: z.literal("Boolean"),
         options: fieldOptionsSchema.optional(),
       }),
@@ -695,7 +803,10 @@ export const fieldDefinitionSchema: z.ZodType<FieldDefinition> = z
         ...fieldIdentity,
         type: z.literal("Array"),
         items: z.union([
-          z.object({ type: z.enum(primitiveTypes) }),
+          z.object({
+            type: z.enum(primitiveTypes),
+            options: decimalItemOptionsSchema.optional(),
+          }),
           z.object({
             type: z.literal("Object"),
             fields: z.array(fieldDefinitionSchema).min(1),
@@ -707,6 +818,7 @@ export const fieldDefinitionSchema: z.ZodType<FieldDefinition> = z
   )
   .superRefine((field, ctx) => {
     reportMapFieldIssues(field, ctx)
+    reportDecimalOptionIssues(field, ctx)
 
     if (field.options?.autoFill === undefined) {
       return
@@ -799,6 +911,102 @@ function reportNestedAutoFill(
       )
     }
   }
+}
+
+/** The message of a `Decimal` that lacks its parameters under a mutation. */
+function decimalMutationMessage(name: string): string {
+  return `Decimal field "${name}" needs options.precision and options.scale because the endpoint has an enabled mutation. Run "lakeql pull" or set them.`
+}
+
+/**
+ * Reports every `Decimal` field and `Decimal` array item below `fields` that
+ * lacks `precision` and `scale`, when the endpoint has an enabled mutation:
+ * the write path (Parquet `DECIMAL`, Hive DDL) cannot guess them. Walks
+ * `Object` fields and array items at any depth. `readOnly` fields count,
+ * because they are part of the table. Map fields and their children are
+ * skipped: an enabled mutation with a map is already an error of its own.
+ */
+function reportDecimalMutationIssues(
+  fields: readonly FieldDefinition[],
+  basePath: (string | number)[],
+  ctx: z.RefinementCtx
+): void {
+  for (const [index, field] of fields.entries()) {
+    if (field.map === true) {
+      continue
+    }
+    const path = [...basePath, index]
+    if (
+      field.type === "Decimal" &&
+      (field.options?.precision === undefined ||
+        field.options.scale === undefined)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: [...path, "options"],
+        message: decimalMutationMessage(field.name),
+      })
+    }
+    if (field.type === "Object" && field.fields) {
+      reportDecimalMutationIssues(field.fields, [...path, "fields"], ctx)
+    }
+    if (field.type === "Array" && field.items !== undefined) {
+      if (
+        field.items.type === "Decimal" &&
+        (field.items.options?.precision === undefined ||
+          field.items.options.scale === undefined)
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: [...path, "items", "options"],
+          message: decimalMutationMessage(field.name),
+        })
+      }
+      if (field.items.fields) {
+        reportDecimalMutationIssues(
+          field.items.fields,
+          [...path, "items", "fields"],
+          ctx
+        )
+      }
+    }
+  }
+}
+
+/**
+ * Finds the largest `precision` of all `Decimal` fields and `Decimal` array
+ * items of an endpoint, at any depth, maps included. The generated `config`
+ * module exports it so the startup check can compare it with the data source.
+ *
+ * @param definition - The endpoint definition (only `fields` is read).
+ * @returns The largest precision, or `undefined` when the endpoint has no
+ *   `Decimal` field with a precision.
+ */
+export function maxDecimalPrecision(definition: {
+  fields: readonly FieldDefinition[]
+}): number | undefined {
+  let max: number | undefined
+  const visit = (fields: readonly FieldDefinition[]): void => {
+    for (const field of fields) {
+      const own =
+        field.type === "Decimal"
+          ? field.options?.precision
+          : field.items?.type === "Decimal"
+            ? field.items.options?.precision
+            : undefined
+      if (own !== undefined && (max === undefined || own > max)) {
+        max = own
+      }
+      if (field.fields) {
+        visit(field.fields)
+      }
+      if (field.items?.fields) {
+        visit(field.items.fields)
+      }
+    }
+  }
+  visit(definition.fields)
+  return max
 }
 
 /**
@@ -990,6 +1198,8 @@ export const endpointDefinitionSchema = z
     // (e) Map fields are read-only.
     if (definition.mutation !== undefined && definition.mutation !== false) {
       reportMapMutationIssues(definition.fields, ["fields"], ctx)
+      // (f) Decimal fields need precision and scale to be written.
+      reportDecimalMutationIssues(definition.fields, ["fields"], ctx)
     }
   })
 

@@ -407,7 +407,11 @@ async function explainTypeMismatch(
   target: Target,
   prepared: PreparedRows
 ): Promise<unknown> {
-  const nested = prepared.columns.filter((c) => c.type.kind !== "scalar")
+  // A decimal column is a leaf, like a scalar: only row and array can be the
+  // wrong nesting.
+  const nested = prepared.columns.filter(
+    (c) => c.type.kind === "row" || c.type.kind === "array"
+  )
   const trinoError =
     error instanceof TrinoQueryError
       ? error

@@ -31,6 +31,10 @@ describe("validation kinds per field type (task 13)", () => {
     expect(validationKindsForType("BigInt")).toStrictEqual([])
   })
 
+  it("offers no min or max for Decimal (the bounds are numbers)", () => {
+    expect(validationKindsForType("Decimal")).toStrictEqual([])
+  })
+
   it("offers no refinements for Boolean, Object, or Array", () => {
     expect(validationKindsForType("Boolean")).toStrictEqual([])
     expect(validationKindsForType("Object")).toStrictEqual([])

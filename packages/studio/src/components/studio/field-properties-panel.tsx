@@ -50,7 +50,15 @@ function normalizeOptions(options: FieldOptions): FieldOptions | undefined {
   const hasValidations =
     options.validations !== undefined && options.validations.length > 0
   const hasAutoFill = options.autoFill !== undefined
-  if (!hasRequired && !hasReadOnly && !hasValidations && !hasAutoFill) {
+  const hasDecimalParameters =
+    options.precision !== undefined || options.scale !== undefined
+  if (
+    !hasRequired &&
+    !hasReadOnly &&
+    !hasValidations &&
+    !hasAutoFill &&
+    !hasDecimalParameters
+  ) {
     return undefined
   }
   const next: FieldOptions = {}
@@ -65,6 +73,12 @@ function normalizeOptions(options: FieldOptions): FieldOptions | undefined {
   }
   if (hasAutoFill) {
     next.autoFill = options.autoFill
+  }
+  if (options.precision !== undefined) {
+    next.precision = options.precision
+  }
+  if (options.scale !== undefined) {
+    next.scale = options.scale
   }
   return next
 }
@@ -270,6 +284,72 @@ const ValidationsEditor = ({
   )
 }
 
+const parse = (text: string): number | undefined => {
+  const value = Number(text)
+  return text.trim() === "" || !Number.isFinite(value) ? undefined : value
+}
+const build = (
+  nextPrecision: number | undefined,
+  nextScale: number | undefined
+): { precision?: number; scale?: number } => ({
+  ...(nextPrecision === undefined ? {} : { precision: nextPrecision }),
+  ...(nextScale === undefined ? {} : { scale: nextScale }),
+})
+/**
+ * The `precision` and `scale` inputs of a `Decimal` field or of the `Decimal`
+ * items of an array. An empty input clears its value. The rules (both or
+ * neither, `scale` not above `precision`, 1 to 76 digits) come from the shared
+ * schema and show up as the field's validation issues.
+ */
+const DecimalParametersInputs = ({
+  precision,
+  scale,
+  onChange,
+}: {
+  precision: number | undefined
+  scale: number | undefined
+  onChange: (next: { precision?: number; scale?: number }) => void
+}) => {
+  const precisionId = useId()
+  const scaleId = useId()
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <div className="grid gap-1.5">
+        <Label htmlFor={precisionId}>Precision</Label>
+        <Input
+          id={precisionId}
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={76}
+          step={1}
+          value={precision ?? ""}
+          onChange={(event) =>
+            onChange(build(parse(event.target.value), scale))
+          }
+        />
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor={scaleId}>Scale</Label>
+        <Input
+          id={scaleId}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={76}
+          step={1}
+          value={scale ?? ""}
+          onChange={(event) =>
+            onChange(build(precision, parse(event.target.value)))
+          }
+        />
+      </div>
+      <span className="text-muted-foreground col-span-2 text-xs">
+        Digits and fraction digits of the column. Required to write the field.
+      </span>
+    </div>
+  )
+}
 /**
  * A labeled option toggle (`required` / `readOnly`).
  */
@@ -522,6 +602,36 @@ export const FieldPropertiesPanel = () => {
         />
       </div>
 
+      {field.type === "Decimal" && (
+        <DecimalParametersInputs
+          precision={options.precision}
+          scale={options.scale}
+          onChange={(next) =>
+            editor.setFieldOptions(
+              path,
+              normalizeOptions({
+                ...options,
+                precision: next.precision,
+                scale: next.scale,
+              })
+            )
+          }
+        />
+      )}
+      {field.type === "Array" && field.items?.type === "Decimal" && (
+        <DecimalParametersInputs
+          precision={field.items.options?.precision}
+          scale={field.items.options?.scale}
+          onChange={(next) =>
+            editor.setArrayItemOptions(
+              path,
+              next.precision === undefined && next.scale === undefined
+                ? undefined
+                : next
+            )
+          }
+        />
+      )}
       <ValidationsEditor field={field} path={path} />
     </div>
   )

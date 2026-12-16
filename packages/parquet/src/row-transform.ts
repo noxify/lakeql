@@ -1,4 +1,8 @@
-import { DataSourceValidationError } from "@lakeql/datasource"
+import {
+  DataSourceValidationError,
+  DecimalValue,
+  fitDecimal,
+} from "@lakeql/datasource"
 
 import type { JsonSchema } from "./converter"
 import { parseISODate } from "./iso-date"
@@ -33,6 +37,9 @@ function ownValue(record: Record<string, unknown>, key: string): unknown {
  *   offset is read as UTC
  * - `Date` in a `format: "date"` string column → `YYYY-MM-DD` in UTC
  * - a string with a lone surrogate is rejected
+ * - `decimal` string → the unscaled `bigint` of the value (digits without the
+ *   point, up to the scale); accepts a `DecimalValue` or decimal text, never a
+ *   number, and rejects more fraction or integer digits than the column holds
  * - `integer` → `BigInt`; accepts a safe integer, a `bigint` or a decimal
  *   integer string (`-?\d+`), nothing else, and only within -2^63 to 2^63-1
  * - `object` → recursively coerced record; accepts a plain object only
@@ -132,6 +139,9 @@ function coerceString(
     }
     return date
   }
+  if (schema.format === "decimal") {
+    return coerceDecimal(value, schema, path)
+  }
   if (schema.format === "date" && value instanceof Date) {
     if (Number.isNaN(value.getTime())) {
       throw invalidValue(path, "a valid date")
@@ -142,6 +152,41 @@ function coerceString(
     throw invalidValue(path, "text without a lone surrogate")
   }
   return value
+}
+/**
+ * Coerces a value of a decimal column to the unscaled `bigint` of its Parquet
+ * `DECIMAL`: the digits without the point, with zeros up to the scale. Only a
+ * `DecimalValue` or decimal text is accepted, never a number (it may already
+ * be rounded). Nothing is rounded: a value with more fraction digits or more
+ * integer digits than the column is an error.
+ */
+function coerceDecimal(
+  value: unknown,
+  schema: JsonSchema,
+  path: readonly string[]
+): bigint {
+  const { precision, scale } = schema
+  if (precision === undefined || scale === undefined) {
+    throw invalidValue(path, "a decimal column with precision and scale")
+  }
+  if (typeof value !== "string" && !DecimalValue.is(value)) {
+    throw invalidValue(path, "a decimal as text")
+  }
+  const fit = fitDecimal(value, precision, scale)
+  if (fit.ok) {
+    return fit.unscaled
+  }
+  switch (fit.reason) {
+    case "scale": {
+      throw invalidValue(path, `at most ${scale} fractional digits`)
+    }
+    case "precision": {
+      throw invalidValue(path, `at most ${precision - scale} integer digits`)
+    }
+    default: {
+      throw invalidValue(path, "a decimal as text")
+    }
+  }
 }
 /** Whether `value` has no lone surrogate. */
 function isWellFormed(value: string): boolean {

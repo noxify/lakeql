@@ -8,9 +8,13 @@ import { trinoTypeMapper } from "../src/type-mapper"
 const parse = (type: string): ParsedColumnType =>
   trinoTypeMapper.parseColumnType(type)
 
-const leaf = (type: PrimitiveType): ParsedColumnType => ({
+const leaf = (
+  type: PrimitiveType,
+  parameters?: { precision: number; scale: number }
+): ParsedColumnType => ({
   kind: "primitive",
   type,
+  ...parameters,
 })
 
 const unreadable = (sourceType: string): ParsedColumnType => ({
@@ -38,15 +42,13 @@ describe("Trino type parser: leaves", () => {
     ["tinyint", "Integer"],
     ["double", "Float"],
     ["real", "Float"],
-    ["decimal", "Float"],
-    ["numeric", "Float"],
+    ["decimal", "Decimal"],
+    ["numeric", "Decimal"],
     ["boolean", "Boolean"],
     ["date", "Date"],
     ["timestamp", "DateTime"],
     ["timestamp with time zone", "DateTime"],
     ["varchar(255)", "String"],
-    ["decimal(10,2)", "Float"],
-    ["decimal(10, 2)", "Float"],
     ["timestamp(3)", "DateTime"],
     ["timestamp(3) with time zone", "DateTime"],
     ["VARCHAR", "String"],
@@ -56,7 +58,12 @@ describe("Trino type parser: leaves", () => {
   ] as [string, PrimitiveType][])(
     "reads %s as the leaf %s",
     (type, expected) => {
-      expect(parse(type)).toStrictEqual(leaf(expected))
+      expect(parse(type)).toStrictEqual(
+        leaf(
+          expected,
+          expected === "Decimal" ? { precision: 38, scale: 0 } : undefined
+        )
+      )
     }
   )
 
@@ -68,6 +75,32 @@ describe("Trino type parser: leaves", () => {
   )
 })
 
+describe("Trino type parser: decimals", () => {
+  it.each([
+    ["decimal(10,2)", { precision: 10, scale: 2 }],
+    ["decimal(10, 2)", { precision: 10, scale: 2 }],
+    ["numeric(38, 10)", { precision: 38, scale: 10 }],
+    ["decimal(5)", { precision: 5, scale: 0 }],
+    ["decimal", { precision: 38, scale: 0 }],
+  ])("reads %s with its precision and scale", (type, parameters) => {
+    expect(parse(type)).toStrictEqual(leaf("Decimal", parameters))
+  })
+
+  it("keeps the parameters in maps and rows", () => {
+    expect(parse("map(varchar(1), decimal(5, 1))")).toStrictEqual({
+      kind: "map",
+      key: leaf("String"),
+      value: leaf("Decimal", { precision: 5, scale: 1 }),
+    })
+    expect(parse("row(price decimal(10, 2))")).toStrictEqual(
+      row(["price", leaf("Decimal", { precision: 10, scale: 2 })])
+    )
+  })
+
+  it("keeps a leaf without parameters when they are not readable", () => {
+    expect(parse("decimal(99, 2)")).toStrictEqual(leaf("Decimal"))
+  })
+})
 describe("Trino type parser: containers", () => {
   it("reads array(varchar)", () => {
     expect(parse("array(varchar)")).toStrictEqual({
@@ -79,7 +112,7 @@ describe("Trino type parser: containers", () => {
   it("reads parameterised array items whole", () => {
     expect(parse("array(decimal(10, 2))")).toStrictEqual({
       kind: "array",
-      item: leaf("Float"),
+      item: leaf("Decimal", { precision: 10, scale: 2 }),
     })
     expect(parse("array(timestamp(3) with time zone)")).toStrictEqual({
       kind: "array",

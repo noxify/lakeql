@@ -19,6 +19,9 @@ export function renderColumnType(node: ColumnTypeNode): string {
     case "scalar": {
       return renderScalar(node.name)
     }
+    case "decimal": {
+      return renderDecimalType(node.precision, node.scale)
+    }
     case "array": {
       return `ARRAY(${renderColumnType(node.item)})`
     }
@@ -40,6 +43,31 @@ export function renderColumnType(node: ColumnTypeNode): string {
   }
 }
 
+/** The largest precision of a Hive `DECIMAL`. */
+const MAX_HIVE_DECIMAL_PRECISION = 38
+/**
+ * Renders `DECIMAL(p, s)`. Both numbers are checked, because they end up in
+ * the statement text.
+ */
+function renderDecimalType(precision: number, scale: number): string {
+  if (precision > MAX_HIVE_DECIMAL_PRECISION) {
+    throw new Error(
+      `DECIMAL precision must be at most ${MAX_HIVE_DECIMAL_PRECISION} for a Hive table`
+    )
+  }
+  if (
+    !Number.isInteger(precision) ||
+    !Number.isInteger(scale) ||
+    precision < 1 ||
+    scale < 0 ||
+    scale > precision
+  ) {
+    throw new Error(
+      "DECIMAL needs an integer precision and scale, with 0 <= scale <= precision"
+    )
+  }
+  return `DECIMAL(${precision}, ${scale})`
+}
 /** Renders one scalar of the closed set. */
 function renderScalar(
   name: Extract<ColumnTypeNode, { kind: "scalar" }>["name"]
@@ -158,7 +186,8 @@ function assertNoCaseCollision(
 /** Walks a type tree; `path` holds the names from the top-level column down. */
 function visit(node: ColumnTypeNode, path: readonly string[]): void {
   switch (node.kind) {
-    case "scalar": {
+    case "scalar":
+    case "decimal": {
       return
     }
     case "array": {

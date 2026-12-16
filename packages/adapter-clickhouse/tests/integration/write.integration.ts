@@ -1,6 +1,6 @@
 // oxlint-disable vitest/no-conditional-in-test, vitest/max-expects, vitest/require-hook, no-restricted-properties -- manual tests against a local server
 import { createClient } from "@clickhouse/client"
-import { AuthenticationError } from "@lakeql/datasource"
+import { AuthenticationError, DecimalValue } from "@lakeql/datasource"
 import type { DataSourceWriteConfig } from "@lakeql/datasource"
 import { afterAll, describe, expect, it } from "vitest"
 
@@ -173,6 +173,94 @@ describe.skipIf(!ENABLED)("ClickHouse write integration", () => {
     ])
   })
 
+  it("creates Decimal columns from a decimal schema and writes exact values", async () => {
+    const ds = open()
+    const table = tableName("decimal")
+    await writer(ds, { autoCreateTable: true, orderBy: ["order_id"] }).write({
+      records: [
+        {
+          order_id: 1,
+          price: DecimalValue.parse("12.50"),
+          wide: "12345678901234567890.1234567891",
+          prices: ["1.5", DecimalValue.parse("0.25")],
+        },
+        { order_id: 2, price: "-0.05", wide: 7n, prices: [] },
+        { order_id: 3, price: null, wide: null, prices: [] },
+      ],
+      schema: {
+        properties: {
+          order_id: { type: "integer" },
+          price: { type: "string", format: "decimal", precision: 10, scale: 2 },
+          wide: { type: "string", format: "decimal", precision: 38, scale: 10 },
+          prices: {
+            type: "array",
+            items: {
+              type: "string",
+              format: "decimal",
+              precision: 10,
+              scale: 2,
+            },
+          },
+        },
+      },
+      config: { table: target(table), loadStrategy: "append" },
+    })
+    const columns = await ds.columns("clickhouse", SCRATCH, table)
+    expect(columns.map((column) => column.type)).toStrictEqual([
+      "Int64",
+      "Nullable(Decimal(10, 2))",
+      "Nullable(Decimal(38, 10))",
+      "Array(Nullable(Decimal(10, 2)))",
+    ])
+    const result = await rows(
+      ds,
+      table,
+      "toString(price) AS price, toString(wide) AS wide, arrayMap(x -> toString(x), prices) AS prices"
+    )
+    expect(result).toStrictEqual([
+      {
+        price: "12.5",
+        wide: "12345678901234567890.1234567891",
+        prices: ["1.5", "0.25"],
+      },
+      { price: "-0.05", wide: "7", prices: [] },
+      { price: null, wide: null, prices: [] },
+    ])
+  })
+  it("rejects a decimal with more fraction digits than the column before the insert", async () => {
+    const ds = open()
+    const table = tableName("decimal_scale")
+    const raw = createClient({
+      url: URL_ENV,
+      username: USER,
+      password: PASSWORD,
+    })
+    try {
+      await raw.command({
+        query: `CREATE TABLE "${SCRATCH}"."${table}" (order_id UInt32, price Decimal(10, 2)) ENGINE = MergeTree ORDER BY order_id`,
+      })
+    } finally {
+      await raw.close()
+    }
+    await expect(
+      writer(ds).write({
+        records: [{ order_id: 1, price: DecimalValue.parse("1.505") }],
+        schema: {
+          properties: {
+            order_id: { type: "integer", format: "uint", minimum: 0 },
+            price: {
+              type: "string",
+              format: "decimal",
+              precision: 10,
+              scale: 2,
+            },
+          },
+        },
+        config: { table: target(table), loadStrategy: "append" },
+      })
+    ).rejects.toThrow(/more fractional digits/u)
+    expect(await rows(ds, table, "count() AS n", "n")).toStrictEqual([{ n: 0 }])
+  })
   it("appends with synchronous inserts", async () => {
     const ds = open()
     const table = tableName("sync")

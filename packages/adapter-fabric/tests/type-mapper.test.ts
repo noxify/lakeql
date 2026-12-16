@@ -32,10 +32,10 @@ describe("Fabric type mapper", () => {
       ["tinyint", "Integer"],
       ["float", "Float"],
       ["real", "Float"],
-      ["decimal", "Float"],
-      ["numeric", "Float"],
-      ["money", "Float"],
-      ["smallmoney", "Float"],
+      ["decimal", "Decimal"],
+      ["numeric", "Decimal"],
+      ["money", "Decimal"],
+      ["smallmoney", "Decimal"],
       ["bit", "Boolean"],
       ["date", "Date"],
       ["datetime", "DateTime"],
@@ -49,7 +49,7 @@ describe("Fabric type mapper", () => {
 
     it("strips type parameters", () => {
       expect(leaf("nvarchar(255)")).toBe("String")
-      expect(leaf("decimal(18,4)")).toBe("Float")
+      expect(leaf("decimal(18,4)")).toBe("Decimal")
       expect(leaf("datetime2(7)")).toBe("DateTime")
     })
 
@@ -61,6 +61,29 @@ describe("Fabric type mapper", () => {
     it("falls back to String for unknown types", () => {
       expect(leaf("geography")).toBe("String")
       expect(leaf("")).toBe("String")
+    })
+  })
+
+  describe("decimal parameters (not checked against a real Fabric)", () => {
+    it.each([
+      ["decimal(18,2)", { precision: 18, scale: 2 }],
+      ["numeric(38, 10)", { precision: 38, scale: 10 }],
+      ["money", { precision: 19, scale: 4 }],
+      ["smallmoney", { precision: 10, scale: 4 }],
+      ["MONEY", { precision: 19, scale: 4 }],
+    ])("reads %s with its precision and scale", (type, parameters) => {
+      expect(mapper.parseColumnType(type)).toStrictEqual({
+        kind: "primitive",
+        type: "Decimal",
+        ...parameters,
+      })
+    })
+
+    it("keeps a bare decimal without parameters", () => {
+      expect(mapper.parseColumnType("decimal")).toStrictEqual({
+        kind: "primitive",
+        type: "Decimal",
+      })
     })
   })
 

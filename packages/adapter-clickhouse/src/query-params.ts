@@ -1,4 +1,4 @@
-import { DataSourceValidationError } from "@lakeql/datasource"
+import { DataSourceValidationError, DecimalValue } from "@lakeql/datasource"
 
 /**
  * Maximum number of query parameters in one request. ClickHouse accepted 998
@@ -32,8 +32,8 @@ function formatDate(value: Date, index: number): string {
  * ClickHouse client. The parameter at 1-based position `n` becomes `p<n>`,
  * matching the `{p<n>:Type}` placeholders of the query compiler.
  *
- * `Date` values are sent as `YYYY-MM-DD hh:mm:ss.fff` in UTC and `bigint`
- * values as decimal strings.
+ * `Date` values are sent as `YYYY-MM-DD hh:mm:ss.fff` in UTC, `bigint`
+ * values as decimal strings and `DecimalValue` values as their text.
  *
  * @param parameters - Positional parameters of the compiled query.
  * @returns The named parameters, empty when there are none.
@@ -61,6 +61,8 @@ export function toNamedParams(
     const key = `p${index}`
     if (value instanceof Date) {
       named[key] = formatDate(value, index)
+    } else if (DecimalValue.is(value)) {
+      named[key] = value.text
     } else if (typeof value === "bigint") {
       named[key] = value.toString()
     } else if (typeof value === "string") {

@@ -44,6 +44,8 @@ export interface WriteColumn {
   type: WriteType
 }
 
+/** The largest precision of a ClickHouse `Decimal` (`Decimal256`). */
+const MAX_DECIMAL_PRECISION = 76
 const SCALAR_TYPES: Record<ScalarColumnType, WriteType> = {
   VARCHAR: { kind: "string", text: "String" },
   BIGINT: { kind: "int", text: "Int64", bits: 64, signed: true },
@@ -77,6 +79,28 @@ export function toWriteType(
     case "scalar": {
       const scalar = SCALAR_TYPES[node.name]
       return nullable ? { kind: "nullable", inner: scalar } : scalar
+    }
+    case "decimal": {
+      const { precision, scale } = node
+      if (
+        !Number.isInteger(precision) ||
+        !Number.isInteger(scale) ||
+        precision < 1 ||
+        precision > MAX_DECIMAL_PRECISION ||
+        scale < 0 ||
+        scale > precision
+      ) {
+        throw new Error(
+          `Decimal column type needs an integer precision from 1 to ${MAX_DECIMAL_PRECISION} and a scale from 0 to the precision`
+        )
+      }
+      const decimal: WriteType = {
+        kind: "decimal",
+        text: `Decimal(${precision}, ${scale})`,
+        precision,
+        scale,
+      }
+      return nullable ? { kind: "nullable", inner: decimal } : decimal
     }
     case "array": {
       return { kind: "array", item: toWriteType(node.item, true) }

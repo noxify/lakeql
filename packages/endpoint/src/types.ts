@@ -31,7 +31,13 @@ export type FieldInput = { name?: never; column?: string } & (
       type: "Array"
       /** Marks the field as a map; the items are `{ key, value }` objects. */
       map?: true
-      items: { type: PrimitiveType } | { type: "Object"; fields: FieldsInput }
+      items:
+        | {
+            type: PrimitiveType
+            /** The `precision` and `scale` of `Decimal` items. */
+            options?: { precision?: number; scale?: number }
+          }
+        | { type: "Object"; fields: FieldsInput }
       options?: FieldOptionsInput
     }
 )

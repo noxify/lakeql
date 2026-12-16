@@ -38,7 +38,7 @@ A field without any operator is no condition, and neither is a `null` on an oper
 
 ## Field Operators
 
-`FieldOptions` supports these operators. Comparison values are usually strings; a value keeps its JavaScript type on the way to the dialect (a `number` for `Int` and `UnsignedInt` filters, a `bigint` for `BigInt` filters); `is` / `isNot` take a boolean.
+`FieldOptions` supports these operators. Comparison values are usually strings; a value keeps its JavaScript type on the way to the dialect (a `number` for `Int` and `UnsignedInt` filters, a `bigint` for `BigInt` filters, a `DecimalValue` for `Decimal` filters); `is` / `isNot` take a boolean.
 
 | Operator | Meaning |
 | --- | --- |
@@ -76,6 +76,22 @@ A filter on a `BigInt` field carries a JavaScript `bigint`. The query builder pa
 | ClickHouse | a decimal string as `Int128`, `Int256` or `UInt256`, by the size of the value | -2^255 to 2^256-1, else a validation error |
 
 A `number` value (an `Int` or `UnsignedInt` filter) is a safe integer, so it is bound as it is, without a check or a cast. The check uses the range of the data source, not of the column: a value that fits `bigint` but not the column type is left to the data source.
+
+### Decimal Values
+
+A filter on a `Decimal` field carries a `DecimalValue` from `@lakeql/datasource`: validated decimal text with the precision and scale of its own digits (`12.50` is `(4, 2)`). The query builder passes it on unchanged, so a dialect recognizes it with `DecimalValue.is(value)`, like it recognizes a `bigint` with `typeof`. Each dialect binds it as text with a cast, never as a number, and checks its digit limit before the query runs:
+
+| Adapter | Binding | Limit |
+| --- | --- | --- |
+| Trino | `DECIMAL '<text>'` literal | 38 digits, else a validation error |
+| Fabric | the text, compared as `cast(@n as decimal(P,S))` | 38 digits, else a validation error |
+| ClickHouse | the text as `{pN:Decimal(P,S)}` | 76 digits |
+
+`P` and `S` come from the digits of the value, because ClickHouse cuts off fraction digits silently when the parameter type has a smaller scale. A custom dialect that binds query values must handle `DecimalValue`.
+
+### Decimal Columns as Text
+
+A `QueryDialect` may implement the optional `decimalToText(column, precision, scale)`. It returns an expression that selects a decimal column as exact text, for a driver that would deliver a JS number (T-SQL). When it is set, `generateQuery` selects every `Decimal` field, also a sort field that is not selected, under the alias `DECIMAL_TEXT_ALIAS_PREFIX + column` (`__lakeql_d_<column>`). A sort field keeps its raw column too, so `ORDER BY` stays numeric whatever the engine does with aliases. The response normalizer (`createCteResponseNormalizer` with `textAliasPrefix`) renames the alias back. A column name whose alias would be longer than 128 characters fails with a validation error. Trino and ClickHouse send decimals as text and do not implement it.
 
 ## Combining Conditions
 

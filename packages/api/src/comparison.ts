@@ -25,6 +25,7 @@ type ComparisonScalar = Extract<
   | "BigInt"
   | "UnsignedInt"
   | "Float"
+  | "Decimal"
   | "ID"
   | "Boolean"
   | "Date"
@@ -48,6 +49,7 @@ const COMPARISONS: Record<ComparisonScalar, AllowedOperators[]> = {
   BigInt: ["eq", "neq", "lt", "lte", "gt", "gte", "in", "notIn"],
   UnsignedInt: ["eq", "neq", "lt", "lte", "gt", "gte", "in", "notIn"],
   Float: ["eq", "neq", "lt", "lte", "gt", "gte", "in", "notIn"],
+  Decimal: ["eq", "neq", "lt", "lte", "gt", "gte", "in", "notIn"],
   ID: ["eq", "neq", "in", "notIn"],
   Boolean: ["is", "isNot"],
   Date: ["eq", "neq", "lt", "lte", "gt", "gte"],

@@ -161,6 +161,14 @@ export interface CteResponseNormalizerOptions {
    * dependency on either adapter's `sql-helpers`.
    */
   isPlainObject: (value: unknown) => boolean
+  /**
+   * Prefix of the alias under which the query selects a decimal column as text
+   * (the `DECIMAL_TEXT_ALIAS_PREFIX` of `@lakeql/query-builder`). When set, the
+   * normalizer copies every other key first, then each prefixed key under its
+   * name without the prefix. The text therefore replaces a raw column of the
+   * same name that the query kept for sorting.
+   */
+  textAliasPrefix?: string
 }
 
 /**
@@ -185,7 +193,10 @@ export function createCteResponseNormalizer(
     isPresentSentinel,
     acceptedSentinelDescription,
     isPlainObject,
+    textAliasPrefix,
   } = options
+  const isTextAlias = (key: string): boolean =>
+    textAliasPrefix !== undefined && key.startsWith(textAliasPrefix)
 
   return {
     adapterName,
@@ -228,24 +239,36 @@ export function createCteResponseNormalizer(
         }
 
         const output: Record<string, unknown> = {}
-
-        for (const key of Object.keys(row)) {
-          if (key === TOTAL_RECORDS_KEY || key === RECORD_PRESENT_KEY) {
-            continue
-          }
-
-          // Own-property definition: a column named `__proto__` must not hit
-          // the prototype setter.
+        // Own-property definition: a column named `__proto__` must not hit
+        // the prototype setter.
+        const define = (key: string, value: unknown): void => {
           Object.defineProperty(output, key, {
             configurable: true,
             enumerable: true,
-            value: dateColumns.has(key)
-              ? convertDateValue(row[key], key)
-              : row[key],
+            value,
             writable: true,
           })
         }
-
+        const keys = Object.keys(row)
+        for (const key of keys) {
+          if (
+            key === TOTAL_RECORDS_KEY ||
+            key === RECORD_PRESENT_KEY ||
+            isTextAlias(key)
+          ) {
+            continue
+          }
+          define(
+            key,
+            dateColumns.has(key) ? convertDateValue(row[key], key) : row[key]
+          )
+        }
+        // The decimal text replaces a raw column of the same name.
+        for (const key of keys) {
+          if (isTextAlias(key) && textAliasPrefix !== undefined) {
+            define(key.slice(textAliasPrefix.length), row[key])
+          }
+        }
         data.push(output as T)
       }
 

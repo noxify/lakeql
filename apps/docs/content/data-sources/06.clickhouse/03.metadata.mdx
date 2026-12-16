@@ -38,7 +38,8 @@ The adapter parses each `system.columns` type string into a type tree and maps t
 | `Int8` to `Int32`, `UInt8`, `UInt16` | `Integer` |
 | `UInt32` | `UnsignedInteger` |
 | `Int64`, `Int128`, `Int256`, `UInt64`, `UInt128`, `UInt256` | `BigInt` |
-| `Float32`, `Float64`, `Decimal*` | `Float` |
+| `Float32`, `Float64` | `Float` |
+| `Decimal(P, S)`, `Decimal(P)`, `Decimal32(S)`, `Decimal64(S)`, `Decimal128(S)`, `Decimal256(S)` | `Decimal` |
 | `Bool` | `Boolean` |
 | `Date`, `Date32` | `Date` |
 | `DateTime`, `DateTime64` | `DateTime` |
@@ -53,7 +54,7 @@ A scalar type that is not in the table also becomes `String`. The same is true f
 
 ### Numbers
 
-LakeQL maps integer widths to three types, and `Decimal` to `Float`:
+LakeQL maps integer widths to three types and every `Decimal` to the exact `Decimal` type:
 
 - **`Integer`** for `Int8` to `Int32`, `UInt8` and `UInt16`. They fit GraphQL `Int` (32 bits).
 - **`UnsignedInteger`** for `UInt32`. It reaches 4294967295, so it does not fit `Int`. It is served as the scalar `UnsignedInt`, a JSON number.
@@ -61,7 +62,9 @@ LakeQL maps integer widths to three types, and `Decimal` to `Float`:
 
 The adapter reads 64-bit and wider integers exactly. The server sends them as bare JSON numbers, and the adapter reads the source text of each number, so a value beyond +/-2^53 never rounds. An `Integer` field that receives such a value (an endpoint file that `pull` wrote before 3.0) fails with an error that names the field and points to `lakeql pull`.
 
-A filter value of a `BigInt` field is bound as `Int128`, or as `Int256` or `UInt256` when it is larger. A value beyond `UInt256` fails before the query runs. A `Decimal` value may round to double precision. GraphQL `Float` is a double, so the precision would be lost in the response anyway.
+A filter value of a `BigInt` field is bound as `Int128`, or as `Int256` or `UInt256` when it is larger. A value beyond `UInt256` fails before the query runs.
+
+`Decimal` fields stay exact. The adapter sets `output_format_json_quote_decimals`, so the server sends every decimal as a JSON string, also inside arrays and maps. ClickHouse trims trailing zeros (`Decimal(10, 2)` with `1.50` arrives as `"1.5"`, and `0.00` as `"0"`), so the response transformer fills the text up to the scale of the field (`"1.50"`, `"0.00"`). `pull` writes `options.precision` and `options.scale` from the type (`Decimal32(S)` is `(9, S)`, `Decimal64(S)` `(18, S)`, `Decimal128(S)` `(38, S)`, `Decimal256(S)` `(76, S)`). A filter value is bound as `{pN:Decimal(P,S)}` with the text of the value, where `P` and `S` come from its digits, so ClickHouse never cuts off a fraction digit. A `Float` field on a decimal column keeps working and turns the text into a number with `Number(text)`. An `Integer` field on a decimal column with a fraction fails with an error that points to `lakeql pull`.
 
 ### Dates
 

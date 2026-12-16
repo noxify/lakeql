@@ -13,6 +13,7 @@ For each scalar, the builder generates a comparison input type. It defines the o
 | `BigIntFieldComparison`      | `BigInt` columns      |
 | `UnsignedIntFieldComparison` | `UnsignedInt` columns |
 | `FloatFieldComparison`       | `Float` columns       |
+| `DecimalFieldComparison`     | `Decimal` columns     |
 | `BooleanFieldComparison`     | `Boolean` columns     |
 | `DateFieldComparison`        | `Date` columns        |
 | `DateTimeFieldComparison`    | `DateTime` columns    |
@@ -23,7 +24,7 @@ Each comparison type exposes only the operators that make sense for its scalar:
 | Scalar | Operators |
 | --- | --- |
 | `String` | `eq`, `neq`, `like`, `notLike`, `in`, `notIn` |
-| `Int`, `BigInt`, `UnsignedInt`, `Float` | `eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `in`, `notIn` |
+| `Int`, `BigInt`, `UnsignedInt`, `Float`, `Decimal` | `eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `in`, `notIn` |
 | `ID` | `eq`, `neq`, `in`, `notIn` |
 | `Date`, `DateTime` | `eq`, `neq`, `lt`, `lte`, `gt`, `gte` (no `in`/`notIn`) |
 | `Boolean` | `is`, `isNot` only |
@@ -35,3 +36,9 @@ So a `Date` filter has no `in`, and a `Boolean` filter uses `is`/`isNot` rather 
 A `BigIntFieldComparison` value uses the input rules of the [`BigInt` scalar](/docs/api/schema-builder/scalar-types#big-int): a literal, a string of digits or a number up to 2^53-1. The resolver and the query builder receive a JavaScript `bigint`, and each adapter binds it exactly. A value outside the integer range of the data source is rejected before the query runs, see [Filtering](/docs/packages/query-builder/filtering#big-int-values). An `UnsignedIntFieldComparison` value is a plain number.
 
 A client that used `IntFieldComparison` as the variable type for a column that is now `BigInt` must switch to `BigIntFieldComparison`.
+
+## Filter values of Decimal
+
+A `DecimalFieldComparison` value uses the input rules of the [`Decimal` scalar](/docs/api/schema-builder/scalar-types#decimal): a string, a literal, or a number without exponent and with at most 15 significant digits. The resolver and the query builder receive a `DecimalValue` from `@lakeql/datasource`, and each adapter binds it as text with a cast, never as a number: Trino renders `DECIMAL '<text>'`, Fabric binds the text and casts it to `decimal(P,S)`, and ClickHouse binds `{pN:Decimal(P,S)}`. `P` and `S` come from the digits of the value, so nothing is cut off. A value with more digits than the adapter handles (Trino and Fabric 38, ClickHouse 76) is rejected before the query runs.
+
+A client that used `FloatFieldComparison` as the variable type for a column that is now `Decimal` must switch to `DecimalFieldComparison`.

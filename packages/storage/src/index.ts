@@ -34,6 +34,7 @@ export type {
   WritePipelineConfig,
   WritePipelineInput,
   PartitionSegment,
+  PartitionColumnTypes,
 } from "./write-pipeline"
 // Canonical load-strategy union, re-exported from @lakeql/datasource so storage
 // consumers keep importing `LoadStrategy` from @lakeql/storage unchanged.

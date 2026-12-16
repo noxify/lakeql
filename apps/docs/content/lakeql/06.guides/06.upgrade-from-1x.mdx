@@ -110,6 +110,35 @@ Update your client code generator: map the scalar `BigInt` to `string` (or a bra
 
 Reading changed too. ClickHouse used to fail with an error for an integer beyond 2^53. It now returns the exact value. The Trino client used to round such a value without an error. It now returns it exactly, see [Changes in the Trino Client](#changes-in-the-trino-client).
 
+## Exact Decimals
+
+`decimal` and `numeric` columns of Trino, `decimal`, `numeric`, `money` and `smallmoney` of Fabric, and `Decimal`, `Decimal32` to `Decimal256` of ClickHouse were `Float`, so a value beyond about 15 digits was rounded without an error. A new field type `Decimal` keeps them exact. `double`, `real` and `float` stay `Float`. See [Decimal type](/docs/lakeql/endpoints/field-types#decimal-type).
+
+An endpoint file keeps `Float` until you run `lakeql pull` again. After `pull`, the affected fields change:
+
+- The field type in the schema changes from `Float` to `Decimal`, and `pull` writes `options.precision` and `options.scale` from the column. `Decimal` values are **strings** with the scale of the column in the response, for example `"price": "12.50"` instead of `12.5`. Read them with `Number(value)` when rounding is fine, or with a decimal library. Update your client code generator: map the scalar `Decimal` to `string` (or a branded string type).
+- The filter type changes from `FloatFieldComparison` to `DecimalFieldComparison`. Variable types in your queries must change with it. A filter value is a string, a literal, or a number without exponent and with at most 15 significant digits.
+- A mutation field takes `Decimal` instead of `Float`, with the same input rules. To write a `Decimal` field, `options.precision` and `options.scale` must be set (`pull` does it). The endpoint is rejected without them when it has an enabled mutation.
+- `min` and `max` on a field that is now `Decimal` are no longer valid. Remove them. The definition fails validation until you do.
+- A field that you set back to `Float` by hand keeps working: a decimal text becomes a number with `Number(text)`, and it rounds again. An `Integer` field on a decimal column that has fraction digits fails the read with an error that points to `lakeql pull`.
+- Startup checks the largest precision of an endpoint against its data source (Trino and Fabric 38 digits, ClickHouse 76) and fails with an `EndpointSourceError` when the endpoint needs more. An endpoint generated before this release has no precision to check and is skipped.
+
+<Warning title="Tables that LakeQL wrote">
+  Changing a field from `Float` to `Decimal` on a table that LakeQL writes is a
+  schema change of the table. The files and the Hive table hold `DOUBLE`, and
+  Hive does not read `DOUBLE` as `decimal`. Migrate the data or rebuild the
+  table. Partition directories of the column change too (`price=12.5` was
+  written for `Float`, `Decimal` writes `price=12.50`), so they are other
+  partitions.
+</Warning>
+
+Reading changed per adapter:
+
+- ClickHouse now sends decimals as JSON strings. This also reaches endpoint files that were not pulled again: a map in the `object` form (the ClickHouse default for maps) that holds `Decimal` values delivers text instead of numbers after the upgrade, without a `pull`. The text is the value the engine sends, not padded to the scale (`"1.5"`, not `"1.50"`), because the `object` form has no type information. Switch such a map to the `entries` form to get typed, padded values.
+- Fabric selects each `Decimal` column as text through a cast, so the SQL text of Fabric reads changes. A custom dialect can implement `decimalToText`. The Fabric path is not verified against a real Fabric yet.
+- `columns()` of the Fabric data source reports `decimal(18,2)` where it reported `decimal`.
+- Trino needs no change: it already sent decimals as strings.
+
 ## Changes in create-app
 
 create-app 2.0 rejects input that 1.x accepted. See [Input rules](/docs/lakeql/create-app/usage#input-rules).
@@ -157,4 +186,6 @@ These changes affect code that imports package exports directly. A generated pro
 - `runtime.close()` in `@lakeql/config` still throws `One or more data sources failed to close`, but its `cause` is an `AggregateError` with every close error instead of the first error. Read `cause.errors`.
 - `PartitionFieldError` in `@lakeql/storage` extends `DataSourceValidationError`, with the column as `field`.
 - In `@lakeql/trino-client`, `ClientTypeSignatureParameter` has the wire shape. `kind` is `TYPE`, `NAMED_TYPE` or `LONG`, and the payload is in `value`. `ClientNamedTypeSignature` describes a named row field.
+- `PrimitiveType` has a new value, `Decimal`. A type mapper maps exact fixed-point types to `Decimal` and can set `precision` and `scale` on the primitive leaf of `ParsedColumnType`. `EndpointFieldNode` carries them too. Code with an exhaustive `switch` over `PrimitiveType` needs a `Decimal` case. A custom query dialect that binds filter values must handle `DecimalValue` (`DecimalValue.is`) and can implement the optional `QueryDialect.decimalToText`. `DataSourceCapabilities.decimal` is optional, and `ColumnTypeNode` has the leaf `{ kind: "decimal", precision, scale }`: code that tests `type.kind !== "scalar"` to find nested columns must treat `decimal` as a leaf. `generateJsonSchema` and `fieldPrimitiveToJsonSchema` return `{ type: "string", format: "decimal" }` for decimals instead of `number`. The generated `config` module exports `maxDecimalPrecision` for an endpoint with a `Decimal` field.
+- The exported `generateCustomPartitionPath` and `groupRecordsByCustomPartition` of `@lakeql/storage` take an optional last parameter `partitionColumns`. Existing calls keep working, and without it a `DecimalValue` is rejected as `invalid_value`.
 - `PrimitiveType` has two new values, `BigInt` and `UnsignedInteger`. A type mapper maps source types that can exceed 2^53 to `BigInt`, and `UInt32`-like types to `UnsignedInteger`. Code with an exhaustive `switch` over `PrimitiveType` needs two new cases. A read path hands over an integer beyond +/-2^53 as a JavaScript `bigint`, and the response transformer converts it per field type.

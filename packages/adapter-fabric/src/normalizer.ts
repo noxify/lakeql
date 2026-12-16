@@ -9,6 +9,7 @@
  * @module
  */
 
+import { DECIMAL_TEXT_ALIAS_PREFIX } from "@lakeql/query-builder"
 import { createCteResponseNormalizer } from "@lakeql/response-transformer"
 import type { ResponseNormalizer } from "@lakeql/response-transformer"
 
@@ -26,4 +27,7 @@ export const fabricResponseNormalizer: ResponseNormalizer =
     isPresentSentinel: (value) => value === true || value === 1,
     acceptedSentinelDescription: "true/1",
     isPlainObject,
+    // A decimal column is selected as text under this alias (see the dialect's
+    // `decimalToText`); the normalizer renames it back.
+    textAliasPrefix: DECIMAL_TEXT_ALIAS_PREFIX,
   })

@@ -45,6 +45,18 @@ describe(generateModel, () => {
         },
       ],
       [
+        {
+          name: "fieldName",
+          type: "Decimal",
+          options: { precision: 10, scale: 2 },
+        },
+        {
+          graphqlTplType: "'Decimal'",
+          graphqlType: "Decimal",
+          interfaceType: "string",
+        },
+      ],
+      [
         { name: "fieldName", type: "BigInt" },
         {
           graphqlTplType: "'BigInt'",

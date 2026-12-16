@@ -364,3 +364,37 @@ describe("write method mapping", () => {
     expect(endpointDefinitionSchema.safeParse(round).success).toBeTruthy()
   })
 })
+describe("Decimal precision and scale in the mapping", () => {
+  const definition: EndpointDefinitionFormat = {
+    version: "2.0",
+    tableName: "t",
+    catalog: "c",
+    schema: "s",
+    fields: [
+      {
+        name: "price",
+        type: "Decimal",
+        options: { precision: 10, scale: 2 },
+      },
+      {
+        name: "prices",
+        type: "Array",
+        items: { type: "Decimal", options: { precision: 5, scale: 1 } },
+      },
+      { name: "open", type: "Decimal" },
+    ],
+    mutation: false,
+  }
+
+  it("round-trips field and item options through the editor state", () => {
+    expect(toDefinition(fromDefinition(definition))).toStrictEqual(definition)
+  })
+
+  it("is accepted by the endpoint schema", () => {
+    expect(
+      endpointDefinitionSchema.safeParse(
+        toDefinition(fromDefinition(definition))
+      ).success
+    ).toBeTruthy()
+  })
+})

@@ -185,6 +185,7 @@ describe("Conformance: Identity & Capabilities", () => {
         createTable: true,
         dropTable: true,
       },
+      decimal: { maxPrecision: 38 },
     })
   })
 })

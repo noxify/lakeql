@@ -5,11 +5,12 @@
  * The grammar reads `array(T)`, `row(name T, ...)` and `map(K, V)` by bracket
  * depth. Everything else is a leaf and keeps its exact text, so multi-word and
  * multi-parameter types (`timestamp(3) with time zone`, `decimal(10, 2)`)
- * stay whole for the leaf lookup.
+ * stay whole for the leaf lookup. A `decimal` leaf carries its precision and
+ * scale (`decimal` without parentheses is `(38, 0)`, the Trino default).
  *
  * @module
  */
-import { createTypeMapper } from "@lakeql/datasource"
+import { createTypeMapper, parseDecimalParameters } from "@lakeql/datasource"
 import type {
   ColumnTypeParser,
   LeafTypeMapper,
@@ -32,8 +33,8 @@ const TRINO_TO_PRIMITIVE: Record<string, PrimitiveType> = {
   tinyint: "Integer",
   double: "Float",
   real: "Float",
-  decimal: "Float",
-  numeric: "Float",
+  decimal: "Decimal",
+  numeric: "Decimal",
   boolean: "Boolean",
   date: "Date",
   timestamp: "DateTime",
@@ -184,7 +185,17 @@ function readType(
       }
       return { kind: "row", fields }
     }
-    return { kind: "primitive", type: toPrimitive(readLeaf()) }
+    const leaf = readLeaf()
+    const type = toPrimitive(leaf)
+    if (type !== "Decimal") {
+      return { kind: "primitive", type }
+    }
+    // `decimal` without parentheses is (38, 0) in Trino. Text whose
+    // parameters are not readable keeps the leaf without them.
+    const parameters = leaf.includes("(")
+      ? parseDecimalParameters(leaf)
+      : { precision: 38, scale: 0 }
+    return { kind: "primitive", type, ...parameters }
   }
   const type = read(0)
   skipSpaces()

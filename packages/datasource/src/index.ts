@@ -60,6 +60,13 @@ export type {
 // Runtime exports — column types from a JSON Schema
 export { jsonSchemaToColumns } from "./column-schema"
 export type { ColumnDefinition, ColumnSchema } from "./column-schema"
+// Runtime exports — exact decimals
+export {
+  DecimalValue,
+  fitDecimal,
+  parseDecimalParameters,
+} from "./decimal-value"
+export type { FitDecimalResult } from "./decimal-value"
 // Runtime exports — validation
 export { DEFAULT_MAX_PER_PAGE, validatePaging } from "./validation/paging"
 export type { ReadValidationConfig } from "./validation/paging"

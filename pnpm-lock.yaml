@@ -769,6 +769,9 @@ importers:
       '@lakeql/adapter-clickhouse':
         specifier: workspace:*
         version: link:../adapter-clickhouse
+      '@lakeql/adapter-fabric':
+        specifier: workspace:*
+        version: link:../adapter-fabric
       '@lakeql/adapter-trino':
         specifier: workspace:*
         version: link:../adapter-trino

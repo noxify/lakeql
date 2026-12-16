@@ -12,6 +12,7 @@ The builder registers these scalars in addition to GraphQL's built-ins (`Int`, `
 | `DateTime`    | Timestamp, backed by `graphql-scalars`' `DateTimeResolver`. |
 | `BigInt`      | Integer of any width. Output is a string of digits.         |
 | `UnsignedInt` | Integer from 0 to 2^53-1. Output is a JSON number.          |
+| `Decimal`     | Exact decimal number. Output is a string with the scale.    |
 | `File`        | Upload input scalar — usable only as an input type.         |
 
 Generated interfaces map column types to these scalars, so the GraphQL types match the underlying table. Date and timestamp columns surface as `Date` / `DateTime`. Clients get proper typing instead of raw strings.
@@ -29,6 +30,25 @@ Code generators map `BigInt` to `string`:
 ```ts
 // graphql-codegen config
 const config = { scalars: { BigInt: "string", UnsignedInt: "number" } }
+```
+
+## Decimal
+
+`Decimal` carries exact fixed-point numbers (Trino `decimal`, Fabric `decimal` and `money`, ClickHouse `Decimal`). It is a LakeQL scalar.
+
+- **Output:** always a string with the scale of the column, such as `"12.50"` or `"0.00"`. The response transformer fills up the scale, so a client never sees `"12.5"` for a scale 2. A number from the data source is an error, because it may already be rounded.
+- **Input:** a string (`"12.50"`), an integer or float literal (`12`, `12.50`), or a variable number without exponent and with at most 15 significant digits. The resolver receives a `DecimalValue` from `@lakeql/datasource`. A number with an exponent (`1.5e3`), a number with more than 15 significant digits, a `bigint` and any text that is not a plain decimal are rejected with an error that asks for a string. The message never contains the value.
+- No `console.warn` output and no change to `JSON` or `Number.prototype`.
+
+Code generators map `Decimal` to `string`. A branded type keeps plain strings out:
+
+```ts
+// graphql-codegen config
+const config = {
+  scalars: {
+    Decimal: "string", // or: "string & { readonly __brand: unique symbol }"
+  },
+}
 ```
 
 ## UnsignedInt

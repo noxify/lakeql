@@ -14,7 +14,8 @@ const primitives = [
   },
   {
     expected: {
-      type: "number",
+      format: "decimal",
+      type: "string",
     },
     type: "decimal(38,10)",
   },
@@ -118,7 +119,10 @@ describe("type normalization (native regex)", () => {
   // SQL type strings are normalized to their base type word before the switch.
   const normalizationCases = [
     { type: "timestamp(3)", expected: { format: "date-time", type: "string" } },
-    { type: "decimal(3,10)", expected: { type: "number" } },
+    {
+      type: "decimal(3,10)",
+      expected: { type: "string", format: "decimal" },
+    },
     { type: "varchar", expected: { type: "string" } },
     { type: "integer", expected: { type: "integer" } },
   ]

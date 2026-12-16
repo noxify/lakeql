@@ -84,6 +84,7 @@
   },
   "devDependencies": {
     "@lakeql/adapter-clickhouse": "workspace:*",
+    "@lakeql/adapter-fabric": "workspace:*",
     "@lakeql/adapter-trino": "workspace:*",
     "@lakeql/tsconfig": "workspace:*",
     "@lakeql/vitest-config": "workspace:*",

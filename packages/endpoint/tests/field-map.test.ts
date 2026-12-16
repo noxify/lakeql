@@ -249,3 +249,31 @@ describe("endpointFieldMap: map fields", () => {
     })
   })
 })
+describe("decimal fields in the field map", () => {
+  it("carries precision and scale on Decimal nodes only", () => {
+    const decimalDefinition = defineEndpoint({
+      ...base,
+      fields: {
+        id: { type: "Integer" },
+        price: { type: "Decimal", options: { precision: 10, scale: 2 } },
+        open: { type: "Decimal" },
+        prices: {
+          type: "Array",
+          items: { type: "Decimal", options: { precision: 5, scale: 1 } },
+        },
+      },
+    })
+    expect(endpointFieldMap(decimalDefinition)).toStrictEqual([
+      { name: "id", column: "id", type: "Integer" },
+      {
+        name: "price",
+        column: "price",
+        type: "Decimal",
+        precision: 10,
+        scale: 2,
+      },
+      { name: "open", column: "open", type: "Decimal" },
+      { name: "prices", column: "prices", type: "Array" },
+    ])
+  })
+})

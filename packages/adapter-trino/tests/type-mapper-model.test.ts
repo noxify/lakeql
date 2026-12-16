@@ -6,12 +6,21 @@ import { describe, expect, it } from "vitest"
 import { trinoTypeMapper } from "../src/type-mapper"
 
 type Node =
-  | { k: "p"; p: string; as: PrimitiveType }
+  | {
+      k: "p"
+      p: string
+      as: PrimitiveType
+      parameters?: { precision: number; scale: number }
+    }
   | { k: "a"; t: Node }
   | { k: "m"; key: Node; value: Node }
   | { k: "r"; f: { n: string; t: Node }[] }
 
-const primitives: [string, PrimitiveType][] = [
+const primitives: [
+  string,
+  PrimitiveType,
+  { precision: number; scale: number }?,
+][] = [
   ["varchar", "String"],
   ["integer", "Integer"],
   ["bigint", "BigInt"],
@@ -20,8 +29,9 @@ const primitives: [string, PrimitiveType][] = [
   ["double", "Float"],
   ["varchar(10)", "String"],
   ["char(3)", "String"],
-  ["decimal(10,2)", "Float"],
-  ["decimal(10, 2)", "Float"],
+  ["decimal(10,2)", "Decimal", { precision: 10, scale: 2 }],
+  ["decimal(10, 2)", "Decimal", { precision: 10, scale: 2 }],
+  ["decimal", "Decimal", { precision: 38, scale: 0 }],
   ["timestamp(3)", "DateTime"],
   ["timestamp(3) with time zone", "DateTime"],
   ["timestamp", "DateTime"],
@@ -37,9 +47,12 @@ const tree = fc.letrec<{ node: Node; arr: Node; map: Node; row: Node }>(
   (tie) => ({
     node: fc.oneof(
       { depthSize: "small" },
-      fc
-        .constantFrom(...primitives)
-        .map(([p, as]): Node => ({ k: "p", p, as })),
+      fc.constantFrom(...primitives).map(([p, as, parameters]): Node => ({
+        k: "p",
+        p,
+        as,
+        ...(parameters === undefined ? {} : { parameters }),
+      })),
       tie("arr"),
       tie("map"),
       tie("row")
@@ -81,7 +94,7 @@ const render = (n: Node): string => {
 const model = (n: Node): ParsedColumnType => {
   switch (n.k) {
     case "p": {
-      return { kind: "primitive", type: n.as }
+      return { kind: "primitive", type: n.as, ...n.parameters }
     }
     case "a": {
       return { kind: "array", item: model(n.t) }

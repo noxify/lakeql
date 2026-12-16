@@ -31,7 +31,6 @@ describe(columnsToDefinition, () => {
     ["integer", "Integer"],
     ["bigint", "BigInt"],
     ["double", "Float"],
-    ["decimal(10,2)", "Float"],
     ["boolean", "Boolean"],
     ["timestamp(3)", "DateTime"],
     ["date", "Date"],
@@ -40,6 +39,51 @@ describe(columnsToDefinition, () => {
     const parsedColumns: Record<string, JSONType> = { col: engineType }
     const result = columnsToDefinition({ ...baseOptions, parsedColumns })
     expect(result.fields).toStrictEqual([{ name: "col", type: expected }])
+  })
+
+  it.each([
+    ["decimal(10,2)", { precision: 10, scale: 2 }],
+    ["decimal(38, 0)", { precision: 38, scale: 0 }],
+    ["decimal", { precision: 38, scale: 0 }],
+  ])(
+    "maps %s to Decimal with its precision and scale",
+    (engineType, options) => {
+      const result = columnsToDefinition({
+        ...baseOptions,
+        parsedColumns: { col: engineType },
+      })
+      expect(result.fields).toStrictEqual([
+        { name: "col", type: "Decimal", options },
+      ])
+    }
+  )
+
+  it("maps decimal array items and row fields with their parameters", () => {
+    const result = columnsToDefinition({
+      ...baseOptions,
+      parsedColumns: {
+        prices: ["decimal(10,2)"],
+        box: { cost: "decimal(5,1)" },
+      },
+    })
+    expect(result.fields).toStrictEqual([
+      {
+        name: "prices",
+        type: "Array",
+        items: { type: "Decimal", options: { precision: 10, scale: 2 } },
+      },
+      {
+        name: "box",
+        type: "Object",
+        fields: [
+          {
+            name: "cost",
+            type: "Decimal",
+            options: { precision: 5, scale: 1 },
+          },
+        ],
+      },
+    ])
   })
 
   it("maps object (row) to Object with nested fields", () => {

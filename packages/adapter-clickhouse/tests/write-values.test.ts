@@ -1,5 +1,5 @@
 // oxlint-disable vitest/max-expects, vitest/no-conditional-expect, eslint/no-bitwise, vitest/prefer-to-be-truthy
-import { DataSourceValidationError } from "@lakeql/datasource"
+import { DataSourceValidationError, DecimalValue } from "@lakeql/datasource"
 import { assert, bigInt, integer, property } from "fast-check"
 import { describe, expect, it } from "vitest"
 
@@ -156,12 +156,18 @@ describe("decimal columns", () => {
     expect(convertOne("Decimal(10, 2)", "12345678.90")).toBe("12345678.90")
     expect(convertOne("Decimal(10, 2)", 1.5)).toBe("1.5")
     expect(convertOne("Decimal(10, 2)", 7n)).toBe("7")
+    expect(convertOne("Decimal(10, 2)", DecimalValue.parse("1.50"))).toBe(
+      "1.50"
+    )
   })
 
   it("rejects too many digits, too many fractional digits and bad text", () => {
     expect(() => convertOne("Decimal(10, 2)", "123456789.00")).toThrow(
       "out of range"
     )
+    expect(() =>
+      convertOne("Decimal(10, 2)", DecimalValue.parse("1.234"))
+    ).toThrow(/more fractional digits/u)
     expect(() => convertOne("Decimal(10, 2)", "1.234")).toThrow(
       "fractional digits"
     )

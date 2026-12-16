@@ -1,0 +1,124 @@
+{
+  "definition": [
+    {
+      "name": "price",
+      "type": "Decimal",
+      "options": {
+        "precision": 18,
+        "scale": 2
+      }
+    },
+    {
+      "name": "cash",
+      "type": "Decimal",
+      "options": {
+        "precision": 19,
+        "scale": 4
+      }
+    }
+  ],
+  "jsonSchema": {
+    "$schema": "https://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "properties": {
+      "cash": {
+        "format": "decimal",
+        "precision": 19,
+        "scale": 4,
+        "type": "string"
+      },
+      "price": {
+        "format": "decimal",
+        "precision": 18,
+        "scale": 2,
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "types": {
+    "Analytics_Events": {
+      "kind": "object",
+      "fields": [
+        [
+          "price",
+          "Decimal"
+        ],
+        [
+          "cash",
+          "Decimal"
+        ]
+      ]
+    },
+    "Analytics_EventsConnection": {
+      "kind": "object",
+      "fields": [
+        [
+          "totalCount",
+          "Int"
+        ],
+        [
+          "pageInfo",
+          "PageInfo"
+        ],
+        [
+          "nodes",
+          "[Analytics_Events]"
+        ]
+      ]
+    },
+    "Analytics_EventsFilterInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "price",
+          "DecimalFieldComparison"
+        ],
+        [
+          "cash",
+          "DecimalFieldComparison"
+        ],
+        [
+          "and",
+          "[Analytics_EventsFilterInput]"
+        ],
+        [
+          "or",
+          "[Analytics_EventsFilterInput]"
+        ]
+      ]
+    },
+    "Analytics_EventsSortFields": {
+      "kind": "enum",
+      "fields": [],
+      "values": [
+        "price",
+        "cash"
+      ]
+    },
+    "Analytics_EventsSortOrder": {
+      "kind": "input",
+      "fields": [
+        [
+          "field",
+          "Analytics_EventsSortFields!"
+        ],
+        [
+          "direction",
+          "SortDirection!"
+        ]
+      ]
+    }
+  },
+  "interfaces": {
+    "Analytics_EventsInterface": [
+      "price",
+      "cash"
+    ],
+    "TableDefinition": [
+      "price",
+      "cash"
+    ]
+  },
+  "interfaceFile": "export interface Analytics_EventsInterface {\n  price?: string\n  cash?: string\n}\n\nexport interface TableDefinition {\n  price: string\n  cash: string\n}\n"
+}

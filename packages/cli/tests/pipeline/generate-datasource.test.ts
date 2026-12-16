@@ -100,3 +100,48 @@ describe("generateEndpoint - sanitized schema and table names", () => {
     expect(problems.flat()).toStrictEqual([])
   })
 })
+describe("generateEndpoint - maxDecimalPrecision export", () => {
+  let testDir: string
+  beforeEach(async () => {
+    testDir = await mkdtemp(path.join(tmpdir(), "generate-decimal-"))
+  })
+  afterEach(async () => {
+    await rm(testDir, { recursive: true, force: true })
+  })
+
+  it("exports the largest Decimal precision of the endpoint", async () => {
+    const outputDir = path.join(testDir, "out")
+    await generateEndpoint({
+      definition: definition({
+        fields: [
+          { name: "id", type: "String" },
+          {
+            name: "price",
+            type: "Decimal",
+            options: { precision: 10, scale: 2 },
+          },
+          {
+            name: "prices",
+            type: "Array",
+            items: { type: "Decimal", options: { precision: 30, scale: 4 } },
+          },
+        ],
+      }),
+      outputDir,
+      skipRegistry: true,
+    })
+    const config = await readFile(path.join(outputDir, "config.ts"), "utf-8")
+    expect(config).toContain("export const maxDecimalPrecision = 30")
+  })
+
+  it("leaves the export out for an endpoint without a Decimal field", async () => {
+    const outputDir = path.join(testDir, "out")
+    await generateEndpoint({
+      definition: definition(),
+      outputDir,
+      skipRegistry: true,
+    })
+    const config = await readFile(path.join(outputDir, "config.ts"), "utf-8")
+    expect(config).not.toContain("maxDecimalPrecision")
+  })
+})

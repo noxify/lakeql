@@ -35,6 +35,26 @@ export interface QueryDialect {
    */
   toUnixTimestamp: (column: string) => RawBuilder<unknown>
   /**
+   * Optional. Returns an expression that yields the exact text of a decimal
+   * column, for a backend whose driver would hand the value over as a JS
+   * number (T-SQL). `generateQuery` selects each `Decimal` field through it
+   * under the alias `DECIMAL_TEXT_ALIAS_PREFIX + column`, and the response
+   * normalizer renames it back. Trino and ClickHouse send decimals as text and
+   * do not need it; without it a decimal column is selected as it is.
+   *
+   * The column name is quoted by the dialect as one identifier.
+   *
+   * @param column - The real column name.
+   * @param precision - The number of digits of the field, when known.
+   * @param scale - The number of fraction digits of the field, when known.
+   * @returns An expression that selects the column as text.
+   */
+  decimalToText?: (
+    column: string,
+    precision?: number,
+    scale?: number
+  ) => RawBuilder<unknown>
+  /**
    * Returns the raw SQL fragment that limits the rows, written after the
    * `ORDER BY`.
    *

@@ -46,6 +46,7 @@ import {
   renameField as renameFieldOp,
   resolveColumnDecision as resolveColumnDecisionOp,
   setFieldColumn as setFieldColumnOp,
+  setArrayItemOptions as setArrayItemOptionsOp,
   setFieldOptions as setFieldOptionsOp,
   undo as undoOp,
 } from "@/core"
@@ -173,6 +174,14 @@ export interface EditorApi {
    * validation is a discrete action.
    */
   setFieldOptions: (path: FieldPath, options: FieldOptions | undefined) => void
+  /**
+   * Sets or clears the `precision` and `scale` of the `Decimal` items of an
+   * `Array` field. Commits immediately.
+   */
+  setArrayItemOptions: (
+    path: FieldPath,
+    options: { precision?: number; scale?: number } | undefined
+  ) => void
   /**
    * Replaces the mutation configuration. By default commits immediately (a
    * discrete toggle/select); pass `commit: false` for a continuous text edit
@@ -423,6 +432,18 @@ export function useEditor(): EditorApi {
     [committer, commit]
   )
 
+  const setArrayItemOptions = useCallback(
+    (
+      path: FieldPath,
+      options: { precision?: number; scale?: number } | undefined
+    ) => {
+      commit(
+        setArrayItemOptionsOp(currentState(committer.history), path, options)
+      )
+    },
+    [committer, commit]
+  )
+
   const setMutation = useCallback(
     (mutation: EditorMutation, options: { commit?: boolean } = {}) => {
       const shouldCommit = options.commit ?? true
@@ -527,6 +548,7 @@ export function useEditor(): EditorApi {
     setFieldColumn,
     resolveColumnDecision,
     setFieldOptions,
+    setArrayItemOptions,
     setMutation,
     changeFieldType,
     changeArrayItemType,

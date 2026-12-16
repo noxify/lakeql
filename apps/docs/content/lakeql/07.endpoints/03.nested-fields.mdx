@@ -140,6 +140,10 @@ A SQL `MAP` column is an `Array` field with `"map": true`. Its items are an `Obj
 
 `options.mapFormat` selects the GraphQL form. `"entries"` (the default) exposes a list of `{ key, value }` objects. `"object"` exposes one `JSONObject`. The read path converts the engine value to the chosen form, so the same SQL type has the same shape on every adapter. A map cannot be filtered or sorted, and an endpoint with an enabled mutation cannot contain one.
 
+### Decimal in maps and arrays
+
+A `Decimal` value is converted like a field: a `Decimal` array item or an `entries` map value is checked as decimal text and filled up to its scale (`"1.50"`). A `Decimal` key of an `entries` map from a `Map` or an entries list is filled up too; a key that comes from an object stays the text the engine sent. In the `object` form, there is no type information inside the `JSONObject`: values and keys are passed through as the engine delivers them and are not padded. A `Decimal` value is exact there only when the engine delivers text (Trino and ClickHouse do). ClickHouse delivers every decimal as text now, so a ClickHouse map in the `object` form (the adapter default for maps) that holds `Decimal` values changes from numbers to text after the upgrade, without a `pull`. The text is the value the engine sends, not padded to the scale (`"1.5"`, not `"1.50"`). Use the `entries` form for typed, padded values. Maps are read-only: an endpoint with a map and an enabled mutation is rejected, and the `Decimal` options are not required on map values.
+
 ### BigInt and UnsignedInteger in maps
 
 A map whose value or key is `BigInt` or `UnsignedInteger` keeps every digit:

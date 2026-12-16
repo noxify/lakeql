@@ -10,7 +10,7 @@
  *
  * @module
  */
-import { createTypeMapper } from "@lakeql/datasource"
+import { createTypeMapper, parseDecimalParameters } from "@lakeql/datasource"
 import type {
   ColumnTypeParser,
   LeafTypeMapper,
@@ -25,8 +25,8 @@ import type {
  * Integer types that fit a GraphQL `Int` (`Int8` to `Int32`, `UInt8`,
  * `UInt16`) map to `Integer`. `UInt32` maps to `UnsignedInteger`. Every type
  * that can exceed 2^53 (`Int64`, `Int128`, `Int256`, `UInt64`, `UInt128`,
- * `UInt256`) maps to `BigInt`. `Decimal` maps to `Float`, like the Trino
- * adapter does.
+ * `UInt256`) maps to `BigInt`. `Decimal`, `Decimal32` to `Decimal256` map to
+ * `Decimal`; their leaf carries precision and scale.
  */
 const CLICKHOUSE_TO_PRIMITIVE: Record<string, PrimitiveType> = {
   string: "String",
@@ -50,11 +50,11 @@ const CLICKHOUSE_TO_PRIMITIVE: Record<string, PrimitiveType> = {
   uint256: "BigInt",
   float32: "Float",
   float64: "Float",
-  decimal: "Float",
-  decimal32: "Float",
-  decimal64: "Float",
-  decimal128: "Float",
-  decimal256: "Float",
+  decimal: "Decimal",
+  decimal32: "Decimal",
+  decimal64: "Decimal",
+  decimal128: "Decimal",
+  decimal256: "Decimal",
   bool: "Boolean",
   date: "Date",
   date32: "Date",
@@ -79,6 +79,32 @@ const UNREADABLE_TYPES: ReadonlySet<string> = new Set([
   "geometry",
 ])
 
+/** Precision of the fixed-width decimal types; the argument is the scale. */
+const DECIMAL_FIXED_PRECISION: Record<string, number | undefined> = {
+  decimal32: 9,
+  decimal64: 18,
+  decimal128: 38,
+  decimal256: 76,
+}
+/**
+ * Reads precision and scale of a decimal leaf: `Decimal(P, S)` and
+ * `Decimal(P)` state both; `DecimalN(S)` has a fixed precision and the
+ * argument is the scale. `undefined` when the text states them unreadably.
+ */
+function decimalParameters(
+  lower: string,
+  leaf: string
+): { precision: number; scale: number } | undefined {
+  const fixed = Object.hasOwn(DECIMAL_FIXED_PRECISION, lower)
+    ? DECIMAL_FIXED_PRECISION[lower]
+    : undefined
+  if (fixed === undefined) {
+    return parseDecimalParameters(leaf)
+  }
+  const argument = leaf.slice(leaf.indexOf("(") + 1, leaf.lastIndexOf(")"))
+  const scale = /^\s*\d+\s*$/u.test(argument) ? Number(argument) : -1
+  return scale >= 0 && scale <= fixed ? { precision: fixed, scale } : undefined
+}
 /** Deepest nesting the parser reads; deeper types are `unreadable`. */
 const MAX_DEPTH = 64
 
@@ -302,7 +328,11 @@ function readType(
     if (UNREADABLE_TYPES.has(lower)) {
       fail()
     }
-    return { kind: "primitive", type: toPrimitive(source.slice(start, pos)) }
+    const leaf = source.slice(start, pos)
+    const type = toPrimitive(leaf)
+    return type === "Decimal"
+      ? { kind: "primitive", type, ...decimalParameters(lower, leaf) }
+      : { kind: "primitive", type }
   }
   const type = read(0)
   skipSpaces()

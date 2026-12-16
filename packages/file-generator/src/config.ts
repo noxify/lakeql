@@ -68,6 +68,13 @@ export interface GenerateConfigProps {
   mutationName?: string[]
   /** Optional storage configuration for mutation pipeline. */
   storageConfig?: StorageConfigProps
+  /**
+   * The largest `precision` of the `Decimal` fields of the endpoint. When set,
+   * the generated `config` exports it as `maxDecimalPrecision`, so the startup
+   * check can compare it with the data source. Omit it for an endpoint
+   * without a `Decimal` field.
+   */
+  maxDecimalPrecision?: number
 }
 
 /**
@@ -133,6 +140,14 @@ export function generateConfig(props: GenerateConfigProps) {
   )
 
   const nodes: ts.Node[] = [sourceConfig, docsConfig]
+  if (props.maxDecimalPrecision !== undefined) {
+    nodes.push(
+      exportedConstStatement(
+        "maxDecimalPrecision",
+        ts.factory.createNumericLiteral(props.maxDecimalPrecision)
+      )
+    )
+  }
 
   // Generate storageConfig when mutation pipeline is configured
   if (storageConfig) {

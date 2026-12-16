@@ -8,13 +8,14 @@ import {
 } from "@/components/studio/field-meta"
 
 describe("field type option lists", () => {
-  it("offers the eight primitives plus Object and Array as field types", () => {
+  it("offers the nine primitives plus Object and Array as field types", () => {
     expect(fieldTypeOptions).toStrictEqual([
       "String",
       "Integer",
       "BigInt",
       "UnsignedInteger",
       "Float",
+      "Decimal",
       "Boolean",
       "Date",
       "DateTime",

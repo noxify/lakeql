@@ -186,6 +186,7 @@ export const apiBuilderModule = {
   IntFieldComparison: makeRef("IntFieldComparison", "input"),
   BigIntFieldComparison: makeRef("BigIntFieldComparison", "input"),
   UnsignedIntFieldComparison: makeRef("UnsignedIntFieldComparison", "input"),
+  DecimalFieldComparison: makeRef("DecimalFieldComparison", "input"),
   BooleanFieldComparison: makeRef("BooleanFieldComparison", "input"),
   StringFieldComparison: makeRef("StringFieldComparison", "input"),
   PageInfo: makeRef("PageInfo", "object"),

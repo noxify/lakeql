@@ -11,6 +11,7 @@
 import {
   DataSourceError,
   DataSourceValidationError,
+  DecimalValue,
   NetworkError,
   QueryExecutionError,
   UnsupportedOperationError,
@@ -516,6 +517,29 @@ describe(bindParameters, () => {
     )
   })
 
+  it("renders a DecimalValue as an exact DECIMAL literal", () => {
+    expect(
+      bindParameters("SELECT ?", [
+        DecimalValue.parse("12.50"),
+        DecimalValue.parse("-0.05"),
+        DecimalValue.parse("0"),
+      ])
+    ).toBe(
+      "EXECUTE IMMEDIATE 'SELECT ?' USING DECIMAL '12.50', DECIMAL '-0.05', DECIMAL '0'"
+    )
+  })
+
+  it("rejects a DecimalValue above 38 digits, without the value", () => {
+    const value = DecimalValue.parse("1".repeat(39))
+    expect(() => bindParameters("SELECT ?", [value])).toThrow(
+      DataSourceValidationError
+    )
+    expect(() => bindParameters("SELECT ?", [value])).toThrow(
+      /at most 38 digits/u
+    )
+    expect(() => bindParameters("SELECT ?", [value])).toThrow(/^(?!.*1{39})/u)
+  })
+
   it("keeps a number parameter without a cast", () => {
     expect(bindParameters("SELECT ?", [42, 4_294_967_295])).toBe(
       "EXECUTE IMMEDIATE 'SELECT ?' USING 42, 4294967295"
@@ -939,6 +963,7 @@ describe("TrinoDataSource properties", () => {
         createTable: true,
         dropTable: true,
       },
+      decimal: { maxPrecision: 38 },
     })
   })
 })

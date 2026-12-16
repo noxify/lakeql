@@ -111,6 +111,7 @@ export {
   renameField,
   resolveColumnDecision,
   setFieldColumn,
+  setArrayItemOptions,
   setFieldOptions,
 } from "./field-ops"
 

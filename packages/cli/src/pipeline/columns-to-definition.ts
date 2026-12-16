@@ -76,6 +76,22 @@ function unreadableMessage(
 }
 
 /**
+ * The `precision` and `scale` options of a `Decimal` leaf, or nothing when the
+ * leaf is another type or the engine type did not state them.
+ */
+function decimalOptions(
+  type: Extract<ParsedColumnType, { kind: "primitive" }>
+): { options: { precision: number; scale: number } } | undefined {
+  if (
+    type.type === "Decimal" &&
+    type.precision !== undefined &&
+    type.scale !== undefined
+  ) {
+    return { options: { precision: type.precision, scale: type.scale } }
+  }
+  return undefined
+}
+/**
  * Converts a parsed type to a {@link FieldDefinition}.
  *
  * A type the tree cannot carry into the endpoint schema becomes a String field
@@ -95,7 +111,7 @@ function typeToFieldDefinition(
 ): FieldDefinition {
   switch (type.kind) {
     case "primitive": {
-      return { ...naming, type: type.type }
+      return { ...naming, type: type.type, ...decimalOptions(type) }
     }
     case "array": {
       return {
@@ -165,7 +181,7 @@ function typeToItemDefinition(
 ): ArrayItemDefinition {
   switch (item.kind) {
     case "primitive": {
-      return { type: item.type }
+      return { type: item.type, ...decimalOptions(item) }
     }
     case "row": {
       return {

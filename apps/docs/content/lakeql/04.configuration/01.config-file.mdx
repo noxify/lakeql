@@ -109,10 +109,10 @@ The prefix takes effect only at generation time — the `pull` and `bulk-pull` c
 
 `pull` and `bulk-pull` write the endpoint definitions, so the options that shape them live in the config. `pull` overwrites generated definitions, which makes the config the durable place for them.
 
-`codegen.mapFormat` selects the GraphQL form of map columns (SQL `MAP`, for example ClickHouse `Map(String, UInt32)`):
+`codegen.mapFormat` selects the GraphQL form of map columns (SQL `MAP`, for example ClickHouse `Map(String, UInt32)`, whose values `pull` generates as `UnsignedInteger`, or `Map(String, Decimal(10, 2))`, whose values it generates as `Decimal`):
 
 - `"entries"` — a list of `{ key, value }` objects. The type is explicit, keeps the key type and the source order, and works with introspection and any codegen.
-- `"object"` — one `JSONObject`. The value is the object the engine delivers.
+- `"object"` — one `JSONObject`. The value is the object the engine delivers. A `Decimal` value is exact only when the engine delivers it as text (Trino and ClickHouse do).
 
 ```ts
 export default defineConfig({

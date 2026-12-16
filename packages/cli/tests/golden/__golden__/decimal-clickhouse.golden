@@ -1,0 +1,264 @@
+{
+  "definition": [
+    {
+      "name": "a_price",
+      "type": "Decimal",
+      "options": {
+        "precision": 10,
+        "scale": 2
+      }
+    },
+    {
+      "name": "b_rate",
+      "type": "Decimal",
+      "options": {
+        "precision": 18,
+        "scale": 4
+      }
+    },
+    {
+      "name": "c_wide",
+      "type": "Decimal",
+      "options": {
+        "precision": 76,
+        "scale": 10
+      }
+    },
+    {
+      "name": "d_nullable",
+      "type": "Decimal",
+      "options": {
+        "precision": 10,
+        "scale": 2
+      }
+    },
+    {
+      "name": "e_list",
+      "type": "Array",
+      "items": {
+        "type": "Decimal",
+        "options": {
+          "precision": 10,
+          "scale": 2
+        }
+      }
+    },
+    {
+      "name": "f_map",
+      "type": "Array",
+      "map": true,
+      "items": {
+        "type": "Object",
+        "fields": [
+          {
+            "name": "key",
+            "type": "String"
+          },
+          {
+            "name": "value",
+            "type": "Decimal",
+            "options": {
+              "precision": 10,
+              "scale": 2
+            }
+          }
+        ]
+      },
+      "options": {
+        "mapFormat": "entries"
+      }
+    }
+  ],
+  "jsonSchema": {
+    "$schema": "https://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "properties": {
+      "a_price": {
+        "format": "decimal",
+        "precision": 10,
+        "scale": 2,
+        "type": "string"
+      },
+      "b_rate": {
+        "format": "decimal",
+        "precision": 18,
+        "scale": 4,
+        "type": "string"
+      },
+      "c_wide": {
+        "format": "decimal",
+        "precision": 76,
+        "scale": 10,
+        "type": "string"
+      },
+      "d_nullable": {
+        "format": "decimal",
+        "precision": 10,
+        "scale": 2,
+        "type": "string"
+      },
+      "e_list": {
+        "items": {
+          "format": "decimal",
+          "precision": 10,
+          "scale": 2,
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "f_map": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "value": {
+              "format": "decimal",
+              "precision": 10,
+              "scale": 2,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "type": "object"
+  },
+  "types": {
+    "Analytics_Events": {
+      "kind": "object",
+      "fields": [
+        [
+          "a_price",
+          "Decimal"
+        ],
+        [
+          "b_rate",
+          "Decimal"
+        ],
+        [
+          "c_wide",
+          "Decimal"
+        ],
+        [
+          "d_nullable",
+          "Decimal"
+        ],
+        [
+          "e_list",
+          "[Decimal]"
+        ],
+        [
+          "f_map",
+          "[Analytics_Events_F_map]"
+        ]
+      ]
+    },
+    "Analytics_EventsConnection": {
+      "kind": "object",
+      "fields": [
+        [
+          "totalCount",
+          "Int"
+        ],
+        [
+          "pageInfo",
+          "PageInfo"
+        ],
+        [
+          "nodes",
+          "[Analytics_Events]"
+        ]
+      ]
+    },
+    "Analytics_EventsFilterInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "a_price",
+          "DecimalFieldComparison"
+        ],
+        [
+          "b_rate",
+          "DecimalFieldComparison"
+        ],
+        [
+          "c_wide",
+          "DecimalFieldComparison"
+        ],
+        [
+          "d_nullable",
+          "DecimalFieldComparison"
+        ],
+        [
+          "and",
+          "[Analytics_EventsFilterInput]"
+        ],
+        [
+          "or",
+          "[Analytics_EventsFilterInput]"
+        ]
+      ]
+    },
+    "Analytics_EventsSortFields": {
+      "kind": "enum",
+      "fields": [],
+      "values": [
+        "a_price",
+        "b_rate",
+        "c_wide",
+        "d_nullable"
+      ]
+    },
+    "Analytics_EventsSortOrder": {
+      "kind": "input",
+      "fields": [
+        [
+          "field",
+          "Analytics_EventsSortFields!"
+        ],
+        [
+          "direction",
+          "SortDirection!"
+        ]
+      ]
+    },
+    "Analytics_Events_F_map": {
+      "kind": "object",
+      "fields": [
+        [
+          "key",
+          "String"
+        ],
+        [
+          "value",
+          "Decimal"
+        ]
+      ]
+    }
+  },
+  "interfaces": {
+    "Analytics_Events_F_mapInterface": [
+      "key",
+      "value"
+    ],
+    "Analytics_EventsInterface": [
+      "a_price",
+      "b_rate",
+      "c_wide",
+      "d_nullable",
+      "e_list",
+      "f_map"
+    ],
+    "TableDefinition": [
+      "a_price",
+      "b_rate",
+      "c_wide",
+      "d_nullable"
+    ]
+  },
+  "interfaceFile": "export interface Analytics_Events_F_mapInterface {\n  key?: string\n  value?: string\n}\n\nexport interface Analytics_EventsInterface {\n  a_price?: string\n  b_rate?: string\n  c_wide?: string\n  d_nullable?: string\n  e_list?: string[]\n  f_map?: Analytics_Events_F_mapInterface[]\n}\n\nexport interface TableDefinition {\n  a_price: string\n  b_rate: string\n  c_wide: string\n  d_nullable: string\n}\n"
+}

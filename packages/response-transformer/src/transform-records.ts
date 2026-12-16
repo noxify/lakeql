@@ -14,6 +14,12 @@
  * digits, an `UnsignedInteger` field a number, a `Float` field a (rounded)
  * number. An `Integer` field cannot hold such a value and is an error.
  *
+ * Decimals: an adapter delivers a `Decimal` field as text. This module checks
+ * the text, fills it up with zeros to the scale of the field, and rejects a
+ * number or `bigint` (it may already be rounded). A `Float` field on a decimal
+ * text becomes a number, and an `Integer` field on a decimal text with
+ * fraction digits is an error.
+ *
  * @module
  */
 
@@ -27,13 +33,18 @@ export interface TransformSchema {
   type?: string
   /**
    * JSON-Schema format. `"bigint"` marks a `BigInt` field and `"uint"` an
-   * `UnsignedInteger` field (both have the type `"integer"`).
+   * `UnsignedInteger` field (both have the type `"integer"`); `"decimal"`
+   * marks a `Decimal` field (type `"string"`).
    */
   format?: string
   /** Property schemas for `"object"` types, keyed by the real column. */
   properties?: Record<string, TransformSchema>
   /** Item schema for `"array"` types. */
   items?: TransformSchema
+  /** Number of digits of a `format: "decimal"` string. */
+  precision?: number
+  /** Number of fraction digits of a `format: "decimal"` string; the scale the text is filled up to. */
+  scale?: number
 }
 
 /**
@@ -60,10 +71,10 @@ function isStructuralType(type: string | undefined): boolean {
   return type === "object" || type === "array"
 }
 
-/** The integer-like kind of a scalar field, from its schema or its field type. */
-type IntegerKind = "integer" | "bigint" | "unsigned" | "float"
+/** The kind of a scalar field that needs conversion, from its schema or its field type. */
+type ScalarKind = "integer" | "bigint" | "unsigned" | "float" | "decimal"
 /** What the field-map type of a map key says about its integer kind. */
-function kindOfNode(node: EndpointFieldNode): IntegerKind | undefined {
+function kindOfNode(node: EndpointFieldNode): ScalarKind | undefined {
   switch (node.type) {
     case "Integer": {
       return "integer"
@@ -77,22 +88,30 @@ function kindOfNode(node: EndpointFieldNode): IntegerKind | undefined {
     case "Float": {
       return "float"
     }
+    case "Decimal": {
+      return "decimal"
+    }
     default: {
       return undefined
     }
   }
 }
 /** What a field schema says about its integer kind. */
-function kindOfSchema(schema: TransformSchema): IntegerKind | undefined {
+function kindOfSchema(schema: TransformSchema): ScalarKind | undefined {
   if (schema.type === "integer") {
     if (schema.format === "bigint") {
       return "bigint"
     }
     return schema.format === "uint" ? "unsigned" : "integer"
   }
+  if (schema.type === "string" && schema.format === "decimal") {
+    return "decimal"
+  }
   return schema.type === "number" ? "float" : undefined
 }
 const INTEGER_TEXT = /^-?\d+$/u
+const DECIMAL_TEXT = /^-?\d+(?:\.\d+)?$/u
+const FRACTIONAL_TEXT = /^-?\d+\.\d+$/u
 /** The text of a `BigInt` field value. */
 function toBigIntText(value: unknown, name: string): string {
   if (typeof value === "bigint") {
@@ -123,8 +142,44 @@ function toUnsignedNumber(value: unknown, name: string): number {
     `Malformed adapter response: field "${name}" is an UnsignedInteger field but the value is not an integer from 0 to ${Number.MAX_SAFE_INTEGER}`
   )
 }
+/**
+ * The text of a `Decimal` field value, filled up with zeros to the scale.
+ * Without a known scale the text is kept as it is.
+ */
+function toDecimalText(
+  value: unknown,
+  name: string,
+  scale: number | undefined
+): string {
+  if (typeof value !== "string" || !DECIMAL_TEXT.test(value)) {
+    throw new TypeError(
+      `Malformed adapter response: field "${name}" is a Decimal field but the value is not decimal text; the adapter must deliver decimals as text`
+    )
+  }
+  if (scale === undefined) {
+    return value
+  }
+  const dot = value.indexOf(".")
+  const fractionDigits = dot === -1 ? 0 : value.length - dot - 1
+  if (fractionDigits > scale) {
+    throw new RangeError(
+      `Malformed adapter response: field "${name}" is a Decimal field with scale ${scale} but the value has more fractional digits`
+    )
+  }
+  if (fractionDigits === scale) {
+    return value
+  }
+  return dot === -1
+    ? `${value}.${"0".repeat(scale)}`
+    : `${value}${"0".repeat(scale - fractionDigits)}`
+}
 /** Checks that an `Integer` field value is a safe number. */
 function assertSafeInteger(value: unknown, name: string): void {
+  if (typeof value === "string" && FRACTIONAL_TEXT.test(value)) {
+    throw new RangeError(
+      `Field "${name}" is an Integer field but the value is a decimal text. Run "lakeql pull" to regenerate the endpoint, or set the field type to "Decimal".`
+    )
+  }
   if (
     typeof value === "bigint" ||
     (typeof value === "number" &&
@@ -137,22 +192,28 @@ function assertSafeInteger(value: unknown, name: string): void {
   }
 }
 /**
- * Makes an integer-like value match its field type.
+ * Makes a scalar value match its field type.
  *
- * @param kind - The integer kind of the field.
+ * @param kind - The kind of the field.
  * @param value - The value as the adapter handed it over.
  * @param name - The API name of the field, for the error message.
- * @returns A string of digits (`bigint`), a number (`unsigned`, `float`) or
- *   the value as it is (`integer`, when it is safe).
+ * @param scale - The scale of a `decimal` field, when known.
+ * @returns A string of digits (`bigint`), a number (`unsigned`, `float`),
+ *   decimal text filled up to the scale (`decimal`) or the value as it is
+ *   (`integer`, when it is safe). A `float` field turns decimal text into a
+ *   number.
  * @throws {RangeError} When an `integer` field gets a `bigint` or an unsafe
  *   number, or an `unsigned` field a value outside 0 to 2^53 − 1.
  * @throws {TypeError} When a `bigint` field gets a value that is not an
- *   integer.
+ *   integer, or a `decimal` field gets anything but decimal text.
+ * @throws {RangeError} Also when a `decimal` value has more fraction digits
+ *   than the scale, or an `integer` field gets decimal text with a fraction.
  */
-function convertInteger(
-  kind: IntegerKind,
+function convertScalar(
+  kind: ScalarKind,
   value: unknown,
-  name: string
+  name: string,
+  scale?: number
 ): unknown {
   if (value === null || value === undefined) {
     return null
@@ -165,7 +226,15 @@ function convertInteger(
       return toUnsignedNumber(value, name)
     }
     case "float": {
-      return typeof value === "bigint" ? Number(value) : value
+      if (typeof value === "bigint") {
+        return Number(value)
+      }
+      return typeof value === "string" && DECIMAL_TEXT.test(value)
+        ? Number(value)
+        : value
+    }
+    case "decimal": {
+      return toDecimalText(value, name, scale)
     }
     default: {
       assertSafeInteger(value, name)
@@ -344,15 +413,21 @@ function typeMapKey(
     return key
   }
   const kind = kindOfNode(node)
+  if (kind === "decimal" && fromObject) {
+    // The key of an object has no scale: it stays the text the engine sent.
+    return key
+  }
   if (typeof key !== "string" || !fromObject) {
-    return kind === undefined ? key : convertInteger(kind, key, node.name)
+    return kind === undefined
+      ? key
+      : convertScalar(kind, key, node.name, node.scale)
   }
   if (kind === "integer" || kind === "float") {
     const number = Number(key)
     return key.trim() !== "" && Number.isFinite(number) ? number : key
   }
   if (kind === "unsigned") {
-    return convertInteger(
+    return convertScalar(
       kind,
       INTEGER_TEXT.test(key) ? Number(key) : key,
       "key"
@@ -468,7 +543,9 @@ function transformValue(
       const itemKind = kindOfSchema(itemSchema)
       return itemKind === undefined
         ? value
-        : value.map((element) => convertInteger(itemKind, element, name))
+        : value.map((element) =>
+            convertScalar(itemKind, element, name, itemSchema.scale)
+          )
     }
     return value.map((element) => transformValue(element, itemSchema, nodes))
   }
@@ -476,7 +553,7 @@ function transformValue(
   const kind = kindOfSchema(schema)
   return kind === undefined
     ? (value ?? null)
-    : convertInteger(kind, value, name)
+    : convertScalar(kind, value, name, schema.scale)
 }
 
 /**

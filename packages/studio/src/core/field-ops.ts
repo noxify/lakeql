@@ -1115,6 +1115,19 @@ function affectedSegmentsOfRetype(
 }
 
 /**
+ * The options without `precision` and `scale`, or `undefined` when nothing
+ * else is left.
+ */
+function withoutDecimalParameters(
+  options: FieldOptions | undefined
+): FieldOptions | undefined {
+  if (options === undefined) {
+    return undefined
+  }
+  const { precision: _precision, scale: _scale, ...rest } = options
+  return Object.keys(rest).length === 0 ? undefined : rest
+}
+/**
  * Builds the post-transition field for a type change, preserving `name` and
  * `options` and seeding fresh structural containers for the target type.
  */
@@ -1133,9 +1146,16 @@ function retypeField(
           importedParentId: field.importedParentId ?? null,
         }),
     type: nextType,
-    ...(field.options === undefined ? {} : { options: field.options }),
   }
-
+  // `precision` and `scale` belong to `Decimal` only: leaving the type drops
+  // them (the other options stay).
+  const options =
+    nextType === "Decimal"
+      ? field.options
+      : withoutDecimalParameters(field.options)
+  if (options !== undefined) {
+    base.options = options
+  }
   if (nextType === "Object") {
     // Object → Object preserves children; any other source starts empty.
     base.fields = field.type === "Object" ? (field.fields ?? []) : []
@@ -1228,6 +1248,43 @@ export function changeFieldType(
 }
 
 /**
+ * Sets or clears the `precision` and `scale` of the `Decimal` items of the
+ * `Array` field addressed by `path`.
+ *
+ * @param state - The current editor state.
+ * @param path - Path to the `Array` field. Must be non-empty.
+ * @param options - The new parameters, or `undefined` to clear them.
+ * @returns A new {@link EditorState}; the input is not mutated.
+ * @throws {Error} When `path` does not resolve to an `Array` field.
+ */
+export function setArrayItemOptions(
+  state: EditorState,
+  path: FieldPath,
+  options: { precision?: number; scale?: number } | undefined
+): EditorState {
+  const field = fieldAt(state.fields, path)
+  if (field?.type !== "Array" || field.items === undefined) {
+    throw new Error("setArrayItemOptions: path does not resolve to an Array")
+  }
+  const parentPath = path.slice(0, -1)
+  const index = path.at(-1) as number
+  return {
+    ...state,
+    fields: updateFieldsAt(state.fields, parentPath, (children) =>
+      children.map((child, i) => {
+        if (i !== index || child.items === undefined) {
+          return child
+        }
+        const { options: _dropped, ...item } = child.items
+        return {
+          ...child,
+          items: options === undefined ? item : { ...item, options },
+        }
+      })
+    ),
+  }
+}
+/**
  * The result of planning an array item-type change (for example
  * `Array<Object>` → `Array<String>`), by analogy with {@link planTypeChange}.
  */
@@ -1262,7 +1319,10 @@ function retypeArrayItem(
       fields: item.type === "Object" ? (item.fields ?? []) : [],
     }
   }
-  return { type: nextType }
+  // `Decimal` items keep their `precision` and `scale` when the type stays.
+  return nextType === "Decimal" && item.type === "Decimal" && item.options
+    ? { type: nextType, options: item.options }
+    : { type: nextType }
 }
 
 /**

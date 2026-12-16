@@ -2,11 +2,13 @@
  * Row value handling for ClickHouse: the read direction (JSON responses) and
  * the write direction (rows sent as `JSONEachRow`).
  *
- * Read direction: the adapter asks ClickHouse for 64-bit integers and decimals
- * as bare JSON numbers. JavaScript cannot hold integers beyond 2^53 exactly,
+ * Read direction: the adapter asks ClickHouse for 64-bit integers as bare JSON
+ * numbers and for decimals as JSON strings (`output_format_json_quote_decimals`),
+ * so a decimal is exact. JavaScript cannot hold integers beyond 2^53 exactly,
  * so the JSON reviver inspects the source text of every integer and returns a
  * `bigint` for one outside the safe range. Safe integers stay numbers. The
- * response transformer then converts each value to the form of its field type.
+ * response transformer then converts each value to the form of its field type
+ * and fills a decimal up to its scale (ClickHouse trims trailing zeros).
  *
  * Write direction: ClickHouse accepts many wrong values without an error
  * (an integer overflow wraps, an epoch number in a `DateTime64` becomes
@@ -17,7 +19,7 @@
  *
  * @module
  */
-import { DataSourceValidationError } from "@lakeql/datasource"
+import { DataSourceValidationError, DecimalValue } from "@lakeql/datasource"
 
 import type { IntBits, WriteColumn, WriteType } from "./column-type"
 import { isPlainObject } from "./sql-helpers"
@@ -49,8 +51,8 @@ function reviver(
  * Parses a ClickHouse JSON document. An integer outside the safe range of a
  * JavaScript number (+/-(2^53 - 1)) is returned as a `bigint`, exactly.
  *
- * Decimals, floats and exponent forms are returned as parsed numbers. `null`
- * stays `null`.
+ * Floats and exponent forms are returned as parsed numbers; decimals arrive as
+ * strings. `null` stays `null`.
  *
  * @param text - The JSON text of one row.
  * @returns The parsed value.
@@ -149,12 +151,14 @@ function toDecimal(
   where: Where
 ): string {
   let text: string
-  if (typeof value === "bigint") {
+  if (typeof value === "string") {
+    text = value
+  } else if (DecimalValue.is(value)) {
+    text = value.toString()
+  } else if (typeof value === "bigint") {
     text = value.toString()
   } else if (typeof value === "number" && Number.isFinite(value)) {
     text = String(value)
-  } else if (typeof value === "string") {
-    text = value
   } else {
     return reject(where, `must be a decimal for ${type.text}`)
   }

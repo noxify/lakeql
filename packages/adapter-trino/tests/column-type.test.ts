@@ -16,6 +16,37 @@ describe(renderColumnType, () => {
     expect(renderColumnType({ kind: "scalar", name })).toBe(expected)
   })
 
+  it("renders a decimal with its precision and scale, also nested", () => {
+    const decimal: ColumnTypeNode = { kind: "decimal", precision: 10, scale: 2 }
+    expect(renderColumnType(decimal)).toBe("DECIMAL(10, 2)")
+    expect(
+      renderColumnType({
+        kind: "row",
+        fields: [{ name: "p", type: { kind: "array", item: decimal } }],
+      })
+    ).toBe('ROW("p" ARRAY(DECIMAL(10, 2)))')
+  })
+
+  it("rejects a decimal above 38 digits or with bad parameters", () => {
+    expect(() =>
+      renderColumnType({ kind: "decimal", precision: 39, scale: 2 })
+    ).toThrow(/at most 38/u)
+    expect(() =>
+      renderColumnType({ kind: "decimal", precision: 5, scale: 6 })
+    ).toThrow(/integer precision and scale/u)
+    expect(() =>
+      renderColumnType({ kind: "decimal", precision: 1.5, scale: 0 })
+    ).toThrow(/integer precision and scale/u)
+  })
+
+  it("treats a decimal as a leaf in the name check", () => {
+    expect(() =>
+      assertHiveColumnNames([
+        { name: "price", type: { kind: "decimal", precision: 10, scale: 2 } },
+      ])
+    ).not.toThrow()
+  })
+
   it("renders nested arrays and rows with quoted field names", () => {
     const node: ColumnTypeNode = {
       kind: "array",

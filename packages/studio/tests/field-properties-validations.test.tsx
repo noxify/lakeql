@@ -117,3 +117,36 @@ describe("properties panel add-validation picker", () => {
     ])
   })
 })
+describe("properties panel Decimal precision and scale", () => {
+  beforeEach(() => window.localStorage.clear())
+  afterEach(() => cleanup())
+
+  it("writes precision and scale into the exported options", async () => {
+    const user = userEvent.setup()
+    render(<EndpointBuilder />)
+    await fillMetadata(user)
+    await user.click(screen.getByRole("button", { name: "Fields" }))
+    await addField(user, "Decimal", "price")
+    await user.click(field1())
+    await user.type(within(panel()).getByLabelText("Precision"), "10")
+    await user.type(within(panel()).getByLabelText("Scale"), "2")
+    await expect(exportedFields(user)).resolves.toStrictEqual([
+      {
+        name: "price",
+        type: "Decimal",
+        options: { precision: 10, scale: 2 },
+      },
+    ])
+  })
+
+  it("shows no precision or scale input for another type", async () => {
+    const user = userEvent.setup()
+    render(<EndpointBuilder />)
+    await fillMetadata(user)
+    await user.click(screen.getByRole("button", { name: "Fields" }))
+    await addField(user, "Float", "ratio")
+    await user.click(field1())
+    expect(within(panel()).queryByLabelText("Precision")).toBeNull()
+    expect(within(panel()).queryByLabelText("Scale")).toBeNull()
+  })
+})

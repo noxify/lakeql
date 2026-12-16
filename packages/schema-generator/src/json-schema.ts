@@ -14,6 +14,18 @@ import type {
 // or `decimal(3,10)` to `decimal`
 const replaceExpression = /[^a-zA-Z]/gu
 
+/**
+ * Builds the JSON Schema of a table from its parsed database column types.
+ *
+ * A `decimal` column becomes `{ type: "string", format: "decimal" }` without
+ * `precision` and `scale` (the parameters are cut from the type text). That
+ * output is for **read schemas** only: `jsonSchemaToColumns` and the Parquet
+ * write path reject it for writing. Write schemas are built from the endpoint
+ * fields (`generateJsonSchemaFromFields`), which carry the options.
+ *
+ * @param parsedColumns - The parsed column types keyed by column name.
+ * @returns The JSON Schema of the table.
+ */
 export function generateJsonSchema(parsedColumns: Record<string, JSONType>) {
   const jsonSchema: JSONSchema7 = {
     $schema: "https://json-schema.org/draft-07/schema#",
@@ -36,7 +48,13 @@ function handlePrimitive(columnType: JSONType): JSONSchema7Definition {
         type: "string",
       }
     }
-    case "decimal":
+    case "decimal": {
+      // Read schemas only: precision and scale are not known here.
+      return {
+        type: "string",
+        format: "decimal",
+      }
+    }
     case "double":
     case "float": {
       return {
@@ -161,11 +179,15 @@ function handleObject(columns: Record<string, JSONType>): JSONSchema7 {
 
 // --- FieldDefinition-based JSON Schema generation ---
 
+/** A JSON Schema of a decimal string with its parameters. */
+type DecimalJsonSchema = JSONSchema7 & { precision?: number; scale?: number }
 /**
- * Maps a PrimitiveType to its corresponding JSON Schema property.
+ * Maps a PrimitiveType to its corresponding JSON Schema property. `options`
+ * carry the `precision` and `scale` of a `Decimal`.
  */
 function fieldPrimitiveToJsonSchema(
-  primitiveType: PrimitiveType
+  primitiveType: PrimitiveType,
+  options?: { precision?: number; scale?: number }
 ): JSONSchema7Definition {
   switch (primitiveType) {
     case "String": {
@@ -182,6 +204,14 @@ function fieldPrimitiveToJsonSchema(
     }
     case "Float": {
       return { type: "number" }
+    }
+    case "Decimal": {
+      const schema: DecimalJsonSchema = { type: "string", format: "decimal" }
+      if (options?.precision !== undefined && options.scale !== undefined) {
+        schema.precision = options.precision
+        schema.scale = options.scale
+      }
+      return schema
     }
     case "Boolean": {
       return { type: "boolean" }
@@ -211,7 +241,7 @@ function fieldArrayItemToJsonSchema(
       additionalProperties: false,
     }
   }
-  return fieldPrimitiveToJsonSchema(item.type as PrimitiveType)
+  return fieldPrimitiveToJsonSchema(item.type as PrimitiveType, item.options)
 }
 
 /**
@@ -241,7 +271,7 @@ function fieldDefinitionToJsonSchema(
       }
     }
     default: {
-      return fieldPrimitiveToJsonSchema(field.type)
+      return fieldPrimitiveToJsonSchema(field.type, field.options)
     }
   }
 }
@@ -293,6 +323,8 @@ function fieldDefinitionsToProperties(
  * - BigInt → {type: "integer", format: "bigint"}
  * - UnsignedInteger → {type: "integer", format: "uint", minimum: 0}
  * - Float → {type: "number"}
+ * - Decimal → {type: "string", format: "decimal", precision, scale} (the two
+ *   keys only when the field sets both)
  * - Boolean → {type: "boolean"}
  * - Date → {type: "string", format: "date"}
  * - DateTime → {type: "string", format: "date-time"}

@@ -1,3 +1,4 @@
+import { parseDecimalParameters } from "@lakeql/datasource"
 import type { ParsedColumnType, PrimitiveType } from "@lakeql/datasource"
 
 /**
@@ -13,7 +14,7 @@ const LEAVES: Record<string, PrimitiveType> = {
   BIGINT: "Integer",
   HUGEINT: "Integer",
   DOUBLE: "Float",
-  DECIMAL: "Float",
+  DECIMAL: "Decimal",
   BOOLEAN: "Boolean",
   DATE: "Date",
   TIMESTAMP: "DateTime",
@@ -70,7 +71,10 @@ export function parseDuckDbType(type: string): ParsedColumnType {
     }
   }
   const leaf = LEAVES[text.replace(/\(.*\)$/u, "")]
-  return leaf === undefined
-    ? { kind: "unreadable", sourceType: type }
+  if (leaf === undefined) {
+    return { kind: "unreadable", sourceType: type }
+  }
+  return leaf === "Decimal"
+    ? { kind: "primitive", type: leaf, ...parseDecimalParameters(text) }
     : { kind: "primitive", type: leaf }
 }

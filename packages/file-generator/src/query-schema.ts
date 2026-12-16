@@ -112,6 +112,9 @@ function calculateComparison(filterField: FilterFieldInput) {
     case "Float": {
       return "FloatFieldComparison"
     }
+    case "Decimal": {
+      return "DecimalFieldComparison"
+    }
     case "Boolean": {
       return "BooleanFieldComparison"
     }

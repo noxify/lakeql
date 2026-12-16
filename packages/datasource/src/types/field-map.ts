@@ -21,6 +21,10 @@ export interface EndpointFieldNode {
   column: string
   /** Field type: a primitive, or a container with {@link children}. */
   type: PrimitiveType | "Object" | "Array"
+  /** Number of digits of a `Decimal` field; set together with {@link scale}. */
+  precision?: number
+  /** Number of fraction digits of a `Decimal` field. */
+  scale?: number
   /**
    * Child nodes of an `Object` field, or of an `Array` field whose items are
    * objects. Absent for primitive fields and arrays of primitives.
