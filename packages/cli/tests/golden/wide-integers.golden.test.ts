@@ -67,6 +67,7 @@ describe("golden files of wide integer columns", () => {
   afterAll(async () => {
     await Promise.all(generated.map((endpoint) => endpoint.dispose()))
   })
+
   it.each(Object.keys(sources))(
     "%s: pulled definition and surface",
     async (name) => {
