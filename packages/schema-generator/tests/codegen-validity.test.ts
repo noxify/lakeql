@@ -216,6 +216,69 @@ describe("validations fit the field type", () => {
   })
 })
 
+describe("BigInt and UnsignedInteger validations", () => {
+  it("rejects min and max on a BigInt field with a clear message", () => {
+    for (const type of ["min", "max"] as const) {
+      const issues = issuesOf(
+        withFields({
+          name: "a",
+          type: "BigInt",
+          options: { validations: [{ type, value: 1 }] },
+        })
+      )
+
+      expect(issues[0]).toMatchObject({
+        kind: "validation_fit",
+        path: ["fields", 1, "options", "validations", 0, "type"],
+      })
+      expect(issues[0]?.message).toContain("BigInt fields take no min or max")
+    }
+  })
+
+  it("accepts a BigInt field without validations", () => {
+    expect(isValid(withFields({ name: "a", type: "BigInt" }))).toBeTruthy()
+  })
+
+  it("rejects a negative bound and a fraction on UnsignedInteger", () => {
+    const negative = issuesOf(
+      withFields({
+        name: "a",
+        type: "UnsignedInteger",
+        options: { validations: [{ type: "min", value: -1 }] },
+      })
+    )
+
+    expect(negative[0]?.message).toContain("negative bound")
+
+    const fractional = issuesOf(
+      withFields({
+        name: "a",
+        type: "UnsignedInteger",
+        options: { validations: [{ type: "max", value: 1.5 }] },
+      })
+    )
+
+    expect(fractional[0]?.message).toContain("fractional bound")
+  })
+
+  it("accepts min and max on UnsignedInteger", () => {
+    expect(
+      isValid(
+        withFields({
+          name: "a",
+          type: "UnsignedInteger",
+          options: {
+            validations: [
+              { type: "min", value: 0 },
+              { type: "max", value: 100 },
+            ],
+          },
+        })
+      )
+    ).toBeTruthy()
+  })
+})
+
 describe("GraphQL type name collisions", () => {
   it("rejects Object fields whose type names collide", () => {
     const issues = issuesOf(

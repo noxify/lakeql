@@ -9,6 +9,7 @@
  * @module
  */
 
+import { DataSourceValidationError } from "@lakeql/datasource"
 import type { QueryDialect } from "@lakeql/query-builder"
 import {
   MssqlAdapter,
@@ -20,6 +21,40 @@ import {
 import { ADAPTER_NAME } from "./constants"
 import { quoteQualifiedIdentifier } from "./sql-helpers"
 
+const INT64_MIN = -(2n ** 63n)
+const INT64_MAX = 2n ** 63n - 1n
+/**
+ * Checks that a `bigint` filter value fits the T-SQL `bigint` type.
+ *
+ * @param value - The filter value.
+ * @throws {DataSourceValidationError} When the value is outside -2^63 to
+ *   2^63-1. The message never contains the value.
+ */
+export function assertInt64(value: bigint): void {
+  if (value < INT64_MIN || value > INT64_MAX) {
+    throw new DataSourceValidationError(
+      "A filter value is outside the Fabric bigint range (-9223372036854775808 to 9223372036854775807)"
+    )
+  }
+}
+/**
+ * Kysely's MSSQL compiler, except that a `bigint` value is bound as its
+ * decimal string and compared as `cast(@n as bigint)`. How the TDS driver
+ * binds a JavaScript `bigint` is not verified, and a string cannot be rounded
+ * on the way. A `number` value is a safe integer or a double and stays a
+ * plain parameter without a check or a cast.
+ */
+class FabricQueryCompiler extends MssqlQueryCompiler {
+  protected override appendValue(parameter: unknown): void {
+    if (typeof parameter !== "bigint") {
+      super.appendValue(parameter)
+      return
+    }
+    assertInt64(parameter)
+    this.addParameter(parameter.toString())
+    this.append(`cast(${this.getCurrentParameterPlaceholder()} as bigint)`)
+  }
+}
 /**
  * Fabric query dialect implementing the neutral {@link QueryDialect} contract.
  *
@@ -30,7 +65,7 @@ import { quoteQualifiedIdentifier } from "./sql-helpers"
 export const fabricDialect: QueryDialect = {
   adapterName: ADAPTER_NAME,
   createAdapter: () => new MssqlAdapter(),
-  createQueryCompiler: () => new MssqlQueryCompiler(),
+  createQueryCompiler: () => new FabricQueryCompiler(),
   createIntrospector: (db) => new MssqlIntrospector(db),
   // Milliseconds, divided by 1000.0: the result is a decimal, which the TDS
   // driver returns as a JS number (a bare DATEDIFF_BIG is bigint and arrives

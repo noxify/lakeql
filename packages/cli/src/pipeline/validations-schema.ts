@@ -178,7 +178,7 @@ export function generateValidationsSchema(
  *
  * Derives the base Zod type from the field type:
  * - String → z.string()
- * - Integer → z.number().int()
+ * - Integer, UnsignedInteger → z.number().int()
  * - Float → z.number()
  * - Boolean → z.boolean()
  * - DateTime → z.string().datetime()
@@ -212,7 +212,8 @@ function getBaseZodType(fieldType: FieldDefinition["type"]): ts.Expression {
     case "String": {
       return methodCall("z", "string")
     }
-    case "Integer": {
+    case "Integer":
+    case "UnsignedInteger": {
       return methodCall(methodCall("z", "number"), "int")
     }
     case "Float": {

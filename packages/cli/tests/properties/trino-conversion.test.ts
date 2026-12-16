@@ -12,7 +12,7 @@ import { columnsToDefinition } from "../support/model-columns"
 const TRINO_TO_FIELD_TYPE: Record<string, string> = {
   varchar: "String",
   integer: "Integer",
-  bigint: "Integer",
+  bigint: "BigInt",
   double: "Float",
   real: "Float",
   decimal: "Float",

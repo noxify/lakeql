@@ -14,7 +14,7 @@ type Node =
 const primitives: [string, PrimitiveType][] = [
   ["varchar", "String"],
   ["integer", "Integer"],
-  ["bigint", "Integer"],
+  ["bigint", "BigInt"],
   ["boolean", "Boolean"],
   ["date", "Date"],
   ["double", "Float"],

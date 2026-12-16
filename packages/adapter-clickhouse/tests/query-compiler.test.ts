@@ -1,3 +1,4 @@
+import { DataSourceValidationError } from "@lakeql/datasource"
 import {
   DummyDriver,
   Kysely,
@@ -40,6 +41,31 @@ describe(ClickHouseQueryCompiler, () => {
     expect(query.sql).toBe(`select "a" from "t" where "a" = {p1:${type}}`)
     expect(query.parameters).toStrictEqual([value])
   })
+
+  it.each([
+    [2n ** 63n, "Int128"],
+    [18_446_744_073_709_551_615n, "Int128"],
+    [-(2n ** 127n), "Int128"],
+    [2n ** 127n - 1n, "Int128"],
+    [2n ** 127n, "Int256"],
+    [-(2n ** 127n) - 1n, "Int256"],
+    [2n ** 255n - 1n, "Int256"],
+    [2n ** 255n, "UInt256"],
+    [2n ** 256n - 1n, "UInt256"],
+  ] as [bigint, string][])("binds the bigint %s as %s", (value, type) => {
+    const query = compileValue(value)
+
+    expect(query.sql).toBe(`select "a" from "t" where "a" = {p1:${type}}`)
+    expect(query.parameters).toStrictEqual([value])
+  })
+
+  it.each([2n ** 256n, -(2n ** 255n) - 1n])(
+    "rejects the bigint %s outside every integer type before the query",
+    (value) => {
+      expect(() => compileValue(value)).toThrow(DataSourceValidationError)
+      expect(() => compileValue(value)).not.toThrow(String(value))
+    }
+  )
 
   it("types a number beyond the safe integer range as Float64", () => {
     expect(compileValue(2 ** 60).sql).toContain("{p1:Float64}")

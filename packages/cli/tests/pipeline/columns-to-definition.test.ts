@@ -29,7 +29,7 @@ describe(columnsToDefinition, () => {
   it.each([
     ["varchar", "String"],
     ["integer", "Integer"],
-    ["bigint", "Integer"],
+    ["bigint", "BigInt"],
     ["double", "Float"],
     ["decimal(10,2)", "Float"],
     ["boolean", "Boolean"],

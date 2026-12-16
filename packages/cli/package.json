@@ -83,6 +83,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@lakeql/adapter-clickhouse": "workspace:*",
     "@lakeql/adapter-trino": "workspace:*",
     "@lakeql/tsconfig": "workspace:*",
     "@lakeql/vitest-config": "workspace:*",

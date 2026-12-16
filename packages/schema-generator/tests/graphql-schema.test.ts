@@ -45,6 +45,34 @@ describe(generateModel, () => {
         },
       ],
       [
+        { name: "fieldName", type: "BigInt" },
+        {
+          graphqlTplType: "'BigInt'",
+          graphqlType: "BigInt",
+          interfaceType: "string",
+        },
+      ],
+      [
+        { name: "fieldName", type: "UnsignedInteger" },
+        {
+          graphqlTplType: "'UnsignedInt'",
+          graphqlType: "UnsignedInt",
+          interfaceType: "number",
+        },
+      ],
+      [
+        {
+          name: "fieldName",
+          type: "UnsignedInteger",
+          options: { validations: [{ type: "max", value: 100 }] },
+        },
+        {
+          graphqlTplType: "'UnsignedInt'",
+          graphqlType: "UnsignedInt",
+          interfaceType: "number",
+        },
+      ],
+      [
         { name: "fieldName", type: "Boolean" },
         {
           graphqlTplType: "'Boolean'",

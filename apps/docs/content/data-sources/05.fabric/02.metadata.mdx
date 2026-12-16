@@ -27,3 +27,19 @@ Like the Trino adapter, the Fabric adapter builds its own SQL for metadata rathe
   the adapter always returns `description: undefined`. Trino maps a `comment`
   column; Fabric's column query has no equivalent mapped in.
 </Warning>
+
+## Type Mapping
+
+`pull` maps the T-SQL column types to LakeQL primitive types:
+
+| Fabric type | LakeQL type |
+| --- | --- |
+| `varchar`, `nvarchar`, `char`, `nchar`, `text`, `ntext`, `xml`, `uniqueidentifier`, `varbinary`, `binary` | `String` |
+| `tinyint`, `smallint`, `int` | `Integer` |
+| `bigint` | `BigInt` |
+| `float`, `real`, `decimal`, `numeric`, `money`, `smallmoney` | `Float` |
+| `bit` | `Boolean` |
+| `date` | `Date` |
+| `datetime`, `datetime2`, `datetimeoffset`, `smalldatetime`, `time` | `DateTime` |
+
+`bigint` is a `BigInt` field and is returned as a string of digits, see [field types](/docs/lakeql/endpoints/field-types#integer-types). The TDS driver may hand `bigint` over as a string; the field accepts a string of digits, a number and a `bigint`. A `bigint` filter value is bound as its decimal string and compared as `cast(@n as bigint)`. LakeQL has not verified this driver behavior against a live Fabric yet; the tests use a mock.

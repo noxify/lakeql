@@ -20,7 +20,15 @@ type AllowedOperators =
 /** The scalar types that receive a generated `FieldComparison` input type. */
 type ComparisonScalar = Extract<
   BuilderScalar,
-  "String" | "Int" | "Float" | "ID" | "Boolean" | "Date" | "DateTime"
+  | "String"
+  | "Int"
+  | "BigInt"
+  | "UnsignedInt"
+  | "Float"
+  | "ID"
+  | "Boolean"
+  | "Date"
+  | "DateTime"
 >
 
 /** List-typed operators accept an array of the field's scalar type. */
@@ -37,6 +45,8 @@ const BOOLEAN_OPERATORS = new Set<AllowedOperators>(["is", "isNot"])
 const COMPARISONS: Record<ComparisonScalar, AllowedOperators[]> = {
   String: ["eq", "neq", "like", "notLike", "in", "notIn"],
   Int: ["eq", "neq", "lt", "lte", "gt", "gte", "in", "notIn"],
+  BigInt: ["eq", "neq", "lt", "lte", "gt", "gte", "in", "notIn"],
+  UnsignedInt: ["eq", "neq", "lt", "lte", "gt", "gte", "in", "notIn"],
   Float: ["eq", "neq", "lt", "lte", "gt", "gte", "in", "notIn"],
   ID: ["eq", "neq", "in", "notIn"],
   Boolean: ["is", "isNot"],

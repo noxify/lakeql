@@ -23,6 +23,14 @@ describe("validation kinds per field type (task 13)", () => {
     expect(validationKindsForType("Float")).toStrictEqual(["min", "max"])
   })
 
+  it("offers numeric bounds for UnsignedInteger but none for BigInt", () => {
+    expect(validationKindsForType("UnsignedInteger")).toStrictEqual([
+      "min",
+      "max",
+    ])
+    expect(validationKindsForType("BigInt")).toStrictEqual([])
+  })
+
   it("offers no refinements for Boolean, Object, or Array", () => {
     expect(validationKindsForType("Boolean")).toStrictEqual([])
     expect(validationKindsForType("Object")).toStrictEqual([])

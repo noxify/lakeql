@@ -289,6 +289,16 @@ describe("renderTypedValue validation errors", () => {
   })
 })
 
+describe("insert of 64-bit values into a BIGINT column", () => {
+  it.each([
+    [9_223_372_036_854_775_807n, "9223372036854775807"],
+    [-(2n ** 63n), "-9223372036854775808"],
+    [9_007_199_254_740_993n, "9007199254740993"],
+  ])("renders the bigint %s exactly as %s", (value, text) => {
+    expect(renderTypedValue(value, scalar("BIGINT"), ["id"])).toBe(text)
+  })
+})
+
 describe("nested BIGINT range", () => {
   const row = {
     kind: "row",

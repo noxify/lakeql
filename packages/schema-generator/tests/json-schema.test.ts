@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
 
-import { generateJsonSchema } from "../src/json-schema"
+import {
+  generateJsonSchema,
+  generateJsonSchemaFromFields,
+} from "../src/json-schema"
 
 const primitives = [
   {
@@ -39,6 +42,7 @@ const primitives = [
 
   {
     expected: {
+      format: "bigint",
       type: "integer",
     },
     type: "bigint",
@@ -319,5 +323,25 @@ describe("complex", () => {
     }
 
     expect(generatedSchema).toMatchObject(expectedSchema)
+  })
+})
+
+describe("wide integer fields", () => {
+  it("marks BigInt and UnsignedInteger with a format", () => {
+    expect(
+      generateJsonSchemaFromFields([
+        { name: "a", type: "Integer" },
+        { name: "b", type: "BigInt" },
+        { name: "c", type: "UnsignedInteger" },
+        { name: "d", type: "Array", items: { type: "BigInt" } },
+      ])
+    ).toMatchObject({
+      properties: {
+        a: { type: "integer" },
+        b: { type: "integer", format: "bigint" },
+        c: { type: "integer", format: "uint", minimum: 0 },
+        d: { type: "array", items: { type: "integer", format: "bigint" } },
+      },
+    })
   })
 })

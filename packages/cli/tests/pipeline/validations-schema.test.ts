@@ -485,4 +485,20 @@ describe(generateValidationsSchema, () => {
       expect(parsed.diagnostics).toHaveLength(0)
     }
   )
+
+  it("builds an integer check for UnsignedInteger bounds", () => {
+    const result = generateValidationsSchema([
+      {
+        name: "count",
+        type: "UnsignedInteger",
+        options: {
+          required: true,
+          validations: [{ type: "max", value: 100 }],
+        },
+      },
+    ])
+    const output = printNodes(result ?? [])
+
+    expect(output).toContain("count: z.number().int().max(100)")
+  })
 })

@@ -698,3 +698,41 @@ describe("generated mutation field authorization and error mapping", () => {
     expect(code).toMatch(/catch \(error\) \{\s*handleErrorResponse\(error\)/u)
   })
 })
+describe("generateMutationSchema - BigInt and UnsignedInteger inputs", () => {
+  const fields: FieldDefinition[] = [
+    { name: "id", type: "BigInt", options: { required: true } },
+    { name: "count", type: "UnsignedInteger" },
+    { name: "ids", type: "Array", items: { type: "BigInt" } },
+    { name: "counts", type: "Array", items: { type: "UnsignedInteger" } },
+    { name: "plain", type: "Integer" },
+  ]
+  const output = printNodes(
+    generate({
+      models: modelsFor(fields),
+      mutationName: "createShopOrders",
+      mutationConfig: { loadStrategy: "append", basePath: "shop/orders" },
+      fieldDefinitions: fields,
+    })
+  )
+  const root = inputTypeBody(output, "Shop_OrdersInput")
+
+  it("uses the BigInt and UnsignedInt scalars for scalar fields", () => {
+    expect(root).toContain('id: t.field({ type: "BigInt", required: true })')
+    expect(root).toContain(
+      'count: t.field({ type: "UnsignedInt", required: false })'
+    )
+  })
+
+  it("uses the scalars for lists", () => {
+    expect(root).toContain(
+      'ids: t.field({ type: ["BigInt"], required: false })'
+    )
+    expect(root).toContain(
+      'counts: t.field({ type: ["UnsignedInt"], required: false })'
+    )
+  })
+
+  it("keeps Int on the shorthand method", () => {
+    expect(root).toContain("plain: t.int({ required: false })")
+  })
+})

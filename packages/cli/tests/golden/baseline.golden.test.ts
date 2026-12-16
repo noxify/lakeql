@@ -97,7 +97,7 @@ function custom(
 
 const fixtures = {
   "pulled-mixed": pulled({
-    order_id: "bigint",
+    order_id: "integer",
     "Order-Line": "varchar",
     "Order Date": "date",
     "Event Time": "timestamp(3)",
@@ -115,12 +115,12 @@ const fixtures = {
       city: "varchar",
       "Postal-Code": "integer",
     },
-    items: [{ "Sku Code": "varchar", quantity: "bigint" }],
+    items: [{ "Sku Code": "varchar", quantity: "integer" }],
   }),
   // `pull` builds the definition from an object, which lists integer-like
   // columns first; the generated surface keeps that order.
   "pulled-integer-like": pulled({
-    order_id: "bigint",
+    order_id: "integer",
     "2023": "double",
     status: "varchar",
     "2024": "double",

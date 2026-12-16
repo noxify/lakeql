@@ -1,3 +1,4 @@
+import { DataSourceValidationError } from "@lakeql/datasource"
 import { generateQuery } from "@lakeql/query-builder"
 import type { Where } from "@lakeql/query-builder"
 import { DummyDriver, Kysely } from "kysely"
@@ -163,4 +164,56 @@ describe("fabricDialect paging", () => {
     expect(query.sql).toContain("offset @1 rows FETCH NEXT 10 ROWS ONLY")
     expect(query.parameters).toStrictEqual([20])
   })
+})
+
+describe("fabricDialect with bigint filter values", () => {
+  const fields = [{ column: "Id", name: "id", type: "BigInt" as const }]
+  function compileEq(value: unknown) {
+    return generateQuery<Record<string, unknown>>({
+      catalog: "lake",
+      dialect: fabricDialect,
+      fields,
+      schema: "dbo",
+      selectFields: ["id"],
+      sorting: [{ direction: "asc", field: "id" }],
+      table: "t",
+      userQuery: { id: value } as unknown as Where,
+    })
+  }
+
+  it.each([
+    [2n ** 53n + 1n, "9007199254740993"],
+    [2n ** 63n - 1n, "9223372036854775807"],
+    [-(2n ** 63n), "-9223372036854775808"],
+    [5n, "5"],
+  ])("binds the bigint %s as the string %s with a cast", (value, text) => {
+    const query = compileEq({ eq: value })
+
+    expect(query.sql).toContain("cast(@1 as bigint)")
+    expect(query.parameters).toContain(text)
+    expect(query.parameters).not.toContain(value)
+  })
+
+  it("casts every element of an in list", () => {
+    const query = compileEq({ in: [1n, 2n ** 62n] })
+
+    expect(query.sql).toContain("in (cast(@1 as bigint), cast(@2 as bigint))")
+    expect(query.parameters).toStrictEqual(
+      expect.arrayContaining(["1", "4611686018427387904"])
+    )
+  })
+
+  it("leaves a number value as a plain parameter", () => {
+    const query = compileEq({ eq: 42 })
+
+    expect(query.sql).not.toContain("cast(")
+    expect(query.parameters).toContain(42)
+  })
+
+  it.each([2n ** 63n, -(2n ** 63n) - 1n])(
+    "rejects the bigint %s outside the 64-bit range",
+    (value) => {
+      expect(() => compileEq({ eq: value })).toThrow(DataSourceValidationError)
+    }
+  )
 })

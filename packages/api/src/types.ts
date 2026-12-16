@@ -79,6 +79,14 @@ export interface UserScalars {
       Output: Date
       Input: Date
     }
+    BigInt: {
+      Output: bigint | number | string
+      Input: bigint
+    }
+    UnsignedInt: {
+      Output: number
+      Input: number
+    }
     JSONObject: {
       Output: Record<string, unknown>
       Input: Record<string, unknown>

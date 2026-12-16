@@ -15,6 +15,8 @@
 export type PrimitiveType =
   | "String"
   | "Integer"
+  | "BigInt"
+  | "UnsignedInteger"
   | "Float"
   | "Boolean"
   | "Date"

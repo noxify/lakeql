@@ -34,7 +34,7 @@ function ownValue(record: Record<string, unknown>, key: string): unknown {
  * - `Date` in a `format: "date"` string column → `YYYY-MM-DD` in UTC
  * - a string with a lone surrogate is rejected
  * - `integer` → `BigInt`; accepts a safe integer, a `bigint` or a decimal
- *   integer string (`-?\d+`), nothing else
+ *   integer string (`-?\d+`), nothing else, and only within -2^63 to 2^63-1
  * - `object` → recursively coerced record; accepts a plain object only
  * - `array` → element-wise coerced array (per `items` schema); accepts an
  *   array only
@@ -46,8 +46,8 @@ function ownValue(record: Record<string, unknown>, key: string): unknown {
  * @param path - Column names from the top-level column down, for errors.
  * @throws {DataSourceValidationError} When a `date-time` string is not a valid
  *   ISO 8601 datetime, a `Date` in a `date` column is invalid, a string
- *   contains a lone surrogate, or a value does not fit an `integer`, `object`
- *   or `array` column; the message and `field` name the dotted column path.
+ *   contains a lone surrogate, or a value does not fit an `integer` (also one
+ *   outside the 64-bit range), `object` or `array` column; the message and `field` name the dotted column path.
  *   A value is never changed silently.
  */
 export function coerceValue(
@@ -84,18 +84,27 @@ export function coerceValue(
   }
 }
 
-/** Coerces a value of an integer column to a `BigInt`. */
+const INT64_MIN = -(2n ** 63n)
+const INT64_MAX = 2n ** 63n - 1n
+/**
+ * Coerces a value of an integer column to a `BigInt` and checks that it fits
+ * the 64-bit signed integer of the Parquet column.
+ */
 function coerceInteger(value: unknown, path: readonly string[]): bigint {
+  let integer: bigint
   if (typeof value === "bigint") {
-    return value
+    integer = value
+  } else if (typeof value === "number" && Number.isSafeInteger(value)) {
+    integer = BigInt(value)
+  } else if (typeof value === "string" && /^-?\d+$/u.test(value)) {
+    integer = BigInt(value)
+  } else {
+    throw invalidValue(path, "an integer")
   }
-  if (typeof value === "number" && Number.isSafeInteger(value)) {
-    return BigInt(value)
+  if (integer < INT64_MIN || integer > INT64_MAX) {
+    throw invalidValue(path, "an integer from -2^63 to 2^63-1")
   }
-  if (typeof value === "string" && /^-?\d+$/u.test(value)) {
-    return BigInt(value)
-  }
-  throw invalidValue(path, "an integer")
+  return integer
 }
 
 /** Whether `value` is an object literal or a null-prototype object. */

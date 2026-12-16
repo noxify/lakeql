@@ -27,7 +27,7 @@ describe("Fabric type mapper", () => {
       ["varbinary", "String"],
       ["binary", "String"],
       ["int", "Integer"],
-      ["bigint", "Integer"],
+      ["bigint", "BigInt"],
       ["smallint", "Integer"],
       ["tinyint", "Integer"],
       ["float", "Float"],
@@ -55,7 +55,7 @@ describe("Fabric type mapper", () => {
 
     it("is case-insensitive", () => {
       expect(leaf("NVARCHAR")).toBe("String")
-      expect(leaf("BigInt")).toBe("Integer")
+      expect(leaf("BigInt")).toBe("BigInt")
     })
 
     it("falls back to String for unknown types", () => {

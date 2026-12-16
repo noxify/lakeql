@@ -15,6 +15,31 @@ const object: JsonSchema = {
 }
 const array: JsonSchema = { type: "array", items: { type: ["string", "null"] } }
 
+describe("64-bit integer range", () => {
+  it.each([
+    [9_223_372_036_854_775_807n, 9_223_372_036_854_775_807n],
+    [-(2n ** 63n), -(2n ** 63n)],
+    ["9223372036854775807", 9_223_372_036_854_775_807n],
+    ["-9223372036854775808", -(2n ** 63n)],
+  ])("accepts the bound %s", (value, expected) => {
+    expect(coerceValue(value, integer, ["f"])).toBe(expected)
+  })
+
+  it.each([
+    2n ** 63n,
+    -(2n ** 63n) - 1n,
+    2n ** 64n - 1n,
+    "9223372036854775808",
+    "-9223372036854775809",
+    `1${"0".repeat(40)}`,
+  ])("rejects %s and names the column", (value) => {
+    expect(() => coerceValue(value, integer, ["f"])).toThrow(
+      DataSourceValidationError
+    )
+    expect(() => coerceValue(value, integer, ["f"])).toThrow(/column "f"/u)
+  })
+})
+
 describe("integer columns", () => {
   it.each([
     [5, 5n],

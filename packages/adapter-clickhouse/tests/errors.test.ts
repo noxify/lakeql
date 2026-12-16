@@ -10,7 +10,6 @@ import {
 import { describe, expect, it } from "vitest"
 
 import { classifyClickHouseError } from "../src/errors"
-import { ClickHouseValueError } from "../src/row-values"
 
 const MARKER = "marker-value-7731"
 const SOURCE = "warehouse"
@@ -34,16 +33,6 @@ describe(classifyClickHouseError, () => {
     const validation = new TimeoutError("t", "clickhouse", SOURCE)
     expect(classify(validation)).toBe(validation)
     expect(original).toBeInstanceOf(DataSourceError)
-  })
-
-  it("maps the tagged value error to a query error with its own message", () => {
-    const error = new ClickHouseValueError(
-      'ClickHouse returned an integer outside the safe range for field "v"'
-    )
-    const result = classify(error)
-    expect(result).toBeInstanceOf(QueryExecutionError)
-    expect(result.message).toBe(error.message)
-    expect(result.cause).toBe(error)
   })
 
   it.each([

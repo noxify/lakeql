@@ -195,3 +195,33 @@ describe("query()", () => {
     expect(capturedUser).toBe("other_user")
   })
 })
+
+describe("query() with 64-bit integers", () => {
+  beforeAll(() => server.listen({ onUnhandledFrame: "error" }))
+  afterEach(() => server.resetHandlers())
+
+  afterAll(() => server.close())
+
+  it("returns integers above 2^53, the 64-bit bounds and small integers exactly", async () => {
+    const body = `{"id":"q1","infoUri":"${mockUrl}/ui/query.html?q1","stats":${JSON.stringify(baseStats)},"warnings":[],"columns":[{"name":"id","type":"bigint"}],"data":[[9007199254740993],[9223372036854775807],[-9223372036854775808],[42]]}`
+
+    server.use(
+      http.post(
+        `${mockUrl}/v1/statement`,
+        () =>
+          new HttpResponse(body, {
+            headers: { "Content-Type": "application/json" },
+          })
+      )
+    )
+
+    const result = await createClient().query({ sql: "SELECT id" })
+
+    expect(result).toStrictEqual([
+      [9_007_199_254_740_993n],
+      [9_223_372_036_854_775_807n],
+      [-9_223_372_036_854_775_808n],
+      [42],
+    ])
+  })
+})

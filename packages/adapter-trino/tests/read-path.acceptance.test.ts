@@ -1,6 +1,6 @@
 // oxlint-disable vitest/require-mock-type-parameters
 // oxlint-disable vitest/max-expects
-import type { DataSourceReadInput } from "@lakeql/datasource"
+import type { DataSourceReadInput, EndpointFieldNode } from "@lakeql/datasource"
 import { DataSourceValidationError } from "@lakeql/datasource"
 import { createSqlReadStrategy } from "@lakeql/sql-read-strategy"
 import type { Column, TrinoClient } from "@lakeql/trino-client"
@@ -243,6 +243,96 @@ describe("read path with transformed columns", () => {
         { sku_code: "SKU 2", quantity: 3 },
       ],
     })
+  })
+})
+
+describe("read path with 64-bit integers", () => {
+  const wide: EndpointFieldNode[] = [
+    { name: "id", column: "id", type: "BigInt" },
+    { name: "count", column: "count", type: "UnsignedInteger" },
+    { name: "plain", column: "plain", type: "Integer" },
+    { name: "ratio", column: "ratio", type: "Float" },
+  ]
+  const wideSchema = {
+    type: "object",
+    properties: {
+      id: { type: "integer", format: "bigint" },
+      count: { type: "integer", format: "uint", minimum: 0 },
+      plain: { type: "integer" },
+      ratio: { type: "number" },
+    },
+  }
+
+  it("returns a bigint above 2^53 as an exact string", async () => {
+    const h = harness(
+      [
+        column("id", "bigint"),
+        column("count", "bigint"),
+        column("plain", "integer"),
+        column("ratio", "double"),
+      ],
+      [9_223_372_036_854_775_807n, 4_294_967_295, 7, 1.5]
+    )
+    const { nodes } = await h.read({
+      fields: wide,
+      schema: wideSchema,
+      selectFields: ["id", "count", "plain", "ratio"],
+      sorting: [{ field: "id", direction: "asc" }],
+    })
+
+    expect(nodes[0]).toStrictEqual({
+      id: "9223372036854775807",
+      count: 4_294_967_295,
+      plain: 7,
+      ratio: 1.5,
+    })
+  })
+
+  it("rounds a bigint in a Float field (a double the client read as an integer)", async () => {
+    const h = harness([column("ratio", "double")], [9_007_199_254_740_993n])
+    const { nodes } = await h.read({
+      fields: [wide[3] as EndpointFieldNode],
+      schema: {
+        type: "object",
+        properties: { ratio: { type: "number" } },
+      },
+      selectFields: ["ratio"],
+      sorting: [{ field: "ratio", direction: "asc" }],
+    })
+
+    expect(nodes[0]).toStrictEqual({ ratio: 9_007_199_254_740_992 })
+  })
+
+  it("fails for a bigint in an Integer field and names the field", async () => {
+    const h = harness([column("plain", "bigint")], [9_007_199_254_740_993n])
+
+    await expect(
+      h.read({
+        fields: [wide[2] as EndpointFieldNode],
+        schema: {
+          type: "object",
+          properties: { plain: { type: "integer" } },
+        },
+        selectFields: ["plain"],
+        sorting: [{ field: "plain", direction: "asc" }],
+      })
+    ).rejects.toThrow(/Field "plain"/u)
+  })
+
+  it("sends a bigint filter as an exact cast literal", async () => {
+    const h = harness([column("id", "bigint")], [1n])
+    await h.read({
+      fields: [wide[0] as EndpointFieldNode],
+      schema: {
+        type: "object",
+        properties: { id: { type: "integer", format: "bigint" } },
+      },
+      selectFields: ["id"],
+      filter: { id: { eq: 9_223_372_036_854_775_807n } },
+      sorting: [{ field: "id", direction: "asc" }],
+    })
+
+    expect(h.sql()).toContain("CAST(9223372036854775807 AS bigint)")
   })
 })
 

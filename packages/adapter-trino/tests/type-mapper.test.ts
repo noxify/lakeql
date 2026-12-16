@@ -31,7 +31,7 @@ describe("Trino type parser: leaves", () => {
     ["json", "String"],
     ["uuid", "String"],
     ["varbinary", "String"],
-    ["bigint", "Integer"],
+    ["bigint", "BigInt"],
     ["integer", "Integer"],
     ["int", "Integer"],
     ["smallint", "Integer"],
@@ -50,7 +50,7 @@ describe("Trino type parser: leaves", () => {
     ["timestamp(3)", "DateTime"],
     ["timestamp(3) with time zone", "DateTime"],
     ["VARCHAR", "String"],
-    ["BigInt", "Integer"],
+    ["BigInt", "BigInt"],
     ["hyperloglog", "String"],
     ["double precision", "String"],
   ] as [string, PrimitiveType][])(

@@ -8,7 +8,6 @@ import {
 } from "@lakeql/datasource"
 
 import { ADAPTER_NAME } from "./constants"
-import { ClickHouseValueError } from "./row-values"
 
 /** Server codes meaning the credentials were not accepted. */
 const AUTHENTICATION_CODES: ReadonlySet<string> = new Set(["516", "192", "193"])
@@ -80,15 +79,6 @@ export function classifyClickHouseError(
     return error
   }
   const cause = { cause: error }
-
-  if (error instanceof ClickHouseValueError) {
-    return new QueryExecutionError(
-      error.message,
-      ADAPTER_NAME,
-      dataSource,
-      cause
-    )
-  }
 
   if (isServerError(error)) {
     const { code } = error

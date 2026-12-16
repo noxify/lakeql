@@ -1,0 +1,187 @@
+{
+  "definition": [
+    {
+      "name": "a_int32",
+      "type": "Integer"
+    },
+    {
+      "name": "b_int64",
+      "type": "BigInt"
+    },
+    {
+      "name": "c_int128",
+      "type": "BigInt"
+    },
+    {
+      "name": "d_uint16",
+      "type": "Integer"
+    },
+    {
+      "name": "e_uint32",
+      "type": "UnsignedInteger"
+    },
+    {
+      "name": "f_uint64",
+      "type": "BigInt"
+    }
+  ],
+  "jsonSchema": {
+    "$schema": "https://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "properties": {
+      "a_int32": {
+        "type": "integer"
+      },
+      "b_int64": {
+        "format": "bigint",
+        "type": "integer"
+      },
+      "c_int128": {
+        "format": "bigint",
+        "type": "integer"
+      },
+      "d_uint16": {
+        "type": "integer"
+      },
+      "e_uint32": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "f_uint64": {
+        "format": "bigint",
+        "type": "integer"
+      }
+    },
+    "type": "object"
+  },
+  "types": {
+    "Analytics_Events": {
+      "kind": "object",
+      "fields": [
+        [
+          "a_int32",
+          "Int"
+        ],
+        [
+          "b_int64",
+          "BigInt"
+        ],
+        [
+          "c_int128",
+          "BigInt"
+        ],
+        [
+          "d_uint16",
+          "Int"
+        ],
+        [
+          "e_uint32",
+          "UnsignedInt"
+        ],
+        [
+          "f_uint64",
+          "BigInt"
+        ]
+      ]
+    },
+    "Analytics_EventsConnection": {
+      "kind": "object",
+      "fields": [
+        [
+          "totalCount",
+          "Int"
+        ],
+        [
+          "pageInfo",
+          "PageInfo"
+        ],
+        [
+          "nodes",
+          "[Analytics_Events]"
+        ]
+      ]
+    },
+    "Analytics_EventsFilterInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "a_int32",
+          "IntFieldComparison"
+        ],
+        [
+          "b_int64",
+          "BigIntFieldComparison"
+        ],
+        [
+          "c_int128",
+          "BigIntFieldComparison"
+        ],
+        [
+          "d_uint16",
+          "IntFieldComparison"
+        ],
+        [
+          "e_uint32",
+          "UnsignedIntFieldComparison"
+        ],
+        [
+          "f_uint64",
+          "BigIntFieldComparison"
+        ],
+        [
+          "and",
+          "[Analytics_EventsFilterInput]"
+        ],
+        [
+          "or",
+          "[Analytics_EventsFilterInput]"
+        ]
+      ]
+    },
+    "Analytics_EventsSortFields": {
+      "kind": "enum",
+      "fields": [],
+      "values": [
+        "a_int32",
+        "b_int64",
+        "c_int128",
+        "d_uint16",
+        "e_uint32",
+        "f_uint64"
+      ]
+    },
+    "Analytics_EventsSortOrder": {
+      "kind": "input",
+      "fields": [
+        [
+          "field",
+          "Analytics_EventsSortFields!"
+        ],
+        [
+          "direction",
+          "SortDirection!"
+        ]
+      ]
+    }
+  },
+  "interfaces": {
+    "Analytics_EventsInterface": [
+      "a_int32",
+      "b_int64",
+      "c_int128",
+      "d_uint16",
+      "e_uint32",
+      "f_uint64"
+    ],
+    "TableDefinition": [
+      "a_int32",
+      "b_int64",
+      "c_int128",
+      "d_uint16",
+      "e_uint32",
+      "f_uint64"
+    ]
+  },
+  "interfaceFile": "export interface Analytics_EventsInterface {\n  a_int32?: number\n  b_int64?: string\n  c_int128?: string\n  d_uint16?: number\n  e_uint32?: number\n  f_uint64?: string\n}\n\nexport interface TableDefinition {\n  a_int32: number\n  b_int64: string\n  c_int128: string\n  d_uint16: number\n  e_uint32: number\n  f_uint64: string\n}\n"
+}

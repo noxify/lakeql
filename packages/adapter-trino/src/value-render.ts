@@ -87,6 +87,29 @@ export function renderValue(
   }
 }
 
+const INT64_MIN_PARAMETER = -(2n ** 63n)
+const INT64_MAX_PARAMETER = 2n ** 63n - 1n
+/**
+ * Renders a `bigint` read parameter as an exact `bigint` literal.
+ *
+ * A bare literal beyond the 64-bit range would be read as a `decimal`, and a
+ * small one as `integer`. The cast fixes the type, and the range check stops
+ * a value that no `bigint` column holds before the query runs. A `number`
+ * parameter is a safe integer or a double and needs neither.
+ *
+ * @param value - The parameter value.
+ * @returns `CAST(<digits> AS bigint)`.
+ * @throws {DataSourceValidationError} When the value is outside the Trino
+ *   `bigint` range (-2^63 to 2^63-1). The message never contains the value.
+ */
+export function renderBigintParameter(value: bigint): string {
+  if (value < INT64_MIN_PARAMETER || value > INT64_MAX_PARAMETER) {
+    throw new DataSourceValidationError(
+      "A filter value is outside the Trino bigint range (-9223372036854775808 to 9223372036854775807)"
+    )
+  }
+  return `CAST(${value.toString()} AS bigint)`
+}
 /**
  * Renders a `Date` as a Trino `TIMESTAMP` literal with millisecond precision.
  */

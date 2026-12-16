@@ -1,0 +1,111 @@
+{
+  "definition": [
+    {
+      "name": "id",
+      "type": "BigInt"
+    },
+    {
+      "name": "amount",
+      "type": "Integer"
+    }
+  ],
+  "jsonSchema": {
+    "$schema": "https://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "properties": {
+      "amount": {
+        "type": "integer"
+      },
+      "id": {
+        "format": "bigint",
+        "type": "integer"
+      }
+    },
+    "type": "object"
+  },
+  "types": {
+    "Analytics_Events": {
+      "kind": "object",
+      "fields": [
+        [
+          "id",
+          "BigInt"
+        ],
+        [
+          "amount",
+          "Int"
+        ]
+      ]
+    },
+    "Analytics_EventsConnection": {
+      "kind": "object",
+      "fields": [
+        [
+          "totalCount",
+          "Int"
+        ],
+        [
+          "pageInfo",
+          "PageInfo"
+        ],
+        [
+          "nodes",
+          "[Analytics_Events]"
+        ]
+      ]
+    },
+    "Analytics_EventsFilterInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "id",
+          "BigIntFieldComparison"
+        ],
+        [
+          "amount",
+          "IntFieldComparison"
+        ],
+        [
+          "and",
+          "[Analytics_EventsFilterInput]"
+        ],
+        [
+          "or",
+          "[Analytics_EventsFilterInput]"
+        ]
+      ]
+    },
+    "Analytics_EventsSortFields": {
+      "kind": "enum",
+      "fields": [],
+      "values": [
+        "id",
+        "amount"
+      ]
+    },
+    "Analytics_EventsSortOrder": {
+      "kind": "input",
+      "fields": [
+        [
+          "field",
+          "Analytics_EventsSortFields!"
+        ],
+        [
+          "direction",
+          "SortDirection!"
+        ]
+      ]
+    }
+  },
+  "interfaces": {
+    "Analytics_EventsInterface": [
+      "id",
+      "amount"
+    ],
+    "TableDefinition": [
+      "id",
+      "amount"
+    ]
+  },
+  "interfaceFile": "export interface Analytics_EventsInterface {\n  id?: string\n  amount?: number\n}\n\nexport interface TableDefinition {\n  id: string\n  amount: number\n}\n"
+}

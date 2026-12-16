@@ -6,6 +6,7 @@ import {
 } from "./errors"
 import { POST_RETRYABLE_STATUS_CODES, withRetry } from "./retry"
 import type { RetryConfig } from "./retry"
+import { parseTrinoJson } from "./reviver"
 import type {
   ColumnInfo,
   GetColumnsProps,
@@ -476,7 +477,7 @@ export class TrinoClient {
       )
     }
 
-    const data = (await response.json()) as QueryResult<TRow>
+    const data = parseTrinoJson(await response.text()) as QueryResult<TRow>
 
     if (data.error) {
       throw new TrinoQueryError(

@@ -8,6 +8,12 @@
  * adapter names and never decodes date/timestamp or timezone information —
  * that stays adapter-owned in the normalizer.
  *
+ * Integers: an adapter reader hands over an integer outside ±(2^53 − 1) as a
+ * `bigint` (and Fabric hands over a 64-bit integer as a string). This module
+ * makes the value match its field type: a `BigInt` field becomes a string of
+ * digits, an `UnsignedInteger` field a number, a `Float` field a (rounded)
+ * number. An `Integer` field cannot hold such a value and is an error.
+ *
  * @module
  */
 
@@ -19,6 +25,11 @@ import type { EndpointFieldNode, MapFormat } from "@lakeql/datasource"
 export interface TransformSchema {
   /** JSON-Schema type. Only `"object"` and `"array"` trigger recursion. */
   type?: string
+  /**
+   * JSON-Schema format. `"bigint"` marks a `BigInt` field and `"uint"` an
+   * `UnsignedInteger` field (both have the type `"integer"`).
+   */
+  format?: string
   /** Property schemas for `"object"` types, keyed by the real column. */
   properties?: Record<string, TransformSchema>
   /** Item schema for `"array"` types. */
@@ -49,6 +60,138 @@ function isStructuralType(type: string | undefined): boolean {
   return type === "object" || type === "array"
 }
 
+/** The integer-like kind of a scalar field, from its schema or its field type. */
+type IntegerKind = "integer" | "bigint" | "unsigned" | "float"
+/** What the field-map type of a map key says about its integer kind. */
+function kindOfNode(node: EndpointFieldNode): IntegerKind | undefined {
+  switch (node.type) {
+    case "Integer": {
+      return "integer"
+    }
+    case "BigInt": {
+      return "bigint"
+    }
+    case "UnsignedInteger": {
+      return "unsigned"
+    }
+    case "Float": {
+      return "float"
+    }
+    default: {
+      return undefined
+    }
+  }
+}
+/** What a field schema says about its integer kind. */
+function kindOfSchema(schema: TransformSchema): IntegerKind | undefined {
+  if (schema.type === "integer") {
+    if (schema.format === "bigint") {
+      return "bigint"
+    }
+    return schema.format === "uint" ? "unsigned" : "integer"
+  }
+  return schema.type === "number" ? "float" : undefined
+}
+const INTEGER_TEXT = /^-?\d+$/u
+/** The text of a `BigInt` field value. */
+function toBigIntText(value: unknown, name: string): string {
+  if (typeof value === "bigint") {
+    return value.toString()
+  }
+  if (typeof value === "number" && Number.isSafeInteger(value)) {
+    return String(value)
+  }
+  if (typeof value === "string" && INTEGER_TEXT.test(value)) {
+    return value
+  }
+  throw new TypeError(
+    `Malformed adapter response: field "${name}" is a BigInt field but the value is not an integer`
+  )
+}
+/** The number of an `UnsignedInteger` field value. */
+function toUnsignedNumber(value: unknown, name: string): number {
+  const number = typeof value === "bigint" ? Number(value) : value
+  if (
+    typeof number === "number" &&
+    Number.isSafeInteger(number) &&
+    number >= 0 &&
+    (typeof value !== "bigint" || BigInt(number) === value)
+  ) {
+    return number
+  }
+  throw new RangeError(
+    `Malformed adapter response: field "${name}" is an UnsignedInteger field but the value is not an integer from 0 to ${Number.MAX_SAFE_INTEGER}`
+  )
+}
+/** Checks that an `Integer` field value is a safe number. */
+function assertSafeInteger(value: unknown, name: string): void {
+  if (
+    typeof value === "bigint" ||
+    (typeof value === "number" &&
+      Number.isInteger(value) &&
+      !Number.isSafeInteger(value))
+  ) {
+    throw new RangeError(
+      `Field "${name}" is an Integer field but the value is outside the safe range (±${Number.MAX_SAFE_INTEGER}). Run "lakeql pull" to regenerate the endpoint, or set the field type to "BigInt".`
+    )
+  }
+}
+/**
+ * Makes an integer-like value match its field type.
+ *
+ * @param kind - The integer kind of the field.
+ * @param value - The value as the adapter handed it over.
+ * @param name - The API name of the field, for the error message.
+ * @returns A string of digits (`bigint`), a number (`unsigned`, `float`) or
+ *   the value as it is (`integer`, when it is safe).
+ * @throws {RangeError} When an `integer` field gets a `bigint` or an unsafe
+ *   number, or an `unsigned` field a value outside 0 to 2^53 − 1.
+ * @throws {TypeError} When a `bigint` field gets a value that is not an
+ *   integer.
+ */
+function convertInteger(
+  kind: IntegerKind,
+  value: unknown,
+  name: string
+): unknown {
+  if (value === null || value === undefined) {
+    return null
+  }
+  switch (kind) {
+    case "bigint": {
+      return toBigIntText(value, name)
+    }
+    case "unsigned": {
+      return toUnsignedNumber(value, name)
+    }
+    case "float": {
+      return typeof value === "bigint" ? Number(value) : value
+    }
+    default: {
+      assertSafeInteger(value, name)
+      return value
+    }
+  }
+}
+/**
+ * Replaces every `bigint` inside a JSON-like value by its decimal string, so
+ * the value can be serialized. Plain objects and arrays are copied; any other
+ * value is returned as it is.
+ */
+function stringifyBigInts(value: unknown): unknown {
+  if (typeof value === "bigint") {
+    return value.toString()
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stringifyBigInts(item))
+  }
+  if (typeof value === "object" && value !== null && isPlainObject(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, stringifyBigInts(item)])
+    )
+  }
+  return value
+}
 /**
  * Indexes the nodes of one level by their lower-cased column.
  *
@@ -134,7 +277,8 @@ function transformObjectRecord(
         readColumn(record, column),
         fieldSchema,
         node.children ?? [],
-        node.map
+        node.map,
+        node.name
       ),
     ])
   }
@@ -180,17 +324,39 @@ function readMapEntries(
   return undefined
 }
 
-/** Restores the type of a key that came from an object key (always a string). */
+/**
+ * Makes a map key match its key type.
+ *
+ * A key that came from an object key is always a string: `Integer`, `Float`
+ * and `UnsignedInteger` keys are read back as numbers and `Boolean` keys as
+ * booleans. A `BigInt` key stays a string, because a number would round it.
+ * Other keys (a `Map` or an entries list) are converted like a field value.
+ *
+ * @throws {RangeError} When an `UnsignedInteger` key is not an integer from 0
+ *   to 2^53 − 1 or an `Integer` key is a `bigint`.
+ */
 function typeMapKey(
   key: unknown,
-  node: EndpointFieldNode | undefined
+  node: EndpointFieldNode | undefined,
+  fromObject: boolean
 ): unknown {
-  if (typeof key !== "string" || node === undefined) {
+  if (node === undefined) {
     return key
   }
-  if (node.type === "Integer" || node.type === "Float") {
+  const kind = kindOfNode(node)
+  if (typeof key !== "string" || !fromObject) {
+    return kind === undefined ? key : convertInteger(kind, key, node.name)
+  }
+  if (kind === "integer" || kind === "float") {
     const number = Number(key)
     return key.trim() !== "" && Number.isFinite(number) ? number : key
+  }
+  if (kind === "unsigned") {
+    return convertInteger(
+      kind,
+      INTEGER_TEXT.test(key) ? Number(key) : key,
+      "key"
+    )
   }
   if (node.type === "Boolean") {
     if (key === "true") {
@@ -202,15 +368,15 @@ function typeMapKey(
   }
   return key
 }
-
 /**
  * Converts the engine value of a map field to the chosen form.
  *
  * The engine delivers a plain object (ClickHouse, Trino), a `Map` or a list of
  * `{ key, value }` entries (DuckDB). `"entries"` returns a list of
  * `{ key, value }` objects in source order, with the value transformed
- * against the `value` node. `"object"` returns one plain object; the value is
- * passed through as the engine delivered it. A value that is none of these is
+ * against the `value` node. `"object"` returns one plain object; a value is
+ * passed through as the engine delivered it, except that a `bigint` becomes a
+ * string of digits (JSON cannot carry it). A value that is none of these is
  * kept as is.
  */
 function transformMapValue(
@@ -229,7 +395,7 @@ function transformMapValue(
   if (map === "object") {
     // fromEntries defines own properties, so a key `__proto__` is kept.
     return Object.fromEntries(
-      entries.map((entry) => [String(entry.key), entry.value])
+      entries.map((entry) => [String(entry.key), stringifyBigInts(entry.value)])
     )
   }
   const keyNode = nodes.find((node) => node.name === "key")
@@ -238,12 +404,13 @@ function transformMapValue(
   const valueSchema: TransformSchema =
     itemProperties[valueNode?.column ?? "value"] ?? {}
   return entries.map((entry) => ({
-    key: entry.fromObject ? typeMapKey(entry.key, keyNode) : entry.key,
+    key: typeMapKey(entry.key, keyNode, entry.fromObject),
     value: transformValue(
       entry.value,
       valueSchema,
       valueNode?.children ?? [],
-      valueNode?.map
+      valueNode?.map,
+      valueNode?.name ?? "value"
     ),
   }))
 }
@@ -252,15 +419,17 @@ function transformMapValue(
  * Transforms a single value according to its field schema.
  *
  * - Object values recurse via `schema.properties`.
- * - Array values recurse via `schema.items` (scalars pass through, objects
- *   are transformed element-by-element).
- * - Scalar values are copied through, normalizing `null`/`undefined` to `null`.
+ * - Array values recurse via `schema.items` (objects are transformed
+ *   element-by-element, integer scalars are converted per element).
+ * - Scalar values are copied through, normalizing `null`/`undefined` to `null`;
+ *   integer-like scalars are made to match their field type.
  */
 function transformValue(
   value: unknown,
   schema: TransformSchema,
   nodes: readonly EndpointFieldNode[],
-  map?: MapFormat
+  map?: MapFormat,
+  name = ""
 ): unknown {
   if (map !== undefined) {
     return transformMapValue(value, schema, nodes, map)
@@ -292,14 +461,22 @@ function transformValue(
       return value
     }
     const itemSchema = schema.items
-    // Arrays of scalars (or no item schema) pass through unchanged.
-    if (itemSchema === undefined || !isStructuralType(itemSchema.type)) {
+    if (itemSchema === undefined) {
       return value
+    }
+    if (!isStructuralType(itemSchema.type)) {
+      const itemKind = kindOfSchema(itemSchema)
+      return itemKind === undefined
+        ? value
+        : value.map((element) => convertInteger(itemKind, element, name))
     }
     return value.map((element) => transformValue(element, itemSchema, nodes))
   }
   // Scalar field: normalize null-ish to null, otherwise preserve.
-  return value ?? null
+  const kind = kindOfSchema(schema)
+  return kind === undefined
+    ? (value ?? null)
+    : convertInteger(kind, value, name)
 }
 
 /**

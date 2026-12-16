@@ -421,6 +421,8 @@ export const mutationSchema = z.union([z.literal(false), mutationConfigSchema])
 export const primitiveTypes = [
   "String",
   "Integer",
+  "BigInt",
+  "UnsignedInteger",
   "Float",
   "Boolean",
   "Date",
@@ -651,6 +653,16 @@ export const fieldDefinitionSchema: z.ZodType<FieldDefinition> = z
       z.object({
         ...fieldIdentity,
         type: z.literal("Integer"),
+        options: fieldOptionsSchema.optional(),
+      }),
+      z.object({
+        ...fieldIdentity,
+        type: z.literal("BigInt"),
+        options: fieldOptionsSchema.optional(),
+      }),
+      z.object({
+        ...fieldIdentity,
+        type: z.literal("UnsignedInteger"),
         options: fieldOptionsSchema.optional(),
       }),
       z.object({

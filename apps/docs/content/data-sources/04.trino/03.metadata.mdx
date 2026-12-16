@@ -17,3 +17,19 @@ The Trino adapter inspects the cluster's metadata to discover what it can serve.
 </Command>
 
 Under the hood this maps to the same metadata operations the standalone [trino-client](/docs/packages/trino-client/metadata) exposes: schemas, tables, views, and columns. Complex column types are parsed into structured definitions that drive code generation. See [Key Concepts](/docs/lakeql/introduction/key-concepts) for how introspected metadata becomes generated files.
+
+## Type Mapping
+
+`pull` maps the Trino column types to LakeQL primitive types:
+
+| Trino type                                             | LakeQL type |
+| ------------------------------------------------------ | ----------- |
+| `varchar`, `char`, `text`, `json`, `uuid`, `varbinary` | `String`    |
+| `tinyint`, `smallint`, `integer`, `int`                | `Integer`   |
+| `bigint`                                               | `BigInt`    |
+| `double`, `real`, `decimal`, `numeric`                 | `Float`     |
+| `boolean`                                              | `Boolean`   |
+| `date`                                                 | `Date`      |
+| `timestamp`, `timestamp with time zone`                | `DateTime`  |
+
+`bigint` does not fit GraphQL `Int`, so it is a `BigInt` field: the API returns it as a string of digits, see [field types](/docs/lakeql/endpoints/field-types#integer-types). The Trino client reads every response with an exact JSON reader, so a `bigint` beyond 2^53 arrives without rounding. Before 3.0, such a value was rounded without an error. The reader needs Node.js 24 or newer. A `bigint` filter value is sent as `CAST(<digits> AS bigint)`.
