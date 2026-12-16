@@ -36,6 +36,17 @@ export interface DataSourceCapabilities {
     modes: string[]
   }
 
+  /**
+   * Exact decimal support. Without it the startup check of the endpoint
+   * sources does not compare the precision of an endpoint with the adapter.
+   */
+  decimal?: {
+    /**
+     * The largest precision (number of digits) the adapter can read, filter
+     * and write exactly.
+     */
+    maxPrecision: number
+  }
   /** DDL support. */
   ddl: {
     /** Whether creating tables is supported. */

@@ -18,6 +18,7 @@ export type PrimitiveType =
   | "BigInt"
   | "UnsignedInteger"
   | "Float"
+  | "Decimal"
   | "Boolean"
   | "Date"
   | "DateTime"
@@ -39,7 +40,8 @@ export interface ParsedRowField {
  * while it parses, so nothing downstream reads engine syntax. Nullability is
  * not part of the tree.
  *
- * - `primitive`: a scalar leaf.
+ * - `primitive`: a scalar leaf. A `Decimal` leaf carries `precision` and
+ *   `scale` when the engine type states them.
  * - `array`: a list of one item type.
  * - `row`: named fields in source order (a struct or a named tuple).
  * - `map`: a key type and a value type, both kept.
@@ -47,7 +49,18 @@ export interface ParsedRowField {
  *   kept so the caller can warn and fall back to `String`.
  */
 export type ParsedColumnType =
-  | { kind: "primitive"; type: PrimitiveType }
+  | {
+      kind: "primitive"
+      type: PrimitiveType
+      /**
+       * Number of digits of a `Decimal` leaf. Set together with `scale`, and
+       * only when `type` is `"Decimal"`; absent when the engine type does not
+       * state it.
+       */
+      precision?: number
+      /** Number of fraction digits of a `Decimal` leaf (see `precision`). */
+      scale?: number
+    }
   | { kind: "array"; item: ParsedColumnType }
   | { kind: "row"; fields: readonly ParsedRowField[] }
   | { kind: "map"; key: ParsedColumnType; value: ParsedColumnType }

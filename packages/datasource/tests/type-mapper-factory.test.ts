@@ -18,7 +18,7 @@ function leaf(mapper: TypeMapper, engineType: string): PrimitiveType {
 const mapper = createTypeMapper({
   toPrimitive: {
     varchar: "String",
-    decimal: "Float",
+    decimal: "Decimal",
     row: "Integer",
     "timestamp with time zone": "DateTime",
   },
@@ -43,7 +43,7 @@ const parse: ColumnTypeParser = (engineType, toPrimitive) =>
 describe(createTypeMapper, () => {
   it("strips type parameters, case and whitespace before the lookup", () => {
     expect(leaf(mapper, "VARCHAR(255)")).toBe("String")
-    expect(leaf(mapper, " decimal(10, 2) ")).toBe("Float")
+    expect(leaf(mapper, " decimal(10, 2) ")).toBe("Decimal")
     expect(leaf(mapper, "row(a varchar(10), b int)")).toBe("Integer")
     expect(leaf(mapper, "timestamp(3) with time zone")).toBe("DateTime")
     expect(leaf(mapper, "unknown(1)")).toBe("String")

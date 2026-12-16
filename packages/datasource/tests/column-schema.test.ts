@@ -113,3 +113,40 @@ describe(jsonSchemaToColumns, () => {
     ])
   })
 })
+describe("decimal columns", () => {
+  it("maps a decimal string to a decimal node, also nested", () => {
+    expect(
+      jsonSchemaToColumns({
+        properties: {
+          price: { type: "string", format: "decimal", precision: 10, scale: 2 },
+          prices: {
+            type: "array",
+            items: {
+              type: "string",
+              format: "decimal",
+              precision: 5,
+              scale: 1,
+            },
+          },
+        },
+      })
+    ).toStrictEqual([
+      { name: "price", type: { kind: "decimal", precision: 10, scale: 2 } },
+      {
+        name: "prices",
+        type: {
+          kind: "array",
+          item: { kind: "decimal", precision: 5, scale: 1 },
+        },
+      },
+    ])
+  })
+
+  it("throws with the column name when precision and scale are missing", () => {
+    expect(() =>
+      jsonSchemaToColumns({
+        properties: { price: { type: "string", format: "decimal" } },
+      })
+    ).toThrow(/"price"/u)
+  })
+})
