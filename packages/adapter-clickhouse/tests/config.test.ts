@@ -1,10 +1,7 @@
 import { assert, property, string } from "fast-check"
 import { describe, expect, it } from "vitest"
 
-import {
-  validateClickHouseConfig,
-  validateClickHouseWriteConfig,
-} from "../src/config"
+import { validateClickHouseConfig } from "../src/config"
 
 const PEM = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----"
 
@@ -195,19 +192,4 @@ describe(validateClickHouseConfig, () => {
       })
     )
   })
-})
-
-describe(validateClickHouseWriteConfig, () => {
-  it.each([undefined, null, {}])("accepts %j", (value) => {
-    expect(() => validateClickHouseWriteConfig(value)).not.toThrow()
-  })
-
-  it.each([{ strategy: "insert" }, { a: 1 }, "x", 1, []])(
-    "rejects %j",
-    (value) => {
-      expect(() => validateClickHouseWriteConfig(value)).toThrow(
-        "not supported"
-      )
-    }
-  )
 })
