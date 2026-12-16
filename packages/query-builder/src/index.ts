@@ -6,7 +6,10 @@
  * https://www.answeroverflow.com/m/1228457827572645908
  */
 import type { EndpointFieldNode } from "@lakeql/datasource"
-import { rejectControlCharsInValue } from "@lakeql/datasource"
+import {
+  DataSourceValidationError,
+  rejectControlCharsInValue,
+} from "@lakeql/datasource"
 import type {
   FieldNode,
   FragmentDefinitionNode,
@@ -646,6 +649,16 @@ const RECORD_PRESENT_KEY = "__lakeql_record_present"
 const TOTAL_RECORDS_KEY = "__lakeql_total_records"
 
 /**
+ * Prefix of the alias under which a `Decimal` column is selected as text, for a
+ * dialect with `decimalToText`. The response normalizer renames the alias back
+ * to the column name. The prefix keeps it clear of real column names.
+ */
+export const DECIMAL_TEXT_ALIAS_PREFIX = "__lakeql_d_"
+
+/** The longest column alias the supported engines accept. */
+const MAX_ALIAS_LENGTH = 128
+
+/**
  * Generates a compiled SQL query with pagination metadata using the injected dialect.
  *
  * The query uses two CTEs internally:
@@ -695,6 +708,10 @@ export function generateQuery<TableDefinition>({
     ]),
   ]
 
+  const sortFieldNames = new Set(
+    sorting.map((sort) => sort.field as unknown as string)
+  )
+
   // The filter is normalized once; both CTEs build their WHERE from it.
   const buildWhere = createWhereBuilder<TableDefinition>(
     userQuery,
@@ -717,11 +734,31 @@ export function generateQuery<TableDefinition>({
       let query = withDb
         .selectFrom(sql.raw(tableName) as unknown as "tablename")
         .select(
-          recordFields.map((apiName) => {
-            const { column, type } = resolveField(apiName)
-            return type === "DateTime"
-              ? dialect.toUnixTimestamp(column).as(column)
-              : sql.id(column).as(column)
+          recordFields.flatMap((apiName) => {
+            const { column, type, precision, scale } = resolveField(apiName)
+            if (type === "DateTime") {
+              return [dialect.toUnixTimestamp(column).as(column)]
+            }
+            if (type === "Decimal" && dialect.decimalToText !== undefined) {
+              const alias = `${DECIMAL_TEXT_ALIAS_PREFIX}${column}`
+              if (alias.length > MAX_ALIAS_LENGTH) {
+                throw new DataSourceValidationError(
+                  `Decimal column name is too long for the text alias (at most ${MAX_ALIAS_LENGTH - DECIMAL_TEXT_ALIAS_PREFIX.length} characters)`,
+                  { field: apiName }
+                )
+              }
+              // Every Decimal field arrives as text, also a sort field that is
+              // not selected: the transformer visits all schema properties and
+              // rejects a number. A sort field keeps its raw column too, so
+              // ORDER BY stays numeric whatever the engine does with aliases.
+              const text = dialect
+                .decimalToText(column, precision, scale)
+                .as(alias)
+              return sortFieldNames.has(apiName)
+                ? [text, sql.id(column).as(column)]
+                : [text]
+            }
+            return [sql.id(column).as(column)]
           })
         )
         // Sentinel column read back by the response normalizer: after the FULL
