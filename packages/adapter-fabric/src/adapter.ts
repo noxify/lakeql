@@ -60,11 +60,36 @@ const FABRIC_CAPABILITIES: DataSourceCapabilities = {
     createTable: false,
     dropTable: false,
   },
+  decimal: { maxPrecision: 38 },
 }
 
 /** @internal */
 export { FABRIC_CAPABILITIES }
 
+/**
+ * The type text of a column row. A `decimal` or `numeric` column reports its
+ * precision and scale as `decimal(18,2)`, so the type mapper can read them;
+ * every other type is the plain `DATA_TYPE`. (Not checked against a real
+ * Fabric: it assumes `NUMERIC_PRECISION` and `NUMERIC_SCALE` are filled.)
+ */
+function columnTypeText(row: Record<string, unknown>): string {
+  const dataType = String(row["DATA_TYPE"])
+  const precision = Number(row["NUMERIC_PRECISION"])
+  const scale = Number(row["NUMERIC_SCALE"])
+  if (
+    (dataType.toLowerCase() === "decimal" ||
+      dataType.toLowerCase() === "numeric") &&
+    row["NUMERIC_PRECISION"] !== null &&
+    row["NUMERIC_PRECISION"] !== undefined &&
+    row["NUMERIC_SCALE"] !== null &&
+    row["NUMERIC_SCALE"] !== undefined &&
+    Number.isInteger(precision) &&
+    Number.isInteger(scale)
+  ) {
+    return `${dataType}(${precision},${scale})`
+  }
+  return dataType
+}
 /**
  * Schemas that Fabric exposes for internal bookkeeping rather than user data.
  *
@@ -284,12 +309,12 @@ class FabricDataSource implements DataSource {
   ): Promise<ColumnInfo[]> {
     this.assertNotClosed()
 
-    const sql = `SELECT COLUMN_NAME, DATA_TYPE, IS_NULLABLE, COLUMN_DEFAULT FROM ${quoteIdentifier(catalog)}.INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ${escapeLiteral(schema)} AND TABLE_NAME = ${escapeLiteral(table)} ORDER BY ORDINAL_POSITION`
+    const sql = `SELECT COLUMN_NAME, DATA_TYPE, NUMERIC_PRECISION, NUMERIC_SCALE, IS_NULLABLE, COLUMN_DEFAULT FROM ${quoteIdentifier(catalog)}.INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ${escapeLiteral(schema)} AND TABLE_NAME = ${escapeLiteral(table)} ORDER BY ORDINAL_POSITION`
     return this.executeWithErrorHandling(async () => {
       const rows = await this.client.query<Record<string, unknown>>({ sql })
       return rows.map((row): ColumnInfo => ({
         name: String(row["COLUMN_NAME"]),
-        type: String(row["DATA_TYPE"]),
+        type: columnTypeText(row),
         extra: row["IS_NULLABLE"] === "YES" ? "nullable" : undefined,
         description: undefined,
       }))

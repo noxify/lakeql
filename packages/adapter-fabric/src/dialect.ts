@@ -9,7 +9,7 @@
  * @module
  */
 
-import { DataSourceValidationError } from "@lakeql/datasource"
+import { DataSourceValidationError, DecimalValue } from "@lakeql/datasource"
 import type { QueryDialect } from "@lakeql/query-builder"
 import {
   MssqlAdapter,
@@ -37,15 +37,31 @@ export function assertInt64(value: bigint): void {
     )
   }
 }
+/** The largest precision of a T-SQL `decimal`. */
+const MAX_DECIMAL_PRECISION = 38
 /**
  * Kysely's MSSQL compiler, except that a `bigint` value is bound as its
- * decimal string and compared as `cast(@n as bigint)`. How the TDS driver
- * binds a JavaScript `bigint` is not verified, and a string cannot be rounded
- * on the way. A `number` value is a safe integer or a double and stays a
- * plain parameter without a check or a cast.
+ * decimal string and compared as `cast(@n as bigint)`, and a `DecimalValue` is
+ * bound as its text and compared as `cast(@n as decimal(P,S))` with `P` and `S`
+ * from the value. How the TDS driver binds a JavaScript `bigint` or a text
+ * against `decimal` is not verified, and a string cannot be rounded on the
+ * way. A `number` value is a safe integer or a double and stays a plain
+ * parameter without a check or a cast.
  */
 class FabricQueryCompiler extends MssqlQueryCompiler {
   protected override appendValue(parameter: unknown): void {
+    if (DecimalValue.is(parameter)) {
+      if (parameter.precision > MAX_DECIMAL_PRECISION) {
+        throw new DataSourceValidationError(
+          `A filter value is outside the Fabric decimal range (at most ${MAX_DECIMAL_PRECISION} digits)`
+        )
+      }
+      this.addParameter(parameter.text)
+      this.append(
+        `cast(${this.getCurrentParameterPlaceholder()} as decimal(${parameter.precision},${parameter.scale}))`
+      )
+      return
+    }
     if (typeof parameter !== "bigint") {
       super.appendValue(parameter)
       return
@@ -80,6 +96,17 @@ export const fabricDialect: QueryDialect = {
     offset && offset > 0
       ? sql.raw(`FETCH NEXT ${limit} ROWS ONLY`)
       : sql.raw(`OFFSET 0 ROWS FETCH NEXT ${limit} ROWS ONLY`),
+  // The TDS driver hands a decimal over as a JS number, which rounds. A
+  // decimal column is selected as text under an own alias and the normalizer
+  // renames it back. `money` and `smallmoney` need the CONVERT style 2 to keep
+  // four fraction digits; `CAST` keeps all digits of a `decimal(p,s)`. Neither
+  // is verified against a real Fabric.
+  decimalToText: (column, precision, scale) =>
+    precision === undefined ||
+    scale === undefined ||
+    (scale === 4 && (precision === 10 || precision === 19))
+      ? sql`CONVERT(varchar(42), ${sql.id(column)}, 2)`
+      : sql`CAST(${sql.id(column)} AS varchar(42))`,
   // T-SQL has no boolean literal; use 1 for the record-present sentinel.
   trueLiteral: () => sql.raw("1"),
   // The TDS driver binds every filter value as a parameter, so control

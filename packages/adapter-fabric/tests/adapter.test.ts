@@ -139,3 +139,53 @@ describe(FabricDataSource, () => {
     })
   })
 })
+describe("FabricDataSource.columns() with decimals (not checked against a real Fabric)", () => {
+  it("asks for precision and scale and reports decimal(p,s)", async () => {
+    const { client, calls } = createFakeClient([
+      {
+        COLUMN_NAME: "price",
+        DATA_TYPE: "decimal",
+        NUMERIC_PRECISION: 18,
+        NUMERIC_SCALE: 2,
+        IS_NULLABLE: "NO",
+      },
+      {
+        COLUMN_NAME: "cash",
+        DATA_TYPE: "money",
+        NUMERIC_PRECISION: 19,
+        NUMERIC_SCALE: 4,
+        IS_NULLABLE: "YES",
+      },
+      {
+        COLUMN_NAME: "name",
+        DATA_TYPE: "nvarchar",
+        NUMERIC_PRECISION: null,
+        NUMERIC_SCALE: null,
+        IS_NULLABLE: "YES",
+      },
+      {
+        COLUMN_NAME: "odd",
+        DATA_TYPE: "numeric",
+        NUMERIC_PRECISION: null,
+        NUMERIC_SCALE: null,
+        IS_NULLABLE: "YES",
+      },
+    ])
+    const ds = new FabricDataSource(client, "fabric-source")
+    const columns = await ds.columns("lake", "dbo", "t")
+    expect(calls[0]?.sql).toContain("NUMERIC_PRECISION, NUMERIC_SCALE")
+    expect(columns.map((column) => column.type)).toStrictEqual([
+      "decimal(18,2)",
+      "money",
+      "nvarchar",
+      "numeric",
+    ])
+  })
+
+  it("declares the decimal limit", () => {
+    const { client } = createFakeClient()
+    expect(
+      new FabricDataSource(client, "fabric-source").capabilities.decimal
+    ).toStrictEqual({ maxPrecision: 38 })
+  })
+})

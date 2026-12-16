@@ -1,4 +1,4 @@
-import { DataSourceValidationError } from "@lakeql/datasource"
+import { DataSourceValidationError, DecimalValue } from "@lakeql/datasource"
 import { generateQuery } from "@lakeql/query-builder"
 import type { Where } from "@lakeql/query-builder"
 import { DummyDriver, Kysely } from "kysely"
@@ -216,4 +216,77 @@ describe("fabricDialect with bigint filter values", () => {
       expect(() => compileEq({ eq: value })).toThrow(DataSourceValidationError)
     }
   )
+})
+function render(precision?: number, scale?: number) {
+  const db = new Kysely<{ t: { id: number } }>({
+    dialect: {
+      createAdapter: () => fabricDialect.createAdapter(),
+      createDriver: () => new DummyDriver(),
+      createIntrospector: (d) => fabricDialect.createIntrospector(d),
+      createQueryCompiler: () => fabricDialect.createQueryCompiler(),
+    },
+  })
+  return db
+    .selectFrom("t")
+    .select(
+      (
+        fabricDialect.decimalToText as NonNullable<
+          typeof fabricDialect.decimalToText
+        >
+      )("Price", precision, scale).as("p")
+    )
+    .compile().sql
+}
+describe("fabricDialect.decimalToText (not checked against a real Fabric)", () => {
+  it("casts a decimal to text", () => {
+    expect(render(18, 2)).toContain('CAST("Price" AS varchar(42))')
+    expect(render(38, 10)).toContain('CAST("Price" AS varchar(42))')
+  })
+
+  it("uses the CONVERT style for money and smallmoney, and when the shape is unknown", () => {
+    expect(render(19, 4)).toContain('CONVERT(varchar(42), "Price", 2)')
+    expect(render(10, 4)).toContain('CONVERT(varchar(42), "Price", 2)')
+    expect(render()).toContain('CONVERT(varchar(42), "Price", 2)')
+  })
+})
+describe("fabricDialect with decimal filter values", () => {
+  const fields = [{ column: "Price", name: "price", type: "Decimal" as const }]
+  function compile(value: unknown) {
+    return generateQuery<Record<string, unknown>>({
+      catalog: "lake",
+      dialect: fabricDialect,
+      fields,
+      schema: "dbo",
+      selectFields: ["price"],
+      sorting: [{ direction: "asc", field: "price" }],
+      table: "t",
+      userQuery: { price: value } as unknown as Where,
+    })
+  }
+
+  it.each([
+    ["12.50", "decimal(4,2)"],
+    ["-0.05", "decimal(2,2)"],
+    ["12", "decimal(2,0)"],
+    ["0", "decimal(1,0)"],
+  ])("binds %s as text cast to %s", (text, type) => {
+    const query = compile({ eq: DecimalValue.parse(text) })
+    expect(query.sql).toContain(`cast(@1 as ${type})`)
+    expect(query.parameters).toContain(text)
+  })
+
+  it("casts every element of an in list", () => {
+    const query = compile({
+      in: [DecimalValue.parse("1.5"), DecimalValue.parse("2")],
+    })
+    expect(query.sql).toContain(
+      "in (cast(@1 as decimal(2,1)), cast(@2 as decimal(1,0)))"
+    )
+  })
+
+  it("rejects a value above 38 digits without the value", () => {
+    const value = DecimalValue.parse("9".repeat(39))
+    expect(() => compile({ eq: value })).toThrow(DataSourceValidationError)
+    expect(() => compile({ eq: value })).toThrow(/at most 38 digits/u)
+  })
 })
