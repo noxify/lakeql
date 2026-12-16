@@ -1,0 +1,110 @@
+{
+  "definition": [
+    {
+      "name": "price",
+      "type": "Float"
+    },
+    {
+      "name": "total",
+      "type": "Float"
+    }
+  ],
+  "jsonSchema": {
+    "$schema": "https://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "properties": {
+      "price": {
+        "type": "number"
+      },
+      "total": {
+        "type": "number"
+      }
+    },
+    "type": "object"
+  },
+  "types": {
+    "Analytics_Events": {
+      "kind": "object",
+      "fields": [
+        [
+          "price",
+          "Float"
+        ],
+        [
+          "total",
+          "Float"
+        ]
+      ]
+    },
+    "Analytics_EventsConnection": {
+      "kind": "object",
+      "fields": [
+        [
+          "totalCount",
+          "Int"
+        ],
+        [
+          "pageInfo",
+          "PageInfo"
+        ],
+        [
+          "nodes",
+          "[Analytics_Events]"
+        ]
+      ]
+    },
+    "Analytics_EventsFilterInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "price",
+          "FloatFieldComparison"
+        ],
+        [
+          "total",
+          "FloatFieldComparison"
+        ],
+        [
+          "and",
+          "[Analytics_EventsFilterInput]"
+        ],
+        [
+          "or",
+          "[Analytics_EventsFilterInput]"
+        ]
+      ]
+    },
+    "Analytics_EventsSortFields": {
+      "kind": "enum",
+      "fields": [],
+      "values": [
+        "price",
+        "total"
+      ]
+    },
+    "Analytics_EventsSortOrder": {
+      "kind": "input",
+      "fields": [
+        [
+          "field",
+          "Analytics_EventsSortFields!"
+        ],
+        [
+          "direction",
+          "SortDirection!"
+        ]
+      ]
+    }
+  },
+  "interfaces": {
+    "Analytics_EventsInterface": [
+      "price",
+      "total"
+    ],
+    "TableDefinition": [
+      "price",
+      "total"
+    ]
+  },
+  "interfaceFile": "export interface Analytics_EventsInterface {\n  price?: number\n  total?: number\n}\n\nexport interface TableDefinition {\n  price: number\n  total: number\n}\n"
+}

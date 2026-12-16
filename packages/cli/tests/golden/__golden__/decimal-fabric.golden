@@ -1,0 +1,110 @@
+{
+  "definition": [
+    {
+      "name": "price",
+      "type": "Float"
+    },
+    {
+      "name": "cash",
+      "type": "Float"
+    }
+  ],
+  "jsonSchema": {
+    "$schema": "https://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "properties": {
+      "cash": {
+        "type": "number"
+      },
+      "price": {
+        "type": "number"
+      }
+    },
+    "type": "object"
+  },
+  "types": {
+    "Analytics_Events": {
+      "kind": "object",
+      "fields": [
+        [
+          "price",
+          "Float"
+        ],
+        [
+          "cash",
+          "Float"
+        ]
+      ]
+    },
+    "Analytics_EventsConnection": {
+      "kind": "object",
+      "fields": [
+        [
+          "totalCount",
+          "Int"
+        ],
+        [
+          "pageInfo",
+          "PageInfo"
+        ],
+        [
+          "nodes",
+          "[Analytics_Events]"
+        ]
+      ]
+    },
+    "Analytics_EventsFilterInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "price",
+          "FloatFieldComparison"
+        ],
+        [
+          "cash",
+          "FloatFieldComparison"
+        ],
+        [
+          "and",
+          "[Analytics_EventsFilterInput]"
+        ],
+        [
+          "or",
+          "[Analytics_EventsFilterInput]"
+        ]
+      ]
+    },
+    "Analytics_EventsSortFields": {
+      "kind": "enum",
+      "fields": [],
+      "values": [
+        "price",
+        "cash"
+      ]
+    },
+    "Analytics_EventsSortOrder": {
+      "kind": "input",
+      "fields": [
+        [
+          "field",
+          "Analytics_EventsSortFields!"
+        ],
+        [
+          "direction",
+          "SortDirection!"
+        ]
+      ]
+    }
+  },
+  "interfaces": {
+    "Analytics_EventsInterface": [
+      "price",
+      "cash"
+    ],
+    "TableDefinition": [
+      "price",
+      "cash"
+    ]
+  },
+  "interfaceFile": "export interface Analytics_EventsInterface {\n  price?: number\n  cash?: number\n}\n\nexport interface TableDefinition {\n  price: number\n  cash: number\n}\n"
+}

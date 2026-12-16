@@ -1,0 +1,222 @@
+{
+  "definition": [
+    {
+      "name": "a_price",
+      "type": "Float"
+    },
+    {
+      "name": "b_rate",
+      "type": "Float"
+    },
+    {
+      "name": "c_wide",
+      "type": "Float"
+    },
+    {
+      "name": "d_nullable",
+      "type": "Float"
+    },
+    {
+      "name": "e_list",
+      "type": "Array",
+      "items": {
+        "type": "Float"
+      }
+    },
+    {
+      "name": "f_map",
+      "type": "Array",
+      "map": true,
+      "items": {
+        "type": "Object",
+        "fields": [
+          {
+            "name": "key",
+            "type": "String"
+          },
+          {
+            "name": "value",
+            "type": "Float"
+          }
+        ]
+      },
+      "options": {
+        "mapFormat": "entries"
+      }
+    }
+  ],
+  "jsonSchema": {
+    "$schema": "https://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "properties": {
+      "a_price": {
+        "type": "number"
+      },
+      "b_rate": {
+        "type": "number"
+      },
+      "c_wide": {
+        "type": "number"
+      },
+      "d_nullable": {
+        "type": "number"
+      },
+      "e_list": {
+        "items": {
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "f_map": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "value": {
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "type": "object"
+  },
+  "types": {
+    "Analytics_Events": {
+      "kind": "object",
+      "fields": [
+        [
+          "a_price",
+          "Float"
+        ],
+        [
+          "b_rate",
+          "Float"
+        ],
+        [
+          "c_wide",
+          "Float"
+        ],
+        [
+          "d_nullable",
+          "Float"
+        ],
+        [
+          "e_list",
+          "[Float]"
+        ],
+        [
+          "f_map",
+          "[Analytics_Events_F_map]"
+        ]
+      ]
+    },
+    "Analytics_EventsConnection": {
+      "kind": "object",
+      "fields": [
+        [
+          "totalCount",
+          "Int"
+        ],
+        [
+          "pageInfo",
+          "PageInfo"
+        ],
+        [
+          "nodes",
+          "[Analytics_Events]"
+        ]
+      ]
+    },
+    "Analytics_EventsFilterInput": {
+      "kind": "input",
+      "fields": [
+        [
+          "a_price",
+          "FloatFieldComparison"
+        ],
+        [
+          "b_rate",
+          "FloatFieldComparison"
+        ],
+        [
+          "c_wide",
+          "FloatFieldComparison"
+        ],
+        [
+          "d_nullable",
+          "FloatFieldComparison"
+        ],
+        [
+          "and",
+          "[Analytics_EventsFilterInput]"
+        ],
+        [
+          "or",
+          "[Analytics_EventsFilterInput]"
+        ]
+      ]
+    },
+    "Analytics_EventsSortFields": {
+      "kind": "enum",
+      "fields": [],
+      "values": [
+        "a_price",
+        "b_rate",
+        "c_wide",
+        "d_nullable"
+      ]
+    },
+    "Analytics_EventsSortOrder": {
+      "kind": "input",
+      "fields": [
+        [
+          "field",
+          "Analytics_EventsSortFields!"
+        ],
+        [
+          "direction",
+          "SortDirection!"
+        ]
+      ]
+    },
+    "Analytics_Events_F_map": {
+      "kind": "object",
+      "fields": [
+        [
+          "key",
+          "String"
+        ],
+        [
+          "value",
+          "Float"
+        ]
+      ]
+    }
+  },
+  "interfaces": {
+    "Analytics_Events_F_mapInterface": [
+      "key",
+      "value"
+    ],
+    "Analytics_EventsInterface": [
+      "a_price",
+      "b_rate",
+      "c_wide",
+      "d_nullable",
+      "e_list",
+      "f_map"
+    ],
+    "TableDefinition": [
+      "a_price",
+      "b_rate",
+      "c_wide",
+      "d_nullable"
+    ]
+  },
+  "interfaceFile": "export interface Analytics_Events_F_mapInterface {\n  key?: string\n  value?: number\n}\n\nexport interface Analytics_EventsInterface {\n  a_price?: number\n  b_rate?: number\n  c_wide?: number\n  d_nullable?: number\n  e_list?: number[]\n  f_map?: Analytics_Events_F_mapInterface[]\n}\n\nexport interface TableDefinition {\n  a_price: number\n  b_rate: number\n  c_wide: number\n  d_nullable: number\n}\n"
+}
