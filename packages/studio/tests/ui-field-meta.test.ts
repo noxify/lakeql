@@ -8,10 +8,12 @@ import {
 } from "@/components/studio/field-meta"
 
 describe("field type option lists", () => {
-  it("offers the six primitives plus Object and Array as field types", () => {
+  it("offers the eight primitives plus Object and Array as field types", () => {
     expect(fieldTypeOptions).toStrictEqual([
       "String",
       "Integer",
+      "BigInt",
+      "UnsignedInteger",
       "Float",
       "Boolean",
       "Date",
@@ -24,7 +26,7 @@ describe("field type option lists", () => {
   it("offers Object but never Array as an array item type", () => {
     expect(arrayItemTypeOptions).toContain("Object")
     expect(arrayItemTypeOptions).not.toContain("Array")
-    // The six primitives are still offered.
+    // The primitives are still offered.
     expect(arrayItemTypeOptions).toContain("String")
     expect(arrayItemTypeOptions).toContain("DateTime")
   })

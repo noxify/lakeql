@@ -239,6 +239,14 @@ function generateInputType(
 }
 
 /**
+ * The scalars without a shorthand method on the Pothos input builder
+ * (`t.int()`): their input is `t.field({ type: "<Scalar>" })`.
+ */
+const CUSTOM_SCALAR_INPUTS: ReadonlySet<string> = new Set([
+  "BigInt",
+  "UnsignedInt",
+])
+/**
  * Maps a field from the model to the appropriate Pothos input field call.
  */
 function generateInputField(
@@ -255,6 +263,25 @@ function generateInputField(
   if (field.isArray) {
     const innerType = field.graphqlType.replace(/^\[/u, "").replace(/\]$/u, "")
 
+    if (CUSTOM_SCALAR_INPUTS.has(innerType)) {
+      return property(
+        field.name,
+        methodCall("t", "field", [
+          objectLiteral(
+            [
+              property(
+                "type",
+                ts.factory.createArrayLiteralExpression([
+                  ts.factory.createStringLiteral(innerType),
+                ])
+              ),
+              requiredOption,
+            ],
+            false
+          ),
+        ])
+      )
+    }
     const primitiveListMethod = getPrimitiveListMethod(innerType)
     if (primitiveListMethod) {
       return property(
@@ -283,6 +310,20 @@ function generateInputField(
     )
   }
 
+  if (CUSTOM_SCALAR_INPUTS.has(field.graphqlType)) {
+    return property(
+      field.name,
+      methodCall("t", "field", [
+        objectLiteral(
+          [
+            property("type", ts.factory.createStringLiteral(field.graphqlType)),
+            requiredOption,
+          ],
+          false
+        ),
+      ])
+    )
+  }
   const primitiveMethod = getPrimitiveMethod(field.graphqlType)
   if (primitiveMethod) {
     return property(

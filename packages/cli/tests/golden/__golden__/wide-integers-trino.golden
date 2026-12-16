@@ -2,7 +2,7 @@
   "definition": [
     {
       "name": "id",
-      "type": "Integer"
+      "type": "BigInt"
     },
     {
       "name": "amount",
@@ -17,6 +17,7 @@
         "type": "integer"
       },
       "id": {
+        "format": "bigint",
         "type": "integer"
       }
     },
@@ -28,7 +29,7 @@
       "fields": [
         [
           "id",
-          "Int"
+          "BigInt"
         ],
         [
           "amount",
@@ -58,7 +59,7 @@
       "fields": [
         [
           "id",
-          "IntFieldComparison"
+          "BigIntFieldComparison"
         ],
         [
           "amount",
@@ -106,5 +107,5 @@
       "amount"
     ]
   },
-  "interfaceFile": "export interface Analytics_EventsInterface {\n  id?: number\n  amount?: number\n}\n\nexport interface TableDefinition {\n  id: number\n  amount: number\n}\n"
+  "interfaceFile": "export interface Analytics_EventsInterface {\n  id?: string\n  amount?: number\n}\n\nexport interface TableDefinition {\n  id: string\n  amount: number\n}\n"
 }

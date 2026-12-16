@@ -251,6 +251,24 @@ export const generateFieldDefinition = ({
     }
 
     case "integer": {
+      if (fieldDefinition.format === "bigint") {
+        return {
+          filter: true,
+          graphqlTplType: "'BigInt'",
+          graphqlType: "BigInt",
+          interfaceType: "string",
+          nested: false,
+        }
+      }
+      if (fieldDefinition.format === "uint") {
+        return {
+          filter: true,
+          graphqlTplType: "'UnsignedInt'",
+          graphqlType: "UnsignedInt",
+          interfaceType: "number",
+          nested: false,
+        }
+      }
       return {
         filter: true,
         graphqlTplType: "'Int'",

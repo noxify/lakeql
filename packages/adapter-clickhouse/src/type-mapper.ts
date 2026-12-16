@@ -22,9 +22,11 @@ import type {
 /**
  * Maps normalized ClickHouse type names to LakeQL {@link PrimitiveType}s.
  *
- * `Int64` to `Int256` and the `UInt*` types map to `Integer` and `Decimal`
- * to `Float`, like the Trino adapter does. Values beyond 2^53 lose precision
- * until a 64-bit type exists.
+ * Integer types that fit a GraphQL `Int` (`Int8` to `Int32`, `UInt8`,
+ * `UInt16`) map to `Integer`. `UInt32` maps to `UnsignedInteger`. Every type
+ * that can exceed 2^53 (`Int64`, `Int128`, `Int256`, `UInt64`, `UInt128`,
+ * `UInt256`) maps to `BigInt`. `Decimal` maps to `Float`, like the Trino
+ * adapter does.
  */
 const CLICKHOUSE_TO_PRIMITIVE: Record<string, PrimitiveType> = {
   string: "String",
@@ -37,15 +39,15 @@ const CLICKHOUSE_TO_PRIMITIVE: Record<string, PrimitiveType> = {
   int8: "Integer",
   int16: "Integer",
   int32: "Integer",
-  int64: "Integer",
-  int128: "Integer",
-  int256: "Integer",
+  int64: "BigInt",
+  int128: "BigInt",
+  int256: "BigInt",
   uint8: "Integer",
   uint16: "Integer",
-  uint32: "Integer",
-  uint64: "Integer",
-  uint128: "Integer",
-  uint256: "Integer",
+  uint32: "UnsignedInteger",
+  uint64: "BigInt",
+  uint128: "BigInt",
+  uint256: "BigInt",
   float32: "Float",
   float64: "Float",
   decimal: "Float",

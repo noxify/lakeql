@@ -99,7 +99,7 @@ describe(executePull, () => {
         definition: expect.objectContaining({
           fields: [
             { name: "broken", type: "String" },
-            { name: "ok", type: "Integer" },
+            { name: "ok", type: "BigInt" },
           ],
         }),
       })
@@ -121,7 +121,7 @@ describe(executePull, () => {
       definition: { fields: Record<string, unknown>[] }
     }
     expect(definition.fields).toMatchObject([
-      { name: "id", type: "Integer" },
+      { name: "id", type: "BigInt" },
       { name: "tags", type: "Array", items: { type: "String" } },
       {
         name: "attrs",

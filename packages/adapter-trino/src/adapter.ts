@@ -41,7 +41,7 @@ import {
   quoteQualifiedIdentifier,
 } from "./sql-helpers"
 import { trinoTypeMapper } from "./type-mapper"
-import { renderValue } from "./value-render"
+import { renderBigintParameter, renderValue } from "./value-render"
 import { createTrinoWriteStrategy } from "./write-strategy"
 import type { TrinoWriteStrategyConfig } from "./write-strategy"
 
@@ -51,15 +51,17 @@ import type { TrinoWriteStrategyConfig } from "./write-strategy"
  * The Trino HTTP protocol has no bind values, so the statement runs as
  * `EXECUTE IMMEDIATE '<sql>' USING <v1>, <v2>, ...`: the statement text is a
  * single escaped string literal and each value is a type-aware literal
- * (see {@link renderValue}). Trino parses the values as expressions bound to
- * the placeholders, so they cannot change the statement's structure.
+ * (see {@link renderValue}). A `bigint` value is rendered as
+ * `CAST(<digits> AS bigint)` after a 64-bit range check (see
+ * {@link renderBigintParameter}). Trino parses the values as expressions bound
+ * to the placeholders, so they cannot change the statement's structure.
  *
  * @param sql - Statement with `?` placeholders.
  * @param parameters - Values in placeholder order.
  * @returns The statement unchanged when there are no parameters, otherwise
  *   the `EXECUTE IMMEDIATE` form.
  * @throws {DataSourceValidationError} When a string value contains a control
- *   character.
+ *   character or a `bigint` value is outside the 64-bit range.
  * @throws {TypeError} When a value cannot be rendered as a Trino literal.
  */
 export function bindParameters(
@@ -70,7 +72,9 @@ export function bindParameters(
     return sql
   }
   const values = parameters.map((value, index) =>
-    renderValue(value, `parameter ${index + 1}`)
+    typeof value === "bigint"
+      ? renderBigintParameter(value)
+      : renderValue(value, `parameter ${index + 1}`)
   )
   return `EXECUTE IMMEDIATE ${escapeLiteral(sql)} USING ${values.join(", ")}`
 }

@@ -103,6 +103,12 @@ function calculateComparison(filterField: FilterFieldInput) {
     case "Int": {
       return "IntFieldComparison"
     }
+    case "BigInt": {
+      return "BigIntFieldComparison"
+    }
+    case "UnsignedInt": {
+      return "UnsignedIntFieldComparison"
+    }
     case "Float": {
       return "FloatFieldComparison"
     }

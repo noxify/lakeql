@@ -272,7 +272,7 @@ describe("columnsToDefinition with Trino trees", () => {
       { name: "at", type: trino("timestamp(3) with time zone") },
     ])
     expect(definition.fields).toStrictEqual([
-      { name: "id", type: "Integer" },
+      { name: "id", type: "BigInt" },
       { name: "tags", type: "Array", items: { type: "String" } },
       {
         name: "items",

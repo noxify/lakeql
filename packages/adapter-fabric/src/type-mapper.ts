@@ -21,7 +21,7 @@ const FABRIC_TO_PRIMITIVE: Record<string, PrimitiveType> = {
   varbinary: "String",
   binary: "String",
   int: "Integer",
-  bigint: "Integer",
+  bigint: "BigInt",
   smallint: "Integer",
   tinyint: "Integer",
   float: "Float",

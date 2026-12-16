@@ -30,15 +30,15 @@ describe("ClickHouse type parser: leaves", () => {
     ["Int8", "Integer"],
     ["Int16", "Integer"],
     ["Int32", "Integer"],
-    ["Int64", "Integer"],
-    ["Int128", "Integer"],
-    ["Int256", "Integer"],
+    ["Int64", "BigInt"],
+    ["Int128", "BigInt"],
+    ["Int256", "BigInt"],
     ["UInt8", "Integer"],
     ["UInt16", "Integer"],
-    ["UInt32", "Integer"],
-    ["UInt64", "Integer"],
-    ["UInt128", "Integer"],
-    ["UInt256", "Integer"],
+    ["UInt32", "UnsignedInteger"],
+    ["UInt64", "BigInt"],
+    ["UInt128", "BigInt"],
+    ["UInt256", "BigInt"],
     ["Float32", "Float"],
     ["Float64", "Float"],
     ["Decimal(18, 3)", "Float"],
@@ -53,7 +53,7 @@ describe("ClickHouse type parser: leaves", () => {
     ["DateTime('Europe/Berlin')", "DateTime"],
     ["DateTime64(3, 'UTC')", "DateTime"],
     ["DateTime64(3, 'Europe/Berlin')", "DateTime"],
-    ["uint64", "Integer"],
+    ["uint64", "BigInt"],
   ] as [string, PrimitiveType][])(
     "reads %s as the leaf %s",
     (type, expected) => {
@@ -183,7 +183,7 @@ describe("ClickHouse type parser: containers", () => {
     expect(parse("Map(String, UInt32)")).toStrictEqual({
       kind: "map",
       key: primitive("String"),
-      value: primitive("Integer"),
+      value: primitive("UnsignedInteger"),
     })
   })
 

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { createClickHouseClient } from "../src/client"
 import type { ClickHouseConnectionConfig } from "../src/config"
-import { ClickHouseValueError, parseClickHouseJson } from "../src/row-values"
+import { parseClickHouseJson } from "../src/row-values"
 
 vi.mock(import("@clickhouse/client"), async (importOriginal) => {
   const actual = await importOriginal()
@@ -139,14 +139,14 @@ describe(createClickHouseClient, () => {
     expect(lastOptions()).not.toHaveProperty("tls")
   })
 
-  it("installs the safe-integer JSON parser", () => {
+  it("installs the exact-integer JSON parser", () => {
     createClickHouseClient(config())
     const { json } = lastOptions()
     expect(json.parse).toBe(parseClickHouseJson)
     expect(json.stringify).toBe(JSON.stringify)
     expect(json.parse('{"v":null}')).toStrictEqual({ v: null })
-    expect(() => json.parse('{"v":18446744073709551615}')).toThrow(
-      ClickHouseValueError
-    )
+    expect(json.parse('{"v":18446744073709551615}')).toStrictEqual({
+      v: 18_446_744_073_709_551_615n,
+    })
   })
 })

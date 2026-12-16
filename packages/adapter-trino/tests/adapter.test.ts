@@ -508,6 +508,29 @@ describe(bindParameters, () => {
     )
   })
 
+  it("casts a bigint to an exact bigint literal", () => {
+    expect(
+      bindParameters("SELECT ?", [9_223_372_036_854_775_807n, -(2n ** 63n)])
+    ).toBe(
+      "EXECUTE IMMEDIATE 'SELECT ?' USING CAST(9223372036854775807 AS bigint), CAST(-9223372036854775808 AS bigint)"
+    )
+  })
+
+  it("keeps a number parameter without a cast", () => {
+    expect(bindParameters("SELECT ?", [42, 4_294_967_295])).toBe(
+      "EXECUTE IMMEDIATE 'SELECT ?' USING 42, 4294967295"
+    )
+  })
+
+  it.each([2n ** 63n, -(2n ** 63n) - 1n, 2n ** 64n - 1n])(
+    "rejects the bigint %s outside the 64-bit range before the query",
+    (value) => {
+      expect(() => bindParameters("SELECT ?", [value])).toThrow(
+        DataSourceValidationError
+      )
+    }
+  )
+
   it("rejects a string with a control character as a validation error", () => {
     expect(() => bindParameters("SELECT ?", ["line1\nline2"])).toThrow(
       DataSourceValidationError

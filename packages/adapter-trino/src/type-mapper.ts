@@ -25,7 +25,7 @@ const TRINO_TO_PRIMITIVE: Record<string, PrimitiveType> = {
   json: "String",
   uuid: "String",
   varbinary: "String",
-  bigint: "Integer",
+  bigint: "BigInt",
   integer: "Integer",
   int: "Integer",
   smallint: "Integer",

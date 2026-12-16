@@ -266,10 +266,10 @@ describe.skipIf(!ENABLED)("ClickHouse read integration", () => {
   })
 
   describe("json parsing", () => {
-    it("rejects an unsafe integer in the response text", () => {
-      expect(() => parseClickHouseJson('{"v":18446744073709551615}')).toThrow(
-        /safe range/u
-      )
+    it("returns an unsafe integer in the response text as a bigint", () => {
+      expect(parseClickHouseJson('{"v":18446744073709551615}')).toStrictEqual({
+        v: 18_446_744_073_709_551_615n,
+      })
     })
   })
 })

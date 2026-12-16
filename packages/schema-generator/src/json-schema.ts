@@ -44,9 +44,14 @@ function handlePrimitive(columnType: JSONType): JSONSchema7Definition {
       }
     }
 
-    case "integer":
+    case "integer": {
+      return {
+        type: "integer",
+      }
+    }
     case "bigint": {
       return {
+        format: "bigint",
         type: "integer",
       }
     }
@@ -169,6 +174,12 @@ function fieldPrimitiveToJsonSchema(
     case "Integer": {
       return { type: "integer" }
     }
+    case "BigInt": {
+      return { type: "integer", format: "bigint" }
+    }
+    case "UnsignedInteger": {
+      return { type: "integer", format: "uint", minimum: 0 }
+    }
     case "Float": {
       return { type: "number" }
     }
@@ -279,6 +290,8 @@ function fieldDefinitionsToProperties(
  * Each field is recursively mapped according to the type mapping rules:
  * - String → {type: "string"}
  * - Integer → {type: "integer"}
+ * - BigInt → {type: "integer", format: "bigint"}
+ * - UnsignedInteger → {type: "integer", format: "uint", minimum: 0}
  * - Float → {type: "number"}
  * - Boolean → {type: "boolean"}
  * - Date → {type: "string", format: "date"}

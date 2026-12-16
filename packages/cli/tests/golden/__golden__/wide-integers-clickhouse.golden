@@ -6,11 +6,11 @@
     },
     {
       "name": "b_int64",
-      "type": "Integer"
+      "type": "BigInt"
     },
     {
       "name": "c_int128",
-      "type": "Integer"
+      "type": "BigInt"
     },
     {
       "name": "d_uint16",
@@ -18,11 +18,11 @@
     },
     {
       "name": "e_uint32",
-      "type": "Integer"
+      "type": "UnsignedInteger"
     },
     {
       "name": "f_uint64",
-      "type": "Integer"
+      "type": "BigInt"
     }
   ],
   "jsonSchema": {
@@ -33,18 +33,23 @@
         "type": "integer"
       },
       "b_int64": {
+        "format": "bigint",
         "type": "integer"
       },
       "c_int128": {
+        "format": "bigint",
         "type": "integer"
       },
       "d_uint16": {
         "type": "integer"
       },
       "e_uint32": {
+        "format": "uint",
+        "minimum": 0,
         "type": "integer"
       },
       "f_uint64": {
+        "format": "bigint",
         "type": "integer"
       }
     },
@@ -60,11 +65,11 @@
         ],
         [
           "b_int64",
-          "Int"
+          "BigInt"
         ],
         [
           "c_int128",
-          "Int"
+          "BigInt"
         ],
         [
           "d_uint16",
@@ -72,11 +77,11 @@
         ],
         [
           "e_uint32",
-          "Int"
+          "UnsignedInt"
         ],
         [
           "f_uint64",
-          "Int"
+          "BigInt"
         ]
       ]
     },
@@ -106,11 +111,11 @@
         ],
         [
           "b_int64",
-          "IntFieldComparison"
+          "BigIntFieldComparison"
         ],
         [
           "c_int128",
-          "IntFieldComparison"
+          "BigIntFieldComparison"
         ],
         [
           "d_uint16",
@@ -118,11 +123,11 @@
         ],
         [
           "e_uint32",
-          "IntFieldComparison"
+          "UnsignedIntFieldComparison"
         ],
         [
           "f_uint64",
-          "IntFieldComparison"
+          "BigIntFieldComparison"
         ],
         [
           "and",
@@ -178,5 +183,5 @@
       "f_uint64"
     ]
   },
-  "interfaceFile": "export interface Analytics_EventsInterface {\n  a_int32?: number\n  b_int64?: number\n  c_int128?: number\n  d_uint16?: number\n  e_uint32?: number\n  f_uint64?: number\n}\n\nexport interface TableDefinition {\n  a_int32: number\n  b_int64: number\n  c_int128: number\n  d_uint16: number\n  e_uint32: number\n  f_uint64: number\n}\n"
+  "interfaceFile": "export interface Analytics_EventsInterface {\n  a_int32?: number\n  b_int64?: string\n  c_int128?: string\n  d_uint16?: number\n  e_uint32?: number\n  f_uint64?: string\n}\n\nexport interface TableDefinition {\n  a_int32: number\n  b_int64: string\n  c_int128: string\n  d_uint16: number\n  e_uint32: number\n  f_uint64: string\n}\n"
 }

@@ -623,6 +623,7 @@ export function collectPatternIssues(
 const VALIDATIONS_BY_FIELD_TYPE: Record<string, readonly string[]> = {
   String: ["email", "url", "uuid", "regex", "min", "max"],
   Integer: ["min", "max"],
+  UnsignedInteger: ["min", "max"],
   Float: ["min", "max"],
 }
 function misfitMessage(
@@ -631,6 +632,12 @@ function misfitMessage(
   validationType: string
 ): string {
   const allowed = VALIDATIONS_BY_FIELD_TYPE[fieldType]
+  if (
+    fieldType === "BigInt" &&
+    (validationType === "min" || validationType === "max")
+  ) {
+    return `Validation "${validationType}" does not fit field "${fieldName}" of type BigInt: BigInt fields take no min or max, because the bounds are numbers and cannot hold values beyond 2^53. Remove it.`
+  }
   const accepts =
     allowed === undefined
       ? `${fieldType} fields take no validations`
@@ -672,11 +679,21 @@ function collectValidationFit(
         if (typeof value !== "number") {
           continue
         }
-        if (fieldType === "Integer" && !Number.isInteger(value)) {
+        if (
+          (fieldType === "Integer" || fieldType === "UnsignedInteger") &&
+          !Number.isInteger(value)
+        ) {
           issues.push({
             kind: "validation_fit",
             path: [...validationsPath, position, "value"],
-            message: `Validation "${validationType}" of Integer field "${fieldName}" has the fractional bound ${value}. Use a whole number.`,
+            message: `Validation "${validationType}" of ${fieldType} field "${fieldName}" has the fractional bound ${value}. Use a whole number.`,
+          })
+        }
+        if (fieldType === "UnsignedInteger" && value < 0) {
+          issues.push({
+            kind: "validation_fit",
+            path: [...validationsPath, position, "value"],
+            message: `Validation "${validationType}" of UnsignedInteger field "${fieldName}" has the negative bound ${value}. An UnsignedInteger starts at 0.`,
           })
         }
         if (validationType === "min") {
@@ -707,9 +724,11 @@ function collectValidationFit(
 }
 /**
  * Finds validations that do not fit their field type, `min` greater than `max`,
- * and a fractional bound on an `Integer` field, at every nesting depth.
+ * a fractional bound on an `Integer` or `UnsignedInteger` field and a negative
+ * bound on an `UnsignedInteger` field, at every nesting depth.
  * `email`, `url`, `uuid` and `regex` fit only `String`; `min` and `max` fit
- * `String` (length), `Integer` and `Float`; no other type takes a validation.
+ * `String` (length), `Integer`, `UnsignedInteger` and `Float`; no other type
+ * takes a validation (`BigInt` takes no `min` and `max`).
  *
  * @param candidate - The definition parts to check.
  * @returns One issue per offending validation, with the path
@@ -784,7 +803,7 @@ export function collectNameCollisionIssues(
 }
 /**
  * Finds an endpoint with no filterable field. Only top-level scalar fields
- * (`String`, `Integer`, `Float`, `Boolean`, `Date`, `DateTime`) can be filtered
+ * (`String`, `Integer`, `BigInt`, `UnsignedInteger`, `Float`, `Boolean`, `Date`, `DateTime`) can be filtered
  * or sorted; without one the generated sort enum is empty, which is not a valid
  * GraphQL schema.
  *
@@ -817,7 +836,7 @@ export function collectFilterableFieldIssues(
       kind: "no_filterable_field",
       path: ["fields"],
       message:
-        "The endpoint has no filterable field. Add a top-level String, Integer, Float, Boolean, Date or DateTime field; Array and Object fields cannot be filtered or sorted.",
+        "The endpoint has no filterable field. Add a top-level String, Integer, BigInt, UnsignedInteger, Float, Boolean, Date or DateTime field; Array and Object fields cannot be filtered or sorted.",
     },
   ]
 }

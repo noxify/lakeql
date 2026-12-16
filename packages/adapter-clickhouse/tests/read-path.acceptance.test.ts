@@ -2,6 +2,7 @@ import type { DataSourceReadInput } from "@lakeql/datasource"
 import { describe, expect, it } from "vitest"
 
 import { ClickHouseDataSource, clickhouseAdapterFactory } from "../src/adapter"
+import { parseClickHouseJson } from "../src/row-values"
 import { asClient, createFakeClient } from "./fake-client"
 import type { FakeClient } from "./fake-client"
 
@@ -113,5 +114,127 @@ describe("ClickHouse read path", () => {
       abort_signal: AbortSignal
     }
     expect(sent.abort_signal).toBe(controller.signal)
+  })
+})
+
+/** A row as the JSON reviver of the client delivers it. */
+function parsedRow(text: string): Record<string, unknown> {
+  return parseClickHouseJson(text) as Record<string, unknown>
+}
+
+describe("ClickHouse read path with 64-bit integers", () => {
+  const wideFields = [
+    { column: "id", name: "id", type: "BigInt" },
+    { column: "small", name: "small", type: "UnsignedInteger" },
+    { column: "plain", name: "plain", type: "Integer" },
+  ]
+  const wideSchema = {
+    type: "object",
+    properties: {
+      id: { type: "integer", format: "bigint" },
+      small: { type: "integer", format: "uint", minimum: 0 },
+      plain: { type: "integer" },
+    },
+  }
+
+  it("returns UInt64, Int64 and Int128 values above 2^53 as exact strings", async () => {
+    const client = createFakeClient([
+      parsedRow(
+        '{"__lakeql_record_present":true,"__lakeql_total_records":2,"id":18446744073709551615,"small":4294967295,"plain":7}'
+      ),
+      parsedRow(
+        '{"__lakeql_record_present":true,"__lakeql_total_records":2,"id":170141183460469231731687303715884105727,"small":0,"plain":-7}'
+      ),
+    ])
+    const result = await strategyFor(client).read(
+      readInput({
+        selectFields: ["id", "small", "plain"],
+        fields: wideFields,
+        schema: wideSchema,
+        sorting: [{ field: "id", direction: "asc" }],
+      } as never)
+    )
+
+    expect(result.nodes).toStrictEqual([
+      { id: "18446744073709551615", small: 4_294_967_295, plain: 7 },
+      {
+        id: "170141183460469231731687303715884105727",
+        small: 0,
+        plain: -7,
+      },
+    ])
+  })
+
+  it("fails for a value above 2^53 in an Integer field and names the field", async () => {
+    const client = createFakeClient([
+      parsedRow(
+        '{"__lakeql_record_present":true,"__lakeql_total_records":1,"id":1,"small":1,"plain":9007199254740993}'
+      ),
+    ])
+
+    await expect(
+      strategyFor(client).read(
+        readInput({
+          selectFields: ["id", "small", "plain"],
+          fields: wideFields,
+          schema: wideSchema,
+          sorting: [{ field: "id", direction: "asc" }],
+        } as never)
+      )
+    ).rejects.toThrow(/Field "plain"/u)
+  })
+
+  it("binds a UInt64 maximum filter as a decimal string of type Int128", async () => {
+    const client = createFakeClient([])
+    await strategyFor(client).read(
+      readInput({
+        selectFields: ["id"],
+        fields: wideFields,
+        schema: wideSchema,
+        sorting: [{ field: "id", direction: "asc" }],
+        filter: { id: { eq: 18_446_744_073_709_551_615n } },
+      } as never)
+    )
+    const sent = client.query.mock.calls[0]?.[0] as {
+      query: string
+      query_params: Record<string, unknown>
+    }
+
+    expect(sent.query).toMatch(/\{p\d+:Int128\}/u)
+    expect(Object.values(sent.query_params)).toContain("18446744073709551615")
+  })
+
+  it("binds a filter above Int128 as Int256 and above Int256 as UInt256", async () => {
+    const client = createFakeClient([])
+    await strategyFor(client).read(
+      readInput({
+        selectFields: ["id"],
+        fields: wideFields,
+        schema: wideSchema,
+        sorting: [{ field: "id", direction: "asc" }],
+        filter: { id: { in: [2n ** 200n, 2n ** 255n] } },
+      } as never)
+    )
+    const sent = client.query.mock.calls[0]?.[0] as { query: string }
+
+    expect(sent.query).toContain(":Int256}")
+    expect(sent.query).toContain(":UInt256}")
+  })
+
+  it("rejects a filter value above UInt256 before the query", async () => {
+    const client = createFakeClient([])
+
+    await expect(
+      strategyFor(client).read(
+        readInput({
+          selectFields: ["id"],
+          fields: wideFields,
+          schema: wideSchema,
+          sorting: [{ field: "id", direction: "asc" }],
+          filter: { id: { eq: 2n ** 256n } },
+        } as never)
+      )
+    ).rejects.toThrow(/outside the range of every ClickHouse integer type/u)
+    expect(client.query).not.toHaveBeenCalled()
   })
 })

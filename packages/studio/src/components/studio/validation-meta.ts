@@ -42,9 +42,10 @@ export const validationKindLabels: Record<ValidationKind, string> = {
  * - String-like types (`String`, `Date`, `DateTime`) accept the string
  *   refinements (`email`, `url`, `uuid`, `regex`) plus length bounds
  *   (`min`/`max`).
- * - Numeric types (`Integer`, `Float`) accept only the numeric bounds
+ * - Numeric types (`Integer`, `UnsignedInteger`, `Float`) accept only the numeric bounds
  *   (`min`/`max`).
- * - `Boolean`, `Object`, and `Array` carry no refinements.
+ * - `BigInt`, `Boolean`, `Object`, and `Array` carry no refinements (`BigInt`
+ *   bounds are numbers and cannot hold values beyond 2^53).
  *
  * This gates which kinds can be *added*; an already-present refinement that no
  * longer fits (for example after a type change) is still editable and surfaces
@@ -63,6 +64,7 @@ export function validationKindsForType(
       return ["email", "url", "uuid", "min", "max", "regex"]
     }
     case "Integer":
+    case "UnsignedInteger":
     case "Float": {
       return ["min", "max"]
     }
