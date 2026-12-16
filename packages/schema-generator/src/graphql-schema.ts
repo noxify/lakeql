@@ -228,6 +228,15 @@ export const generateFieldDefinition = ({
             nested: false,
           }
         }
+        case "decimal": {
+          return {
+            filter: true,
+            graphqlTplType: "'Decimal'",
+            graphqlType: "Decimal",
+            interfaceType: "string",
+            nested: false,
+          }
+        }
         default: {
           return {
             filter: true,

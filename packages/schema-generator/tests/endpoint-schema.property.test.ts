@@ -114,13 +114,19 @@ const fieldOptionsArb: fc.Arbitrary<Record<string, unknown> | undefined> =
     })
   )
 
+/** A `Decimal` needs precision and scale once a mutation is enabled. */
+const DECIMAL_PARAMETERS = { precision: 10, scale: 2 }
+
 /** Generate a primitive field definition (no nesting) */
 const primitiveFieldArb = fc
   .tuple(fieldNameArb, primitiveTypeArb, fieldOptionsArb)
   .map(([name, type, options]) => {
     const field: Record<string, unknown> = { name, type }
-    if (options !== undefined) {
-      field.options = options
+    if (options !== undefined || type === "Decimal") {
+      field.options = {
+        ...options,
+        ...(type === "Decimal" ? DECIMAL_PARAMETERS : {}),
+      }
     }
     return field
   })
@@ -130,9 +136,11 @@ const objectFieldArb = fc
   .tuple(
     fieldNameArb,
     fc.uniqueArray(
-      fc
-        .tuple(fieldNameArb, primitiveTypeArb)
-        .map(([name, type]) => ({ name, type })),
+      fc.tuple(fieldNameArb, primitiveTypeArb).map(([name, type]) => ({
+        name,
+        type,
+        ...(type === "Decimal" ? { options: DECIMAL_PARAMETERS } : {}),
+      })),
       { minLength: 1, maxLength: 3, selector: (f) => f.name }
     )
   )
@@ -147,7 +155,10 @@ const arrayFieldArb = fc
   .tuple(
     fieldNameArb,
     fc.oneof(
-      primitiveTypeArb.map((type) => ({ type })),
+      primitiveTypeArb.map((type) => ({
+        type,
+        ...(type === "Decimal" ? { options: DECIMAL_PARAMETERS } : {}),
+      })),
       fc.constant({ type: "Object", fields: [{ name: "id", type: "String" }] })
     )
   )

@@ -638,6 +638,12 @@ function misfitMessage(
   ) {
     return `Validation "${validationType}" does not fit field "${fieldName}" of type BigInt: BigInt fields take no min or max, because the bounds are numbers and cannot hold values beyond 2^53. Remove it.`
   }
+  if (
+    fieldType === "Decimal" &&
+    (validationType === "min" || validationType === "max")
+  ) {
+    return `Validation "${validationType}" does not fit field "${fieldName}" of type Decimal: Decimal fields take no min or max, because the bounds are numbers and cannot hold exact decimal values. Remove it.`
+  }
   const accepts =
     allowed === undefined
       ? `${fieldType} fields take no validations`
@@ -728,7 +734,7 @@ function collectValidationFit(
  * bound on an `UnsignedInteger` field, at every nesting depth.
  * `email`, `url`, `uuid` and `regex` fit only `String`; `min` and `max` fit
  * `String` (length), `Integer`, `UnsignedInteger` and `Float`; no other type
- * takes a validation (`BigInt` takes no `min` and `max`).
+ * takes a validation (`BigInt` and `Decimal` take no `min` and `max`).
  *
  * @param candidate - The definition parts to check.
  * @returns One issue per offending validation, with the path
@@ -803,7 +809,7 @@ export function collectNameCollisionIssues(
 }
 /**
  * Finds an endpoint with no filterable field. Only top-level scalar fields
- * (`String`, `Integer`, `BigInt`, `UnsignedInteger`, `Float`, `Boolean`, `Date`, `DateTime`) can be filtered
+ * (`String`, `Integer`, `BigInt`, `UnsignedInteger`, `Float`, `Decimal`, `Boolean`, `Date`, `DateTime`) can be filtered
  * or sorted; without one the generated sort enum is empty, which is not a valid
  * GraphQL schema.
  *
@@ -836,7 +842,7 @@ export function collectFilterableFieldIssues(
       kind: "no_filterable_field",
       path: ["fields"],
       message:
-        "The endpoint has no filterable field. Add a top-level String, Integer, BigInt, UnsignedInteger, Float, Boolean, Date or DateTime field; Array and Object fields cannot be filtered or sorted.",
+        "The endpoint has no filterable field. Add a top-level String, Integer, BigInt, UnsignedInteger, Float, Decimal, Boolean, Date or DateTime field; Array and Object fields cannot be filtered or sorted.",
     },
   ]
 }
