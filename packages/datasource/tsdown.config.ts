@@ -5,6 +5,10 @@ export default defineConfig({
     neverBundle: true,
   },
   dts: true,
-  entry: ["src/*.ts", "src/testing/index.ts"],
+  entry: [
+    "src/*.ts",
+    "src/testing/index.ts",
+    "src/testing/conformance/index.ts",
+  ],
   minify: true,
 })

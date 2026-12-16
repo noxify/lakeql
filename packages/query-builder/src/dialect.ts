@@ -60,6 +60,14 @@ export interface QueryDialect {
    */
   readonly likePatternCharacters?: readonly string[]
   /**
+   * The raw, trusted SQL fragment that the query builder appends after the
+   * `LIKE` pattern. `undefined` keeps the default `escape '\'`. An empty
+   * string emits no clause, for backends whose `LIKE` already escapes with a
+   * backslash and that reject `escape '\'` (ClickHouse reads it as an
+   * unterminated literal). Never build it from user input.
+   */
+  readonly likeEscapeClause?: string
+  /**
    * Whether the backend binds string filter values as parameters all the way
    * to the engine. When `true`, a filter value may contain control characters
    * (newline, tab, NUL), because they never become SQL text. Defaults to

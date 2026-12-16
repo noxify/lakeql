@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@lakeql/adapter-clickhouse": "workspace:*",
     "@lakeql/adapter-fabric": "workspace:*",
     "@lakeql/adapter-trino": "workspace:*",
     "@lakeql/api": "workspace:*",

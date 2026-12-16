@@ -27,6 +27,7 @@ const DATA_SOURCE_PACKAGES = [
   "parquet",
   "adapter-trino",
   "adapter-fabric",
+  "adapter-clickhouse",
   "query-builder",
   "response-transformer",
   "sql-read-strategy",

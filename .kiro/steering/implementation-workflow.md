@@ -103,13 +103,15 @@ pnpm exec vitest run <test-file>
 
 ## Release Lines
 
-`canary` is the integration branch: feature and bug pull requests target it and are based on it. `main` is the stable line (`latest`, production deploys). The lines are defined in `scripts/tegami.mts`, which stays byte-identical on every release branch.
+`canary` is the integration branch: feature and bug pull requests target it and are based on it. `main` is the stable line (`latest`, production deploys). The lines are defined in `scripts/tegami.mts`. Which parts of the release setup must stay identical on every release branch is listed below.
 
 - Features and normal fixes go to `canary`.
 - `main` only receives graduation merges from `canary` and hotfixes for the current stable line.
 - Port a hotfix to `canary` by cherry-picking the change together with its `.tegami/` note. Never cherry-pick a Version Packages commit.
 - After each graduation, re-base `canary` on `main`. Otherwise the prerelease counter only advances and a later `major` does not produce a new major.
-- Pull requests that change `scripts/tegami.mts` or the release workflows must keep every release branch in sync.
+- Shared release logic stays identical on every release branch: the `lines` table, branch resolution, the release-command guard, group settings and the plugin configuration in `scripts/tegami.mts`, and the release workflows (`.github/workflows/release.yml`, and the triggers in `ci.yml` and `tests.yml`). A pull request that changes any of these opens the same change against every release branch.
+- Package entries (`packages` in `scripts/tegami.mts`) follow the workspace of their branch. A package that exists only on `canary` is listed only on `canary` and reaches `main` with the graduation merge. Open no pull request against `main` for it.
+- When a hotfix cherry-pick conflicts only in `packages`, keep the target branch's list.
 
 ## Stacked Pull Requests
 

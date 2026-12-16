@@ -66,6 +66,11 @@ function createContext(args: {
     getReadStrategy: () => {
       throw new Error("getReadStrategy must not be called by permission checks")
     },
+    getWriteStrategy: () => {
+      throw new Error(
+        "getWriteStrategy must not be called by permission checks"
+      )
+    },
   }
 }
 

@@ -51,6 +51,12 @@ export interface DataSourceReadInput<
   schema: TSchema
   /** Request-scoped context passed through without core interpretation. */
   context: TContext
+  /**
+   * Aborts the read when the caller no longer needs the result. A read
+   * strategy forwards it to the data source query; adapters that cannot
+   * cancel a running statement ignore it.
+   */
+  signal?: AbortSignal
 }
 
 /**

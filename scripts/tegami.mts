@@ -23,7 +23,7 @@ interface ReleaseLine {
   versionTitle: string
 }
 
-// Keep this file byte-identical on every release branch.
+// The release logic stays identical on every release branch; `packages` follows the workspace of its branch.
 // @link https://tegami.fuma-nama.dev/multi-version
 const lines: Record<string, ReleaseLine> = {
   main: {
@@ -96,6 +96,7 @@ const paper = tegami({
     },
   },
   packages: {
+    "@lakeql/adapter-clickhouse": { group: "lakeql" },
     "@lakeql/adapter-fabric": { group: "lakeql" },
     "@lakeql/adapter-trino": { group: "lakeql" },
     "@lakeql/api": { group: "lakeql" },

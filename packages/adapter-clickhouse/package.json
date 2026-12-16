@@ -1,0 +1,71 @@
+{
+  "name": "@lakeql/adapter-clickhouse",
+  "version": "3.0.0-canary.0",
+  "description": "ClickHouse adapter for LakeQL",
+  "keywords": [
+    "adapter",
+    "clickhouse",
+    "data-source",
+    "graphql",
+    "lakeql",
+    "sql"
+  ],
+  "homepage": "https://lakeql.dev",
+  "license": "Apache-2.0",
+  "author": {
+    "name": "Marcus Reinhardt",
+    "url": "https://github.com/noxify"
+  },
+  "contributors": [
+    {
+      "name": "Marcus Reinhardt",
+      "url": "https://github.com/noxify"
+    }
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/noxify/lakeql",
+    "directory": "packages/adapter-clickhouse"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "clean": "git clean -xdf .cache .turbo dist node_modules dist",
+    "clean:cache": "git clean -xdf .cache .turbo",
+    "clean:dist": "git clean -xdf dist",
+    "dev": "tsdown --watch",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@clickhouse/client": "1.26.0",
+    "@lakeql/datasource": "workspace:*",
+    "@lakeql/query-builder": "workspace:*",
+    "@lakeql/response-transformer": "workspace:*",
+    "@lakeql/sql-read-strategy": "workspace:*",
+    "kysely": "0.29.9"
+  },
+  "devDependencies": {
+    "@lakeql/tsconfig": "workspace:*",
+    "@lakeql/vitest-config": "workspace:*",
+    "@types/node": "24.19.2",
+    "fast-check": "4.11.0",
+    "tsdown": "0.23.8",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}
