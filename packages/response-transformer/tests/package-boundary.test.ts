@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest"
 const FORBIDDEN_PACKAGES = [
   "@lakeql/query-builder",
   "@lakeql/sql-read-strategy",
+  "@lakeql/adapter-clickhouse",
   "@lakeql/adapter-trino",
   "@lakeql/adapter-fabric",
 ]

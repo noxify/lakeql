@@ -181,6 +181,7 @@ export function createSqlReadStrategy(
       const rows = await dataSource.query({
         sql,
         ...(parameters.length > 0 ? { parameters } : {}),
+        ...(input.signal === undefined ? {} : { signal: input.signal }),
         requestAuth,
         options,
       })

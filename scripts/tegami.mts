@@ -96,6 +96,7 @@ const paper = tegami({
     },
   },
   packages: {
+    "@lakeql/adapter-clickhouse": { group: "lakeql" },
     "@lakeql/adapter-fabric": { group: "lakeql" },
     "@lakeql/adapter-trino": { group: "lakeql" },
     "@lakeql/api": { group: "lakeql" },

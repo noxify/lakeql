@@ -208,7 +208,7 @@ export interface GetFieldQueryProps<TableDefinition> {
    * The dialect of the target backend. Its `likePatternCharacters` decide what
    * `like` escapes in the value. Without it, `%` and `_` are escaped.
    */
-  dialect?: Pick<QueryDialect, "likePatternCharacters">
+  dialect?: Pick<QueryDialect, "likePatternCharacters" | "likeEscapeClause">
 }
 
 /** What `LIKE` reads as pattern syntax when the dialect does not say. */
@@ -240,14 +240,21 @@ function likeCondition<TableDefinition>(
   prefix: string,
   value: unknown,
   suffix: string,
-  patternCharacters: readonly string[]
+  patternCharacters: readonly string[],
+  escapeClause: string | undefined
 ): ExpressionWrapper<KyselyDatabase<TableDefinition>, "tablename", SqlBool> {
   const pattern = `${prefix}${escapeLike(String(value), patternCharacters)}${suffix}`
-  return eb(
-    sql.id(fieldName),
-    "like",
-    sql`${pattern} escape '\\'`
-  ) as ExpressionWrapper<KyselyDatabase<TableDefinition>, "tablename", SqlBool>
+  let operand = sql`${pattern} escape '\\'`
+  if (escapeClause === "") {
+    operand = sql`${pattern}`
+  } else if (escapeClause !== undefined) {
+    operand = sql`${pattern} ${sql.raw(escapeClause)}`
+  }
+  return eb(sql.id(fieldName), "like", operand) as ExpressionWrapper<
+    KyselyDatabase<TableDefinition>,
+    "tablename",
+    SqlBool
+  >
 }
 
 /**
@@ -301,7 +308,8 @@ function derivedFieldQuery<TableDefinition>({
     likeOperator.prefix,
     value,
     likeOperator.suffix,
-    dialect?.likePatternCharacters ?? DEFAULT_LIKE_PATTERN_CHARACTERS
+    dialect?.likePatternCharacters ?? DEFAULT_LIKE_PATTERN_CHARACTERS,
+    dialect?.likeEscapeClause
   )
   return likeOperator.negated ? eb.not(condition) : condition
 }
@@ -417,7 +425,10 @@ function conditionBuilder<TableDefinition>({
    * The dialect whose pattern characters `like` escapes and that decides
    * whether control characters in a string value are rejected.
    */
-  dialect: Pick<QueryDialect, "likePatternCharacters" | "bindsStringValues">
+  dialect: Pick<
+    QueryDialect,
+    "likePatternCharacters" | "likeEscapeClause" | "bindsStringValues"
+  >
   /** The key of one entry: a group key or an API field name. */
   key: string
   /** The entries of the group, or the options of the field. */
@@ -585,7 +596,10 @@ export function normalizeUserQuery(userQuery: Where): Where {
 function createWhereBuilder<TableDefinition>(
   userQuery: Where,
   resolveField: (apiName: string) => EndpointFieldNode,
-  dialect: Pick<QueryDialect, "likePatternCharacters" | "bindsStringValues">
+  dialect: Pick<
+    QueryDialect,
+    "likePatternCharacters" | "likeEscapeClause" | "bindsStringValues"
+  >
 ):
   | ((
       eb: ExpressionBuilder<KyselyDatabase<TableDefinition>, "tablename">

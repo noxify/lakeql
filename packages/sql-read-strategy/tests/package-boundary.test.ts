@@ -4,7 +4,11 @@ import path from "node:path"
 import { describe, expect, it } from "vitest"
 
 /** Concrete adapter packages that must never be imported. */
-const FORBIDDEN_PACKAGES = ["@lakeql/adapter-trino", "@lakeql/adapter-fabric"]
+const FORBIDDEN_PACKAGES = [
+  "@lakeql/adapter-clickhouse",
+  "@lakeql/adapter-trino",
+  "@lakeql/adapter-fabric",
+]
 
 /**
  * Legacy Trino-specific symbols that new Foundation source must not import

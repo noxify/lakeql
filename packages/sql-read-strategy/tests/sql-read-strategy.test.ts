@@ -502,6 +502,43 @@ describe("orchestration", () => {
     expect(queryCalls[0]?.options).toStrictEqual(fixedOptions)
   })
 
+  it("forwards the abort signal to dataSource.query", async () => {
+    const calls: Parameters<DataSource["query"]>[0][] = []
+    const ds = fakeDataSource(ADAPTER)
+    ds.query = (props) => {
+      calls.push(props)
+      return Promise.resolve([])
+    }
+    const strategy = createSqlReadStrategy({
+      dataSource: ds,
+      resolveAuth: noopResolveAuth,
+      dialect: createMockDialect(ADAPTER),
+      normalizer: fakeNormalizer(ADAPTER),
+    })
+    const controller = new AbortController()
+    await strategy.read({ ...validInput(), signal: controller.signal })
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.signal).toBe(controller.signal)
+  })
+
+  it("leaves the signal key out of the query call when none is given", async () => {
+    const calls: Parameters<DataSource["query"]>[0][] = []
+    const ds = fakeDataSource(ADAPTER)
+    ds.query = (props) => {
+      calls.push(props)
+      return Promise.resolve([])
+    }
+    const strategy = createSqlReadStrategy({
+      dataSource: ds,
+      resolveAuth: noopResolveAuth,
+      dialect: createMockDialect(ADAPTER),
+      normalizer: fakeNormalizer(ADAPTER),
+    })
+    await strategy.read(validInput())
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).not.toHaveProperty("signal")
+  })
+
   it("forwards filter values as bind parameters, not in the SQL text", async () => {
     const calls: { sql: string; parameters?: readonly unknown[] }[] = []
     const ds = fakeDataSource(ADAPTER)

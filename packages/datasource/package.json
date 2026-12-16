@@ -40,6 +40,10 @@
     "./testing": {
       "types": "./dist/testing/index.d.mts",
       "import": "./dist/testing/index.mjs"
+    },
+    "./testing/conformance": {
+      "types": "./dist/testing/conformance/index.d.mts",
+      "import": "./dist/testing/conformance/index.mjs"
     }
   },
   "publishConfig": {
@@ -62,5 +66,13 @@
     "tsdown": "0.23.8",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
+  },
+  "peerDependencies": {
+    "vitest": "^5.1.2"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
   }
 }
