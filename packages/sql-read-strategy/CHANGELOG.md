@@ -1,3 +1,25 @@
+## @lakeql/sql-read-strategy@3.0.0-canary.1 (canary)
+
+### ClickHouse read adapter
+
+The new `@lakeql/adapter-clickhouse` package reads from ClickHouse over HTTP. It supports basic authentication and TLS server verification with `tls.caCert`. Connection users with `readonly=1` are not supported, because the adapter sets query settings on every request.
+
+### Scaffold ClickHouse projects
+
+`create-app` can now scaffold a project that uses ClickHouse. It writes the adapter registration, the connection config and the `CLICKHOUSE_*` environment variables.
+
+### Custom LIKE escape clause
+
+`QueryDialect` has a new optional field, `likeEscapeClause`. It sets the SQL fragment that follows a `LIKE` pattern. Leave it unset to keep the default `escape '\'`, or set it to an empty string for databases whose `LIKE` already escapes with a backslash.
+
+### Cancel reads with an abort signal
+
+`DataSourceReadInput` accepts an optional `signal`, and `createSqlReadStrategy` forwards it to `dataSource.query`. Adapters that support cancellation can now stop a running read.
+
+### Reusable conformance suite
+
+The data source conformance suite is available at `@lakeql/datasource/testing/conformance`. It takes the catalog, schema, table and column type to test against. `vitest` is an optional peer dependency of `@lakeql/datasource`, needed only by this entry point.
+
 ## @lakeql/sql-read-strategy@3.0.0-canary.0 (canary)
 
 ### Start the V3 canary line

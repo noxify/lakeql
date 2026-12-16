@@ -1,3 +1,29 @@
+## @lakeql/query-builder@3.0.0-canary.1 (canary)
+
+### ClickHouse read adapter
+
+The new `@lakeql/adapter-clickhouse` package reads from ClickHouse over HTTP. It supports basic authentication and TLS server verification with `tls.caCert`. Connection users with `readonly=1` are not supported, because the adapter sets query settings on every request.
+
+### Scaffold ClickHouse projects
+
+`create-app` can now scaffold a project that uses ClickHouse. It writes the adapter registration, the connection config and the `CLICKHOUSE_*` environment variables.
+
+### Custom LIKE escape clause
+
+`QueryDialect` has a new optional field, `likeEscapeClause`. It sets the SQL fragment that follows a `LIKE` pattern. Leave it unset to keep the default `escape '\'`, or set it to an empty string for databases whose `LIKE` already escapes with a backslash.
+
+### Cancel reads with an abort signal
+
+`DataSourceReadInput` accepts an optional `signal`, and `createSqlReadStrategy` forwards it to `dataSource.query`. Adapters that support cancellation can now stop a running read.
+
+### Reusable conformance suite
+
+The data source conformance suite is available at `@lakeql/datasource/testing/conformance`. It takes the catalog, schema, table and column type to test against. `vitest` is an optional peer dependency of `@lakeql/datasource`, needed only by this entry point.
+
+### Exact decimals on the read path
+
+ClickHouse sets `output_format_json_quote_decimals`, so decimals arrive as exact strings. Fabric selects each `Decimal` column as text under the alias `__lakeql_d_<column>` through the new optional `QueryDialect.decimalToText`, and the response normalizer (`textAliasPrefix`) renames it back; a sort field keeps its raw column for `ORDER BY`. Trino needs no change. The response transformer checks decimal text and fills it up to the scale, rejects a number or `bigint` in a `Decimal` field, turns decimal text in a `Float` field into a number and rejects decimal text with a fraction in an `Integer` field. A ClickHouse map in the `object` form (the adapter default) that holds `Decimal` values delivers text instead of numbers without a `pull`; the text is not padded to the scale (`"1.5"`, not `"1.50"`). Use the `entries` form for typed, padded values. The Fabric path is not verified against a real Fabric yet.
+
 ## @lakeql/query-builder@3.0.0-canary.0 (canary)
 
 ### Start the V3 canary line

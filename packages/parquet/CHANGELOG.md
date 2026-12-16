@@ -1,3 +1,13 @@
+## @lakeql/parquet@3.0.0-canary.1 (canary)
+
+### Writing Decimal fields
+
+The write paths keep decimals exact. The JSON Schema of a decimal is `{ "type": "string", "format": "decimal", "precision": p, "scale": s }`, and `generateJsonSchema` and `fieldPrimitiveToJsonSchema` return a string with `format: "decimal"` instead of `number`. Parquet writes `DECIMAL(p, s)` on `INT32`, `INT64` or `FIXED_LEN_BYTE_ARRAY` by precision, up to 38 digits, with the unscaled value as a `bigint`. `ColumnTypeNode` has the leaf `{ kind: "decimal", precision, scale }`; code that tests `type.kind !== "scalar"` to find nested columns must treat `decimal` as a leaf. The Trino insert renders a typed `CAST` after checking the digits, the ClickHouse insert accepts `DecimalValue`, and a value with too many fraction or integer digits is an error, never rounded. Partitioning by a `Decimal` column writes the text padded to the scale (`price=12.50`); `generateCustomPartitionPath` and `groupRecordsByCustomPartition` of `@lakeql/storage` take an optional last parameter `partitionColumns`, and without it a `DecimalValue` is rejected as before. Changing a field from `Float` to `Decimal` on a table that LakeQL writes is a schema change of the table (Hive does not read `DOUBLE` as `decimal`): migrate the data or rebuild the table.
+
+### Maps, arrays and writes with 64-bit integers
+
+Map values and array items of type `BigInt` are exact strings, and a `BigInt` map key stays a string instead of being rounded by `Number()`. In the `object` map form, every `bigint` value is a string, so `JSON.stringify` does not fail. An `UnsignedInteger` map key is read back as a number and fails when it is above 2^53-1. The Parquet writer rejects an integer outside -2^63 to 2^63-1 with an error that names the column. Mutation inputs of `BigInt` fields take the `BigInt` scalar instead of `Int`.
+
 ## @lakeql/parquet@3.0.0-canary.0 (canary)
 
 ### Start the V3 canary line

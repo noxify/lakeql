@@ -1,6 +1,6 @@
 {
   "name": "@lakeql/helpers",
-  "version": "3.0.0-canary.0",
+  "version": "3.0.0-canary.1",
   "description": "Shared utility functions for pagination, formatting, and object manipulation",
   "keywords": [
     "formatting",

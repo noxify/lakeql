@@ -1,3 +1,37 @@
+## @lakeql/api@3.0.0-canary.1 (canary)
+
+### Adapters parse their own column types
+
+`TypeMapper.toPrimitiveType` is replaced by `TypeMapper.parseColumnType`. It returns a `ParsedColumnType` tree (`primitive`, `array`, `row`, `map` or `unreadable`). Custom `DataSource` implementations and code that calls `trinoTypeMapper` or `fabricTypeMapper` must switch to `parseColumnType`. `createTypeMapper` accepts an optional `parse` function and reads a type as one flat leaf without it.
+
+### Nested ClickHouse and Trino types in `lakeql pull`
+
+The CLI no longer reads engine syntax. ClickHouse `Nullable`, `LowCardinality`, `Array`, named `Tuple`, `Map`, `Enum`, `DateTime64` and `Decimal` types and Trino `map(K, V)` are now pulled with their structure. Types the adapter cannot read become `String` fields with a warning.
+
+### Map fields
+
+Map columns become read-only fields. Choose their GraphQL form with `--map-format entries|object`, `codegen.mapFormat` or `codegenDefaults.mapFormat` of an adapter. The default is `entries`, and the ClickHouse adapter defaults to `object`. The GraphQL schema has a new `JSONObject` scalar for the `object` form.
+
+### BigInt scalar with string output
+
+`@lakeql/api` registers its own `BigInt` scalar. A `BigInt` field is always a string in the response (`"9223372036854775807"`), so its type never depends on the size of the value. Input is an integer literal, a string of digits, or a number up to 2^53-1, and the resolver receives a JavaScript `bigint`. A number above 2^53-1 and text that is not an integer are rejected. The scalar writes no `console.warn` message and changes no global. Clients must call `BigInt(value)` or `Number(value)`, and a code generator must map `BigInt` to `string`. Remove a global `GraphQLInt` serialize patch, which is no longer needed.
+
+### UnsignedInt scalar
+
+`UnsignedInteger` fields use the new `UnsignedInt` scalar: a JSON number from 0 to 2^53-1 with strict parsing. Negative numbers, fractions, strings such as `"42"` and `"12abc"` and values above 2^53-1 are rejected. A code generator must map `UnsignedInt` to `number`. Generated mutation inputs use the scalar for `UnsignedInteger` and `BigInt` fields.
+
+### Exact filter values for 64-bit integers
+
+A `BigInt` filter value stays a JavaScript `bigint` up to the adapter. Trino sends `CAST(<digits> AS bigint)`, Fabric binds the decimal string and compares `cast(@n as bigint)`, and ClickHouse binds `Int128`, `Int256` or `UInt256` by the size of the value. A value outside the integer range of the data source fails before the query runs. A `number` value (`Int`, `UnsignedInt`) is bound as before. Clients that used `IntFieldComparison` as a variable type for a field that is now `BigInt` must use `BigIntFieldComparison`.
+
+### Decimal scalar with string output
+
+`@lakeql/api` registers a `Decimal` scalar. A `Decimal` field is always a string with the scale of its column in the response (`"12.50"`), so a client never sees a rounded number. Input is a string, an integer or float literal, or a number without exponent and with at most 15 significant digits. The resolver receives a `DecimalValue`, a new export of `@lakeql/datasource`. A longer number, a number with an exponent and any text that is not a plain decimal are rejected. Clients must read the value with `Number(value)` or a decimal library, and a code generator must map `Decimal` to `string`. Mutation fields take `Decimal` instead of `Float`. Filters use `DecimalFieldComparison`. Each adapter binds a filter value as text with a cast, never as a number: Trino renders `DECIMAL '<text>'`, Fabric casts the text to `decimal(P,S)`, ClickHouse binds `Decimal(P, S)`. A custom adapter that binds query values must handle `DecimalValue` (use `DecimalValue.is`).
+
+### Precision and scale of Decimal fields
+
+A `Decimal` field has the options `precision` and `scale` (both or neither, `1 <= precision <= 76`, `0 <= scale <= precision`), also on `Decimal` array items. `lakeql pull` fills them. They are required on every `Decimal` field of an endpoint with an enabled mutation. The primitive leaf of `ParsedColumnType` and `EndpointFieldNode` carry optional `precision` and `scale`. The Fabric `columns()` reports `decimal(18,2)` where it reported `decimal`. `DataSourceCapabilities` has an optional `decimal: { maxPrecision }` (Trino and Fabric 38, ClickHouse 76), the generated `config` module exports `maxDecimalPrecision`, and the startup check of `@lakeql/api` fails with an `EndpointSourceError` when an endpoint needs more digits than its data source supports. Endpoints generated before the upgrade have no export and are not checked. A custom adapter may set `capabilities.decimal` to get the check. The Fabric parameters are not verified against a real Fabric yet.
+
 ## @lakeql/api@3.0.0-canary.0 (canary)
 
 ### Start the V3 canary line

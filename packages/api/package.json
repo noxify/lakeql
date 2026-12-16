@@ -1,6 +1,6 @@
 {
   "name": "@lakeql/api",
-  "version": "3.0.0-canary.0",
+  "version": "3.0.0-canary.1",
   "description": "GraphQL API server using Hono, GraphQL Yoga, and Pothos over your data sources",
   "keywords": [
     "api",
