@@ -1,6 +1,6 @@
 {
   "name": "@lakeql/adapter-trino",
-  "version": "3.0.0-canary.0",
+  "version": "3.0.0-canary.1",
   "description": "Trino adapter for LakeQL",
   "keywords": [
     "adapter",

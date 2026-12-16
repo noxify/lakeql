@@ -1,6 +1,6 @@
 {
   "name": "@lakeql/datasource",
-  "version": "3.0.0-canary.0",
+  "version": "3.0.0-canary.1",
   "description": "Adapter-neutral contracts for LakeQL data sources, read strategies, write strategies, and adapter factories",
   "keywords": [
     "adapter",

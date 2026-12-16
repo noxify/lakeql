@@ -1,6 +1,6 @@
 {
   "name": "@lakeql/storage",
-  "version": "3.0.0-canary.0",
+  "version": "3.0.0-canary.1",
   "description": "Storage adapters and write pipeline for LakeQL — provides table management and S3/MinIO operations",
   "keywords": [
     "hive",
