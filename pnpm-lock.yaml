@@ -1598,6 +1598,9 @@ importers:
 
   tooling/type-tests:
     devDependencies:
+      '@lakeql/adapter-clickhouse':
+        specifier: workspace:*
+        version: link:../../packages/adapter-clickhouse
       '@lakeql/adapter-fabric':
         specifier: workspace:*
         version: link:../../packages/adapter-fabric

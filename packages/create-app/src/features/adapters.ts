@@ -121,10 +121,30 @@ export const ADAPTERS: AdapterDefinition[] = [
     label: "ClickHouse",
     package: "@lakeql/adapter-clickhouse",
     definitionExport: "clickhouseAdapterDefinition",
-    available: false,
-    envVars: {},
-    envSchema: {},
-    buildConfig: () => ({}),
+    available: true,
+    envVars: {
+      CLICKHOUSE_HOST: '"http://localhost"',
+      CLICKHOUSE_PORT: "8123",
+      CLICKHOUSE_USERNAME: '"default"',
+      CLICKHOUSE_PASSWORD: '"change-me"',
+    },
+    envSchema: {
+      CLICKHOUSE_HOST: "string().min(1)",
+      CLICKHOUSE_PASSWORD: "string().min(1)",
+      CLICKHOUSE_PORT: "coerce.number().default(8123)",
+      CLICKHOUSE_USERNAME: "string().min(1)",
+    },
+    buildConfig: () => ({
+      connection: {
+        auth: {
+          password: expr("env.CLICKHOUSE_PASSWORD"),
+          type: "basic",
+          username: expr("env.CLICKHOUSE_USERNAME"),
+        },
+        host: expr("env.CLICKHOUSE_HOST"),
+        port: expr("env.CLICKHOUSE_PORT"),
+      },
+    }),
   },
   {
     id: "duckdb",

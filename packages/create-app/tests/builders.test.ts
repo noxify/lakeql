@@ -63,6 +63,28 @@ describe(generateLakeqlConfig, () => {
     )
   })
 
+  it("scaffolds a ClickHouse data source with basic auth from env", () => {
+    const plan = buildPlan(
+      opsForAdapters([adapter("clickhouse")], { clickhouse: "analytics" })
+    )
+    const out = generateLakeqlConfig(plan)
+    expect(out).toContain(
+      'import { clickhouseAdapterDefinition } from "@lakeql/adapter-clickhouse"'
+    )
+    expect(out).toContain("adapters: [clickhouseAdapterDefinition]")
+    expect(out).toContain('adapter: "clickhouse"')
+    expect(out).toContain("host: env.CLICKHOUSE_HOST")
+    expect(out).toContain("port: env.CLICKHOUSE_PORT")
+    expect(out).toContain('type: "basic"')
+    expect(out).toContain("username: env.CLICKHOUSE_USERNAME")
+    expect(out).toContain("password: env.CLICKHOUSE_PASSWORD")
+  })
+
+  it("offers ClickHouse as available while DuckDB stays unavailable", () => {
+    expect(adapter("clickhouse").available).toBeTruthy()
+    expect(adapter("duckdb").available).toBeFalsy()
+  })
+
   it("registers multiple adapters with one import and entry each", () => {
     const plan = buildPlan(
       opsForAdapters([adapter("trino"), adapter("fabric")], {
