@@ -21,7 +21,6 @@ const connection = {
 ## Notes
 
 - The connection user must not have `readonly=1`. Cloud read roles with `readonly=1` are not supported, because the adapter sets query settings per request.
-- `Decimal` values may be rounded to double precision.
 - Integers beyond +/-2^53 fail with a clear error.
 - `DateTime64(6)` and `DateTime64(9)` are truncated to milliseconds. Fractions of a second filtered against a second-precision `DateTime` are truncated.
 - A request carries at most 998 query parameters, and each value is at most 128 KiB.

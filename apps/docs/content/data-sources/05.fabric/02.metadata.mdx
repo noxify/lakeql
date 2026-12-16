@@ -37,9 +37,19 @@ Like the Trino adapter, the Fabric adapter builds its own SQL for metadata rathe
 | `varchar`, `nvarchar`, `char`, `nchar`, `text`, `ntext`, `xml`, `uniqueidentifier`, `varbinary`, `binary` | `String` |
 | `tinyint`, `smallint`, `int` | `Integer` |
 | `bigint` | `BigInt` |
-| `float`, `real`, `decimal`, `numeric`, `money`, `smallmoney` | `Float` |
+| `float`, `real` | `Float` |
+| `decimal(p, s)`, `numeric(p, s)`, `money`, `smallmoney` | `Decimal` |
 | `bit` | `Boolean` |
 | `date` | `Date` |
 | `datetime`, `datetime2`, `datetimeoffset`, `smalldatetime`, `time` | `DateTime` |
+
+`decimal`, `numeric`, `money` and `smallmoney` are `Decimal` fields. The TDS driver returns them as JS numbers, which round, so the query selects each `Decimal` column as text under an own alias (`CAST(<column> AS varchar(42))`, or `CONVERT(varchar(42), <column>, 2)` for `money` and `smallmoney`) and the response normalizer renames it back. A sort field keeps the raw column for `ORDER BY`, so the sort stays numeric. `columns()` reads `NUMERIC_PRECISION` and `NUMERIC_SCALE` from `INFORMATION_SCHEMA.COLUMNS` and reports `decimal(18,2)` instead of `decimal`; `money` is `(19, 4)` and `smallmoney` is `(10, 4)`. A `Decimal` filter value is bound as its text and compared as `cast(@n as decimal(P,S))`, with `P` and `S` from the digits of the value. A value above 38 digits fails before the query runs.
+
+<Warning title="Not verified against a real Fabric">
+  The text cast, the `CONVERT` style for `money`, the `INFORMATION_SCHEMA`
+  columns, the text parameter against a `decimal` column and the sort over a
+  `decimal(38,10)` column are not checked against a real Fabric yet. The tests
+  use a mock. A preview release with a test app will check them.
+</Warning>
 
 `bigint` is a `BigInt` field and is returned as a string of digits, see [field types](/docs/lakeql/endpoints/field-types#integer-types). The TDS driver may hand `bigint` over as a string; the field accepts a string of digits, a number and a `bigint`. A `bigint` filter value is bound as its decimal string and compared as `cast(@n as bigint)`. LakeQL has not verified this driver behavior against a live Fabric yet; the tests use a mock.

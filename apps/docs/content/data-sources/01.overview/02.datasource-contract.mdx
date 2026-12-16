@@ -38,7 +38,7 @@ An adapter delivers nested values as objects. A value of a nested `Object` field
 
 An adapter maps its engine's column types to LakeQL types through a `TypeMapper`. The contract has one member, `parseColumnType(engineType)`. It parses an engine type string into a `ParsedColumnType` tree and returns it. The tree has five node kinds:
 
-- `primitive` is a scalar leaf with a LakeQL primitive type (`String`, `Integer`, `BigInt`, `UnsignedInteger`, `Float`, `Boolean`, `Date` or `DateTime`). Map integer types that fit 32 bits to `Integer`, unsigned 32-bit types to `UnsignedInteger`, and every integer type that can exceed 2^53 to `BigInt`.
+- `primitive` is a scalar leaf with a LakeQL primitive type (`String`, `Integer`, `BigInt`, `UnsignedInteger`, `Float`, `Decimal`, `Boolean`, `Date` or `DateTime`). Map integer types that fit 32 bits to `Integer`, unsigned 32-bit types to `UnsignedInteger`, and every integer type that can exceed 2^53 to `BigInt`. Map every exact fixed-point type to `Decimal` and set `precision` and `scale` on the leaf when the engine type states them (`double` and `real` stay `Float`).
 - `array` is a list of one item type.
 - `row` holds named fields in source order. It covers structs and named tuples.
 - `map` keeps a key type and a value type.
@@ -57,6 +57,16 @@ export const myTypeMapper = createTypeMapper({
 ```
 
 The ClickHouse adapter parses `Array`, named `Tuple` and `Map` types this way. See [Type Mapping](/docs/data-sources/clickhouse/metadata#type-mapping).
+
+## Exact Decimals
+
+A decimal is never a JavaScript number. `@lakeql/datasource` exports `DecimalValue`, a frozen object that holds validated decimal text (`12.50`) with its `precision` and `scale`. Check it with `DecimalValue.is(value)`, which tests a brand and works across two copies of the package. A query dialect receives it for a `Decimal` filter and binds the text with a cast. An adapter hands a decimal read from the engine over as text.
+
+`fitDecimal(value, precision, scale)` is the one function that counts digits for a write. It returns the text padded to the scale and the unscaled `bigint`, or the reason a value does not fit (`invalid`, `scale`, `precision`). It never rounds. `parseDecimalParameters(engineType)` reads precision and scale from a type text such as `decimal(10, 2)`.
+
+The `ColumnTypeNode` of a table definition has a leaf `{ kind: "decimal", precision, scale }`. Code that tests `type.kind !== "scalar"` to find nested columns must treat `decimal` as a leaf.
+
+An adapter can report the largest precision it handles exactly in `capabilities.decimal.maxPrecision`. At startup, LakeQL compares it with the largest `Decimal` precision of each endpoint. Without it nothing is checked.
 
 ## Conformance Suite
 

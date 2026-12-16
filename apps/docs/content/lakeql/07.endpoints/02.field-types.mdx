@@ -1,10 +1,10 @@
 ---
 title: Field Types
 navTitle: Field Types
-description: The eight primitive field types and field-level options.
+description: The nine primitive field types and field-level options.
 ---
 
-Every entry in `fields` has a `name`, a `type`, an optional `column` and an optional `options` object. The `name` is the field's name in the GraphQL API. It follows the name rule from [Definition Format](/docs/lakeql/endpoints/definition-format#name-validation): letters, digits and underscores, no leading digit, no leading `__`, up to 128 characters. Use `column` when the real column in the data source has a different name, see [Name and column](/docs/lakeql/endpoints/definition-format#name-and-column). This page covers the eight primitive types. [Nested Fields](/docs/lakeql/endpoints/nested-fields) covers `Object` and `Array`.
+Every entry in `fields` has a `name`, a `type`, an optional `column` and an optional `options` object. The `name` is the field's name in the GraphQL API. It follows the name rule from [Definition Format](/docs/lakeql/endpoints/definition-format#name-validation): letters, digits and underscores, no leading digit, no leading `__`, up to 128 characters. Use `column` when the real column in the data source has a different name, see [Name and column](/docs/lakeql/endpoints/definition-format#name-and-column). This page covers the nine primitive types. [Nested Fields](/docs/lakeql/endpoints/nested-fields) covers `Object` and `Array`.
 
 ## Primitive types
 
@@ -14,7 +14,8 @@ Every entry in `fields` has a `name`, a `type`, an optional `column` and an opti
 | `Integer` | Whole number that fits 32 bits (GraphQL `Int`). |
 | `BigInt` | Whole number of any width, sent as a string. |
 | `UnsignedInteger` | Non-negative whole number up to 2^53-1, sent as a number. |
-| `Float` | Decimal number. |
+| `Float` | Floating-point number, sent as a JSON number. It rounds. |
+| `Decimal` | Exact fixed-point number with a fixed scale, sent as a string. |
 | `Boolean` | `true` or `false`. |
 | `Date` | Calendar date without a time component. |
 | `DateTime` | Date and time, with timezone handling owned by the adapter. |
@@ -37,13 +38,51 @@ GraphQL `Int` holds 32 bits, so LakeQL has three integer types. `lakeql pull` pi
 
 `UnsignedInteger` is a plain JSON number from 0 to 2^53-1. Its input is strict: a negative number, a fraction, a string and a value above 2^53-1 are rejected.
 
-`Decimal` columns stay `Float`. Setting `Integer` on a column that holds values beyond 2^31 fails when such a value is read: GraphQL cannot return it as `Int`, and a value beyond 2^53 raises an error that names the field and points to `lakeql pull` or the type `BigInt`. An endpoint file written before 3.0 keeps `Integer` until you run `lakeql pull` again.
+Setting `Integer` on a column that holds values beyond 2^31 fails when such a value is read: GraphQL cannot return it as `Int`, and a value beyond 2^53 raises an error that names the field and points to `lakeql pull` or the type `BigInt`. An endpoint file written before 3.0 keeps `Integer` until you run `lakeql pull` again.
 
 <Note>
   `BigInt` takes no `min` or `max` validation. The bounds are numbers in the
   definition and cannot hold values beyond 2^53. The definition fails validation
   when a `BigInt` field has one.
 </Note>
+
+### Decimal type
+
+`Decimal` holds an exact fixed-point number, such as a price or a `money` column. `lakeql pull` sets it for the exact fixed-point types of the data source:
+
+| Source | Types | Precision and scale |
+| --- | --- | --- |
+| Trino | `decimal(p, s)`, `numeric(p, s)` | from the type; `decimal` without parameters is `(38, 0)` |
+| Fabric | `decimal(p, s)`, `numeric(p, s)`, `money`, `smallmoney` | from `INFORMATION_SCHEMA`; `money` is `(19, 4)`, `smallmoney` is `(10, 4)` |
+| ClickHouse | `Decimal(P, S)`, `Decimal32(S)`, `Decimal64(S)`, `Decimal128(S)`, `Decimal256(S)` | from the type; the widths are 9, 18, 38 and 76 digits |
+
+`double`, `real` and `float` columns stay `Float`.
+
+A `Decimal` value is a string with the scale of the column, for example `"price": "12.50"`. A JSON number cannot hold every decimal without rounding, and it hides the scale (`12.5` instead of `12.50`). A client turns the string into a number with `Number(value)` when rounding is fine, or reads it with a decimal library. Codegen maps the `Decimal` scalar to `string`; a branded string type works too.
+
+A `Decimal` field takes a string, an integer or float literal, or a number without exponent and with at most 15 significant digits as input. A longer number has already been rounded by the client, so it is rejected. Send it as a string. `Decimal` filters use the type `DecimalFieldComparison` with the operators `eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `in` and `notIn`.
+
+`Decimal` takes no `min` or `max` validation, because the bounds are numbers and cannot hold exact decimals. The definition fails validation when a `Decimal` field has one. If you have a field that was `Float` with bounds, remove them when `lakeql pull` turns it into `Decimal`.
+
+#### Precision and scale
+
+A `Decimal` field has the options `precision` (1 to 76 digits) and `scale` (0 up to `precision`). Set both or neither. `lakeql pull` fills them from the column. They are required on every `Decimal` field and every `Decimal` array item of an endpoint with an enabled mutation, because the write path needs them for the Parquet `DECIMAL` and the Hive DDL. The transformer also uses the scale to fill up the digits: ClickHouse sends `1.5` for a value `1.50`, and the response has `"1.50"`.
+
+```json
+{
+  "name": "price",
+  "type": "Decimal",
+  "options": { "precision": 10, "scale": 2 }
+}
+```
+
+The adapters differ in the largest precision they handle: Trino and Fabric 38 digits, ClickHouse 76 digits. LakeQL checks this at startup. An endpoint that needs more digits than its data source supports fails with an `EndpointSourceError` that names the endpoint. Lower `options.precision` of the field, or change the field to `Float`. The storage write (Parquet) supports at most 38 digits for every data source.
+
+<Warning title="Fabric is not verified against a real Fabric">
+  The Fabric path reads `decimal` columns as text through a cast and reads
+  precision and scale from `INFORMATION_SCHEMA`. This is not checked against a
+  real Fabric yet. A preview release with a test app will check it.
+</Warning>
 
 The read path returns every `DateTime` field as an ISO 8601 UTC value with millisecond precision. A top-level field is converted in the query; a `DateTime` inside an `Object` or an `Array` is converted by the adapter (the Trino adapter for `timestamp` values). `Date` fields are never converted.
 
@@ -57,6 +96,8 @@ The read path returns every `DateTime` field as an ISO 8601 UTC value with milli
 | `readOnly` | `boolean` | `false` | Field appears in the query schema and Hive DDL but is excluded from the mutation input type. |
 | `validations` | array of validation refinements | `[]` | Zod refinements applied at runtime, see below. |
 | `autoFill` | `"write_timestamp"` | absent | The server fills the field on every write and leaves it out of the mutation input. |
+| `precision` | integer, 1 to 76 | absent | Number of digits of a `Decimal` field. Set it with `scale`. |
+| `scale` | integer, 0 to `precision` | absent | Number of fraction digits of a `Decimal` field. Set it with `precision`. |
 
 `autoFill` is valid only on a top-level `DateTime` field of an endpoint with an enabled `append` or `full_load_append` mutation that uses the `storage` write method. An auto-fill field name is limited to 122 characters. See [Auto-fill fields](/docs/lakeql/endpoints/mutations#auto-fill-fields) for the derived columns and the partitioning rules.
 
@@ -97,7 +138,7 @@ A validation must fit the type of its field, or the definition fails validation:
 
 - `email`, `url`, `uuid` and `regex` are valid only on `String` fields.
 - `min` and `max` are valid on `String` fields, where they bound the length, and on `Integer`, `UnsignedInteger` and `Float` fields, where they bound the value.
-- `BigInt`, `Boolean`, `Date`, `DateTime`, `Object` and `Array` fields take no validations.
+- `BigInt`, `Decimal`, `Boolean`, `Date`, `DateTime`, `Object` and `Array` fields take no validations.
 - `min` must not be greater than `max`.
 - A bound on an `Integer` or `UnsignedInteger` field must be a whole number. A bound on an `UnsignedInteger` field must not be negative. A `Float` field accepts fractions.
 

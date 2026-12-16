@@ -27,9 +27,12 @@ Under the hood this maps to the same metadata operations the standalone [trino-c
 | `varchar`, `char`, `text`, `json`, `uuid`, `varbinary` | `String`    |
 | `tinyint`, `smallint`, `integer`, `int`                | `Integer`   |
 | `bigint`                                               | `BigInt`    |
-| `double`, `real`, `decimal`, `numeric`                 | `Float`     |
+| `double`, `real`                                       | `Float`     |
+| `decimal(p, s)`, `numeric(p, s)`                       | `Decimal`   |
 | `boolean`                                              | `Boolean`   |
 | `date`                                                 | `Date`      |
 | `timestamp`, `timestamp with time zone`                | `DateTime`  |
+
+`decimal` and `numeric` are `Decimal` fields. `pull` writes `options.precision` and `options.scale` from the type, and `decimal` without parameters is `(38, 0)`, the Trino default. The Trino client already receives a decimal as a JSON string with the scale of the column (`"12345678901234567.89"`), so no reader change is needed and the value stays exact. A `Decimal` filter value is sent as `DECIMAL '<text>'` and compared exactly with columns of another scale. A value above 38 digits fails before the query runs. See [field types](/docs/lakeql/endpoints/field-types#decimal-type).
 
 `bigint` does not fit GraphQL `Int`, so it is a `BigInt` field: the API returns it as a string of digits, see [field types](/docs/lakeql/endpoints/field-types#integer-types). The Trino client reads every response with an exact JSON reader, so a `bigint` beyond 2^53 arrives without rounding. Before 3.0, such a value was rounded without an error. The reader needs Node.js 24 or newer. A `bigint` filter value is sent as `CAST(<digits> AS bigint)`.
