@@ -3,7 +3,7 @@ import type {
   ColumnTypeNode,
   ScalarColumnType,
 } from "@lakeql/datasource"
-import { DataSourceValidationError } from "@lakeql/datasource"
+import { DataSourceValidationError, DecimalValue } from "@lakeql/datasource"
 import { describe, expect, it } from "vitest"
 
 import { renderRow, renderTypedValue, renderValue } from "../src/value-render"
@@ -373,5 +373,75 @@ describe("timestamp strings", () => {
     const error = thrown(() => renderRow({ at: value }, at))
     expect(error).toBeInstanceOf(DataSourceValidationError)
     expect((error as DataSourceValidationError).field).toBe("at")
+  })
+})
+describe("decimal columns", () => {
+  const price: ColumnTypeNode = { kind: "decimal", precision: 10, scale: 2 }
+
+  it.each([
+    ["a string", "12.5", "CAST('12.50' AS decimal(10,2))"],
+    ["a string with the scale", "12.50", "CAST('12.50' AS decimal(10,2))"],
+    ["a negative string", "-0.05", "CAST('-0.05' AS decimal(10,2))"],
+    [
+      "a DecimalValue",
+      DecimalValue.parse("1.5"),
+      "CAST('1.50' AS decimal(10,2))",
+    ],
+    ["a bigint", 7n, "CAST('7.00' AS decimal(10,2))"],
+  ])("renders %s with one cast", (_name, value, expected) => {
+    expect(renderTypedValue(value, price, ["price"])).toBe(expected)
+  })
+
+  it("renders null and undefined as NULL", () => {
+    expect(renderTypedValue(null, price, ["price"])).toBe("NULL")
+    expect(renderTypedValue(undefined, price, ["price"])).toBe("NULL")
+  })
+
+  it("rejects more fraction digits than the scale instead of rounding", () => {
+    const error = thrown(() => renderTypedValue("1.505", price, ["price"]))
+    expect(error).toBeInstanceOf(DataSourceValidationError)
+    expect((error as Error).message).toBe(
+      "Cannot write price: expected at most 2 fractional digits"
+    )
+  })
+
+  it("rejects more integer digits than the precision allows", () => {
+    expect(() => renderTypedValue("123456789", price, ["price"])).toThrow(
+      /at most 8 integer digits/u
+    )
+  })
+
+  it.each([12.5, true, "abc", "1e3", {}])(
+    "rejects %s without echoing it",
+    (value) => {
+      const error = thrown(() => renderTypedValue(value, price, ["price"]))
+      expect(error).toBeInstanceOf(DataSourceValidationError)
+      expect((error as Error).message).toContain("expected a decimal as text")
+    }
+  )
+
+  it("renders decimals inside rows and arrays under the outer cast", () => {
+    const type: ColumnTypeNode = {
+      kind: "row",
+      fields: [
+        { name: "list", type: { kind: "array", item: price } },
+        { name: "one", type: price },
+      ],
+    }
+    expect(
+      renderTypedValue({ list: ["1", "2.5"], one: "3" }, type, ["box"])
+    ).toBe(
+      "CAST(ROW(ARRAY[CAST('1.00' AS decimal(10,2)), CAST('2.50' AS decimal(10,2))], CAST('3.00' AS decimal(10,2))) AS ROW(\"list\" ARRAY(DECIMAL(10, 2)), \"one\" DECIMAL(10, 2)))"
+    )
+  })
+
+  it("names the path of a decimal inside a row", () => {
+    const type: ColumnTypeNode = {
+      kind: "row",
+      fields: [{ name: "one", type: price }],
+    }
+    expect(() => renderTypedValue({ one: 1.5 }, type, ["box"])).toThrow(
+      /Cannot write box\.one: expected a decimal as text/u
+    )
   })
 })

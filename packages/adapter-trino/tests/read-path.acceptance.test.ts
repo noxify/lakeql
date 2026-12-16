@@ -1,7 +1,7 @@
 // oxlint-disable vitest/require-mock-type-parameters
 // oxlint-disable vitest/max-expects
 import type { DataSourceReadInput, EndpointFieldNode } from "@lakeql/datasource"
-import { DataSourceValidationError } from "@lakeql/datasource"
+import { DataSourceValidationError, DecimalValue } from "@lakeql/datasource"
 import { createSqlReadStrategy } from "@lakeql/sql-read-strategy"
 import type { Column, TrinoClient } from "@lakeql/trino-client"
 import { describe, expect, it, vi } from "vitest"
@@ -333,6 +333,77 @@ describe("read path with 64-bit integers", () => {
     })
 
     expect(h.sql()).toContain("CAST(9223372036854775807 AS bigint)")
+  })
+})
+
+describe("read path with decimals", () => {
+  const priced: EndpointFieldNode[] = [
+    {
+      name: "price",
+      column: "price",
+      type: "Decimal",
+      precision: 38,
+      scale: 2,
+    },
+    { name: "tax", column: "tax", type: "Decimal", precision: 10, scale: 4 },
+  ]
+  const pricedSchema = {
+    type: "object",
+    properties: {
+      price: { type: "string", format: "decimal", precision: 38, scale: 2 },
+      tax: { type: "string", format: "decimal", precision: 10, scale: 4 },
+    },
+  }
+
+  it("returns the text Trino sends, exactly, without rounding", async () => {
+    // Measured against Trino: a decimal arrives as a string with the scale.
+    const h = harness(
+      [column("price", "decimal(38, 2)"), column("tax", "decimal(10, 4)")],
+      ["12345678901234567.89", "0.0500"]
+    )
+    const { nodes } = await h.read({
+      fields: priced,
+      schema: pricedSchema,
+      selectFields: ["price", "tax"],
+      sorting: [{ field: "price", direction: "asc" }],
+    })
+
+    expect(nodes[0]).toStrictEqual({
+      price: "12345678901234567.89",
+      tax: "0.0500",
+    })
+  })
+
+  it("rejects a decimal that arrives as a number", async () => {
+    const h = harness([column("price", "decimal(38, 2)")], [12.5])
+
+    await expect(
+      h.read({
+        fields: [priced[0] as EndpointFieldNode],
+        schema: {
+          type: "object",
+          properties: { price: pricedSchema.properties.price },
+        },
+        selectFields: ["price"],
+        sorting: [{ field: "price", direction: "asc" }],
+      })
+    ).rejects.toThrow(/field "price" is a Decimal field/u)
+  })
+
+  it("sends a decimal filter as an exact DECIMAL literal", async () => {
+    const h = harness([column("price", "decimal(38, 2)")], ["1.00"])
+    await h.read({
+      fields: [priced[0] as EndpointFieldNode],
+      schema: {
+        type: "object",
+        properties: { price: pricedSchema.properties.price },
+      },
+      selectFields: ["price"],
+      filter: { price: { gt: DecimalValue.parse("-0.05") } },
+      sorting: [{ field: "price", direction: "asc" }],
+    })
+
+    expect(h.sql()).toContain("DECIMAL '-0.05'")
   })
 })
 

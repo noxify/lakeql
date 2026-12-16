@@ -19,6 +19,7 @@ import type {
   TableDefinition,
 } from "@lakeql/datasource"
 import {
+  DecimalValue,
   QueryExecutionError,
   UnsupportedOperationError,
 } from "@lakeql/datasource"
@@ -41,7 +42,11 @@ import {
   quoteQualifiedIdentifier,
 } from "./sql-helpers"
 import { trinoTypeMapper } from "./type-mapper"
-import { renderBigintParameter, renderValue } from "./value-render"
+import {
+  renderBigintParameter,
+  renderDecimalParameter,
+  renderValue,
+} from "./value-render"
 import { createTrinoWriteStrategy } from "./write-strategy"
 import type { TrinoWriteStrategyConfig } from "./write-strategy"
 
@@ -74,7 +79,9 @@ export function bindParameters(
   const values = parameters.map((value, index) =>
     typeof value === "bigint"
       ? renderBigintParameter(value)
-      : renderValue(value, `parameter ${index + 1}`)
+      : DecimalValue.is(value)
+        ? renderDecimalParameter(value)
+        : renderValue(value, `parameter ${index + 1}`)
   )
   return `EXECUTE IMMEDIATE ${escapeLiteral(sql)} USING ${values.join(", ")}`
 }
@@ -240,6 +247,7 @@ const TRINO_CAPABILITIES: DataSourceCapabilities = {
     createTable: true,
     dropTable: true,
   },
+  decimal: { maxPrecision: 38 },
 }
 
 /** @internal */

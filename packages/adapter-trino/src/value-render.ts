@@ -17,6 +17,8 @@ import type {
 } from "@lakeql/datasource"
 import {
   DataSourceValidationError,
+  DecimalValue,
+  fitDecimal,
   rejectControlCharsInValue,
 } from "@lakeql/datasource"
 import { parseISODate } from "@lakeql/parquet"
@@ -110,6 +112,65 @@ export function renderBigintParameter(value: bigint): string {
   }
   return `CAST(${value.toString()} AS bigint)`
 }
+/** The largest precision of a Trino `decimal`. */
+const MAX_DECIMAL_PRECISION = 38
+/**
+ * Renders a `DecimalValue` read parameter as an exact `DECIMAL` literal.
+ *
+ * Trino types the literal by its own digits (`DECIMAL '0.05'` is
+ * `decimal(2,2)`) and compares it exactly with a column of another scale, so
+ * no cast is needed. The text is checked by `DecimalValue`, so it holds only
+ * digits, a minus and a point.
+ *
+ * @param value - The parameter value.
+ * @returns `DECIMAL '<text>'`.
+ * @throws {DataSourceValidationError} When the value has more than 38 digits.
+ *   The message never contains the value.
+ */
+export function renderDecimalParameter(value: DecimalValue): string {
+  if (value.precision > MAX_DECIMAL_PRECISION) {
+    throw new DataSourceValidationError(
+      `A filter value is outside the Trino decimal range (at most ${MAX_DECIMAL_PRECISION} digits)`
+    )
+  }
+  return `DECIMAL '${value.text}'`
+}
+/**
+ * Renders a value for a `decimal(p, s)` column as `CAST('<text>' AS
+ * decimal(p,s))`. The digits are counted here, because the cast would round a
+ * value with too many fraction digits.
+ *
+ * @throws {DataSourceValidationError} When the value is not decimal text, a
+ *   `bigint` or a `DecimalValue`, or has more fraction or integer digits than
+ *   the column. The message never contains the value.
+ */
+function renderDecimalColumnValue(
+  value: unknown,
+  type: Extract<ColumnTypeNode, { kind: "decimal" }>,
+  path: readonly string[]
+): string {
+  const dotted = path.join(".")
+  if (
+    typeof value !== "string" &&
+    typeof value !== "bigint" &&
+    !DecimalValue.is(value)
+  ) {
+    throw shapeError(path, "a decimal as text", value)
+  }
+  const fit = fitDecimal(value, type.precision, type.scale)
+  if (!fit.ok) {
+    if (fit.reason === "invalid") {
+      throw shapeError(path, "a decimal as text", value)
+    }
+    throw new DataSourceValidationError(
+      fit.reason === "scale"
+        ? `Cannot write ${dotted}: expected at most ${type.scale} fractional digits`
+        : `Cannot write ${dotted}: expected at most ${type.precision - type.scale} integer digits`,
+      { field: dotted }
+    )
+  }
+  return `CAST('${fit.text}' AS decimal(${type.precision},${type.scale}))`
+}
 /**
  * Renders a `Date` as a Trino `TIMESTAMP` literal with millisecond precision.
  */
@@ -160,6 +221,10 @@ export function renderTypedValue(
   if (value === null || value === undefined) {
     return "NULL"
   }
+  // A decimal renders its own cast; wrapping it again would nest two casts.
+  if (type.kind === "decimal") {
+    return renderDecimalColumnValue(value, type, path)
+  }
   return `CAST(${renderNested(value, type, path)} AS ${renderColumnType(type)})`
 }
 
@@ -180,6 +245,9 @@ function renderNested(
         path.join("."),
         path.join(".")
       )
+    }
+    case "decimal": {
+      return renderDecimalColumnValue(value, type, path)
     }
     case "row": {
       if (!isPlainObject(value)) {

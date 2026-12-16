@@ -896,6 +896,69 @@ describe("createTrinoInsertWriteStrategy - nested values", () => {
     })
   })
 
+  describe("existing table with a decimal column", () => {
+    const decimalSchema = {
+      type: "object",
+      properties: {
+        Order_ID: { type: "integer" },
+        Price: { type: "string", format: "decimal", precision: 10, scale: 2 },
+        Meta: {
+          type: ["object", "null"],
+          properties: { Label: { type: "string" } },
+        },
+      },
+    }
+
+    it("never explains TYPE_MISMATCH with the decimal column", async () => {
+      const fake = fakeWithColumns([
+        { name: "order_id", type: "bigint" },
+        { name: "price", type: "decimal(10,2)" },
+        { name: "meta", type: "row(label varchar)" },
+      ])
+      const strategy = createTrinoInsertWriteStrategy({
+        dataSource: fake.dataSource,
+        dataSourceName: "src",
+        config: {},
+      })
+      const error: unknown = await strategy
+        .write({
+          records: [{ Order_ID: 1, Price: "1.5", Meta: { Label: "a" } }],
+          schema: decimalSchema,
+          config: {
+            table: {
+              catalog: "hive",
+              schema: "analytics",
+              tableName: "orders",
+            },
+            loadStrategy: "append",
+          },
+        })
+        .catch((error_: unknown) => error_)
+      expect((error as Error).message).toBe(
+        "Trino query failed: TYPE_MISMATCH (USER_ERROR)"
+      )
+    })
+
+    it("writes the decimal as one typed cast", async () => {
+      const fake = createFakeDataSource()
+      const strategy = createTrinoInsertWriteStrategy({
+        dataSource: fake.dataSource,
+        dataSourceName: "src",
+        config: { autoCreateTable: true },
+      })
+      await strategy.write({
+        records: [{ Order_ID: 1, Price: "1.5", Meta: null }],
+        schema: decimalSchema,
+        config: {
+          table: { catalog: "hive", schema: "analytics", tableName: "orders" },
+          loadStrategy: "append",
+        },
+      })
+      expect(fake.sqls[0]).toContain('"Price" DECIMAL(10, 2)')
+      expect(fake.sqls[1]).toContain("CAST('1.50' AS decimal(10,2))")
+      expect(fake.sqls[1]).not.toContain("CAST(CAST(")
+    })
+  })
   describe("existing table with a non-nested column", () => {
     it("names the column and both types on TYPE_MISMATCH", async () => {
       const fake = fakeWithColumns([
