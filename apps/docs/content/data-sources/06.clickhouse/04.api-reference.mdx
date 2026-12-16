@@ -1,0 +1,12 @@
+---
+title: API Reference
+navTitle: API Reference
+description: Complete reference for the @lakeql/adapter-clickhouse public API.
+apiReference:
+  - name: "@lakeql/adapter-clickhouse"
+    file: "adapter-clickhouse/src/index"
+---
+
+The complete public API of `@lakeql/adapter-clickhouse`, generated from the package's TypeScript source.
+
+Register the adapter with [`clickhouseAdapterDefinition`](#clickhouse-adapter-definition) in your config. The rest of the surface is the connection config ([`ClickHouseConnectionConfig`](#click-house-connection-config), [`ClickHouseBasicAuth`](#click-house-basic-auth), [`ClickHouseTlsConfig`](#click-house-tls-config)), the [`ClickHouseWriteConfig`](#click-house-write-config), the validators, the SQL dialect, the response normalizer, the error classifier, and the type mapper that the runtime wires together.

@@ -14,6 +14,7 @@ LakeQL is a monorepo of focused packages. This page focuses on what an applicati
 | `@lakeql/api` | GraphQL server runtime | [api](/docs/api) |
 | `@lakeql/adapter-trino` | Trino adapter | [data-sources/trino](/docs/data-sources/trino) |
 | `@lakeql/adapter-fabric` | Fabric adapter | [data-sources/fabric](/docs/data-sources/fabric) |
+| `@lakeql/adapter-clickhouse` | ClickHouse adapter | [data-sources/clickhouse](/docs/data-sources/clickhouse) |
 | `@lakeql/query-builder` | Filters, sorting, paging → SQL | [packages/query-builder](/docs/packages/query-builder) |
 | `@lakeql/endpoint` | Author endpoint definitions in code with `defineEndpoint`. Generated endpoint code imports it at runtime to derive the JSON Schema and the field map, so an app needs it as a dependency | [endpoints/code-first](/docs/lakeql/endpoints/code-first) |
 | `@lakeql/cli` | Introspection and generation (dev dependency) | [cli](/docs/cli) |
@@ -39,7 +40,7 @@ Most apps get these transitively through the preceding packages rather than inst
 | `@lakeql/response-transformer` | Schema-aware transformation of decoded records into typed objects. |
 | `@lakeql/schema-generator` | Generates endpoint and mutation schemas from parsed metadata. |
 | `@lakeql/file-generator` | Writes the generated TypeScript endpoint and config files. |
-| `@lakeql/column-parser` | Parses engine column type strings into structured type objects. |
+| `@lakeql/column-parser` | Parses engine column type strings into structured type objects. Superseded by `TypeMapper.parseColumnType`: each adapter parses its own column types. The package is deprecated and is removed at the 3.0 stable release. |
 | `@lakeql/storage` | External-storage write pipeline, serializers, and table managers. |
 | `@lakeql/parquet` | Parquet schema and serialization. |
 | `@lakeql/helpers` | Shared low-level utilities. |

@@ -11,7 +11,7 @@ flowchart TB
     client["GraphQL query"] --> api["API — schema + auth"]
     api --> qb["query-builder — build SQL intent"]
     qb --> adapter["Adapter — render dialect SQL"]
-    adapter --> engine["Query engine (Trino / Fabric)"]
+    adapter --> engine["Query engine (Trino / Fabric / ClickHouse)"]
     engine --> adapter2["Adapter — decode response"]
     adapter2 --> rt["response-transformer — typed records"]
     rt --> api2["API — GraphQL response"]
