@@ -44,8 +44,9 @@ export const validationKindLabels: Record<ValidationKind, string> = {
  *   (`min`/`max`).
  * - Numeric types (`Integer`, `UnsignedInteger`, `Float`) accept only the numeric bounds
  *   (`min`/`max`).
- * - `BigInt`, `Boolean`, `Object`, and `Array` carry no refinements (`BigInt`
- *   bounds are numbers and cannot hold values beyond 2^53).
+ * - `BigInt`, `Decimal`, `Boolean`, `Object`, and `Array` carry no refinements
+ *   (`BigInt` and `Decimal` bounds are numbers and cannot hold values beyond
+ *   2^53 or exact decimals).
  *
  * This gates which kinds can be *added*; an already-present refinement that no
  * longer fits (for example after a type change) is still editable and surfaces

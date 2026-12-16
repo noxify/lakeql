@@ -34,7 +34,15 @@ function optionsAreEmpty(options: FieldOptions | undefined): boolean {
   const hasValidations =
     options.validations !== undefined && options.validations.length > 0
   const hasAutoFill = options.autoFill !== undefined
-  return !hasRequired && !hasReadOnly && !hasValidations && !hasAutoFill
+  const hasDecimalParameters =
+    options.precision !== undefined || options.scale !== undefined
+  return (
+    !hasRequired &&
+    !hasReadOnly &&
+    !hasValidations &&
+    !hasAutoFill &&
+    !hasDecimalParameters
+  )
 }
 
 /**
@@ -65,6 +73,12 @@ function toDefinitionOptions(
   if (source.autoFill !== undefined) {
     result.autoFill = source.autoFill
   }
+  if (source.precision !== undefined) {
+    result.precision = source.precision
+  }
+  if (source.scale !== undefined) {
+    result.scale = source.scale
+  }
   return result
 }
 
@@ -79,9 +93,12 @@ function toDefinitionArrayItem(item: EditorArrayItem): ArrayItemDefinition {
       fields: (item.fields ?? []).map(toDefinitionField),
     }
   }
-  return { type: item.type }
+  const { options } = item
+  return options === undefined ||
+    (options.precision === undefined && options.scale === undefined)
+    ? { type: item.type }
+    : { type: item.type, options: { ...options } }
 }
-
 /**
  * Maps a single editor field to its export `FieldDefinition`, stripping the
  * client-side `id`, omitting empty `options`, and recursing into structural
@@ -213,9 +230,10 @@ function fromDefinitionArrayItem(
       ),
     }
   }
-  return { type: item.type }
+  return item.options === undefined
+    ? { type: item.type }
+    : { type: item.type, options: { ...item.options } }
 }
-
 /**
  * Materializes an export field back into an {@link EditorField}, assigning a
  * fresh client-side `id` and recursing into structural children.

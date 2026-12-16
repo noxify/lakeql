@@ -9,6 +9,7 @@ import {
   findFieldPath,
   removeField,
   renameField,
+  setArrayItemOptions,
   setFieldOptions,
 } from "@/core/field-ops"
 import { fromDefinition } from "@/core/mapping"
@@ -423,5 +424,84 @@ describe("fieldNamePath — id → ancestry of names", () => {
     })
     const { id } = defined(state.fields[0])
     expect(fieldNamePath(state, id)).toStrictEqual([""])
+  })
+})
+const decimalState = (): EditorState =>
+  fromDefinition({
+    version: "2.0",
+    tableName: "t",
+    catalog: "c",
+    schema: "s",
+    fields: [
+      {
+        name: "price",
+        type: "Decimal",
+        options: { required: true, precision: 10, scale: 2 },
+      },
+      {
+        name: "prices",
+        type: "Array",
+        items: { type: "Decimal", options: { precision: 5, scale: 1 } },
+      },
+    ],
+    mutation: false,
+  })
+
+describe("Decimal precision and scale", () => {
+  it("removes precision and scale when the type leaves Decimal, keeping other options", () => {
+    const result = changeFieldType(decimalState(), [0], "Float")
+    expect(result.applied).toBeTruthy()
+    expect(result.state.fields[0]?.options).toStrictEqual({ required: true })
+  })
+
+  it("drops the options key when only precision and scale were set", () => {
+    const state = setFieldOptions(decimalState(), [0], {
+      precision: 10,
+      scale: 2,
+    })
+    const result = changeFieldType(state, [0], "String")
+    expect(result.state.fields[0]).not.toHaveProperty("options")
+  })
+
+  it("starts without precision and scale when the type becomes Decimal", () => {
+    const state = fromDefinition({
+      version: "2.0",
+      tableName: "t",
+      catalog: "c",
+      schema: "s",
+      fields: [{ name: "x", type: "Float", options: { required: true } }],
+      mutation: false,
+    })
+    const result = changeFieldType(state, [0], "Decimal")
+    expect(result.state.fields[0]?.options).toStrictEqual({ required: true })
+  })
+
+  it("sets, replaces and clears the precision and scale of array items", () => {
+    const set = setArrayItemOptions(decimalState(), [1], {
+      precision: 12,
+      scale: 3,
+    })
+    expect(set.fields[1]?.items).toStrictEqual({
+      type: "Decimal",
+      options: { precision: 12, scale: 3 },
+    })
+    const cleared = setArrayItemOptions(set, [1], undefined)
+    expect(cleared.fields[1]?.items).toStrictEqual({ type: "Decimal" })
+  })
+
+  it("refuses array item options on a field that is not an array", () => {
+    expect(() =>
+      setArrayItemOptions(decimalState(), [0], { precision: 1, scale: 0 })
+    ).toThrow(/Array/u)
+  })
+
+  it("drops item options when the item type changes, keeps them when it stays", () => {
+    const changed = changeArrayItemType(decimalState(), [1], "String")
+    expect(changed.state.fields[1]?.items).toStrictEqual({ type: "String" })
+    const kept = changeArrayItemType(decimalState(), [1], "Decimal")
+    expect(kept.state.fields[1]?.items).toStrictEqual({
+      type: "Decimal",
+      options: { precision: 5, scale: 1 },
+    })
   })
 })

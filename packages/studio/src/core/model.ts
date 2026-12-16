@@ -71,6 +71,8 @@ export interface EditorArrayItem {
   type: EditorArrayItemType
   /** Child fields, present when the item type is `Object`. */
   fields?: EditorField[]
+  /** The `precision` and `scale` of `Decimal` items. */
+  options?: { precision?: number; scale?: number }
 }
 
 /**
