@@ -79,6 +79,10 @@ export interface UserScalars {
       Output: Date
       Input: Date
     }
+    JSONObject: {
+      Output: Record<string, unknown>
+      Input: Record<string, unknown>
+    }
     File: {
       Input: File
       Output: never

@@ -1,14 +1,11 @@
 // oxlint-disable typescript/no-non-null-assertion import/no-named-as-default-member
 
-import type { JSONType } from "@lakeql/column-parser"
 import fc from "fast-check"
 import { describe, expect, it } from "vitest"
 
-import { columnsToDefinition } from "../../src/pipeline/columns-to-definition"
 import { endpointDefinitionSchema } from "../../src/pipeline/schema"
-import { trinoLikeTypeMapper } from "../pipeline/fixtures/type-mapper"
-
-const typeMapper = trinoLikeTypeMapper()
+import type { ModelType as JSONType } from "../support/model-columns"
+import { columnsToDefinition } from "../support/model-columns"
 
 // --- Type mapping reference ---
 
@@ -17,7 +14,7 @@ const TRINO_TO_FIELD_TYPE: Record<string, string> = {
   integer: "Integer",
   bigint: "Integer",
   double: "Float",
-  float: "Float",
+  real: "Float",
   decimal: "Float",
   boolean: "Boolean",
   timestamp: "DateTime",
@@ -55,7 +52,7 @@ const trinoPrimitiveTypes = [
   "integer",
   "bigint",
   "double",
-  "float",
+  "real",
   "boolean",
   "timestamp(3)",
   "timestamp(6)",
@@ -186,7 +183,6 @@ describe("Trino column conversion produces valid definitions", () => {
         parsedColumnsArb,
         (tableName, catalog, schema, parsedColumns) => {
           const result = columnsToDefinition({
-            typeMapper,
             tableName,
             catalog,
             schema,
@@ -210,7 +206,6 @@ describe("Trino column conversion produces valid definitions", () => {
         parsedColumnsArb,
         (tableName, catalog, schema, parsedColumns) => {
           const result = columnsToDefinition({
-            typeMapper,
             tableName,
             catalog,
             schema,
@@ -233,7 +228,6 @@ describe("Trino column conversion produces valid definitions", () => {
         parsedColumnsArb,
         (tableName, catalog, schema, parsedColumns) => {
           const result = columnsToDefinition({
-            typeMapper,
             tableName,
             catalog,
             schema,
@@ -277,7 +271,6 @@ describe("Trino column conversion produces valid definitions", () => {
         primitiveColumnsArb,
         (tableName, catalog, schema, parsedColumns) => {
           const result = columnsToDefinition({
-            typeMapper,
             tableName,
             catalog,
             schema,
@@ -322,7 +315,6 @@ describe("Trino column conversion produces valid definitions", () => {
         arrayColumnsArb,
         (tableName, catalog, schema, parsedColumns) => {
           const result = columnsToDefinition({
-            typeMapper,
             tableName,
             catalog,
             schema,
@@ -386,7 +378,6 @@ describe("Trino column conversion produces valid definitions", () => {
         objectColumnsArb,
         (tableName, catalog, schema, parsedColumns) => {
           const result = columnsToDefinition({
-            typeMapper,
             tableName,
             catalog,
             schema,
@@ -428,7 +419,6 @@ describe("Trino column conversion produces valid definitions", () => {
         parsedColumnsArb,
         (tableName, catalog, schema, parsedColumns) => {
           const result = columnsToDefinition({
-            typeMapper,
             tableName,
             catalog,
             schema,

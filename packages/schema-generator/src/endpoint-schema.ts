@@ -430,6 +430,18 @@ export const primitiveTypes = [
 export type PrimitiveType = (typeof primitiveTypes)[number]
 
 /**
+ * The GraphQL forms of a map field: `"entries"` is a list of `{ key, value }`
+ * objects, `"object"` is one JSON object.
+ */
+export const mapFormats = ["entries", "object"] as const
+
+/** The GraphQL form of a map field. */
+export type MapFormat = (typeof mapFormats)[number]
+
+/** The form a map field has when `options.mapFormat` is not set. */
+export const DEFAULT_MAP_FORMAT: MapFormat = "entries"
+
+/**
  * Field-level validation refinement types.
  */
 export type FieldValidation =
@@ -468,6 +480,13 @@ export interface FieldOptions {
    * `append`/`full_load_append` mutation.
    */
   autoFill?: "write_timestamp"
+  /**
+   * The GraphQL form of a map field (`map: true`): `"entries"` (a list of
+   * `{ key, value }` objects, the default) or `"object"` (one JSON object).
+   * Valid only on a map field. Maps are read-only: an endpoint with an
+   * enabled mutation cannot have one.
+   */
+  mapFormat?: MapFormat
 }
 
 /**
@@ -493,6 +512,7 @@ export const fieldOptionsSchema: z.ZodType<FieldOptions> = z.object({
   // stripped on a non-DateTime field; the discriminated-union superRefine
   // rejects it on every non-DateTime member instead (C12).
   autoFill: z.literal("write_timestamp").optional(),
+  mapFormat: z.enum(mapFormats).optional(),
 })
 
 export interface ArrayItemDefinition {
@@ -511,6 +531,12 @@ export interface FieldDefinition {
   type: PrimitiveType | "Object" | "Array"
   fields?: FieldDefinition[]
   items?: ArrayItemDefinition
+  /**
+   * Marks an `Array` field as a map (a SQL `MAP` column). The items must be
+   * objects with the fields `key` and `value`, in that order. The read path
+   * converts the engine value to the form `options.mapFormat` selects.
+   */
+  map?: true
   options?: FieldOptions
 }
 
@@ -526,6 +552,81 @@ export const AUTO_FILL_NAME_MAX_LENGTH = 122
 const fieldIdentity = {
   name: fieldNameSchema,
   column: fieldColumnSchema.optional(),
+  // Declared on every variant so the key is never silently stripped from a
+  // field that is not an array; `reportMapFieldIssues` rejects it there.
+  map: z.literal(true).optional(),
+}
+
+/**
+ * Reports the map contract violations of one field: `options.mapFormat` is
+ * valid only on a map field, and a map field is an `Array` whose items are
+ * objects with exactly the fields `key` and `value`, in that order.
+ */
+function reportMapFieldIssues(
+  field: FieldDefinition,
+  ctx: z.RefinementCtx
+): void {
+  if (field.map === true && field.type !== "Array") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["map"],
+      message: `Field "${field.name}" of type "${field.type}" cannot be a map. "map": true is only valid on an Array field.`,
+    })
+    return
+  }
+  if (field.map !== true) {
+    if (field.options?.mapFormat !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["options", "mapFormat"],
+        message: `Field "${field.name}" cannot use mapFormat. mapFormat is only valid on a map field ("map": true).`,
+      })
+    }
+    return
+  }
+  const names =
+    field.items?.type === "Object"
+      ? (field.items.fields ?? []).map((item) => item.name)
+      : []
+  if (names.length !== 2 || names[0] !== "key" || names[1] !== "value") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["items"],
+      message: `Map field "${field.name}" must have object items with exactly the fields "key" and "value", in that order.`,
+    })
+  }
+}
+
+/**
+ * Reports every map field below `fields` when the endpoint has an enabled
+ * mutation: maps are read-only for now, so the write path never meets one.
+ */
+function reportMapMutationIssues(
+  fields: readonly FieldDefinition[],
+  basePath: (string | number)[],
+  ctx: z.RefinementCtx
+): void {
+  for (const [index, field] of fields.entries()) {
+    const path = [...basePath, index]
+    if (field.map === true) {
+      ctx.addIssue({
+        code: "custom",
+        path,
+        message: `Map field "${field.name}" cannot be used with an enabled mutation. Maps are read-only: disable the mutation ("mutation": false) or remove the field.`,
+      })
+      continue
+    }
+    if (field.type === "Object" && field.fields) {
+      reportMapMutationIssues(field.fields, [...path, "fields"], ctx)
+    }
+    if (field.type === "Array" && field.items?.fields) {
+      reportMapMutationIssues(
+        field.items.fields,
+        [...path, "items", "fields"],
+        ctx
+      )
+    }
+  }
 }
 
 /**
@@ -593,6 +694,8 @@ export const fieldDefinitionSchema: z.ZodType<FieldDefinition> = z
     ])
   )
   .superRefine((field, ctx) => {
+    reportMapFieldIssues(field, ctx)
+
     if (field.options?.autoFill === undefined) {
       return
     }
@@ -871,6 +974,11 @@ export const endpointDefinitionSchema = z
 
     // (c) Partition segments must match their field's type.
     reportPartitionFieldTypeIssues(definition, ctx)
+
+    // (e) Map fields are read-only.
+    if (definition.mutation !== undefined && definition.mutation !== false) {
+      reportMapMutationIssues(definition.fields, ["fields"], ctx)
+    }
   })
 
 export type EndpointDefinitionFormat = z.infer<typeof endpointDefinitionSchema>

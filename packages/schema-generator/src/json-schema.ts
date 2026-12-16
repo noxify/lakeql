@@ -218,6 +218,10 @@ function fieldDefinitionToJsonSchema(
       }
     }
     case "Array": {
+      if (field.map === true && field.options?.mapFormat === "object") {
+        // A map in the `object` form is one open JSON object (no properties).
+        return { type: "object", additionalProperties: true }
+      }
       return {
         type: "array",
         items: field.items
@@ -282,6 +286,7 @@ function fieldDefinitionsToProperties(
  * - Object → {type: "object", properties: {...}, additionalProperties: false}
  * - Array (primitive) → {type: "array", items: {primitive schema}}
  * - Array (object) → {type: "array", items: {type: "object", properties: {...}, additionalProperties: false}}
+ * - Map with `options.mapFormat` "object" → {type: "object", additionalProperties: true}
  */
 export function generateJsonSchemaFromFields(
   fields: FieldDefinition[]

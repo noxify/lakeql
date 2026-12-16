@@ -1,4 +1,5 @@
 import {
+  DEFAULT_MAP_FORMAT,
   deriveAutoFillColumns,
   effectiveColumn,
 } from "@lakeql/schema-generator/endpoint-schema"
@@ -27,6 +28,14 @@ function toNodes(fields: readonly FieldDefinition[]): EndpointFieldNode[] {
       name: field.name,
       column: effectiveColumn(field),
       type: field.type,
+    }
+    if (field.map === true) {
+      const format = field.options?.mapFormat ?? DEFAULT_MAP_FORMAT
+      node.map = format
+      // The `object` form is one opaque JSON object: no child nodes.
+      if (format === "object") {
+        return node
+      }
     }
     const children = childDefinitions(field)
     if (children !== undefined) {

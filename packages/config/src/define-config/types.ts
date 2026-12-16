@@ -4,6 +4,7 @@
 import type { AdapterFactory } from "@lakeql/datasource"
 
 import type { AuthConfig, ImpersonationResolver } from "../auth-types"
+import type { CodegenConfig, CodegenDefaults } from "./resolve-codegen"
 import type { ResolvedPaging } from "./resolve-paging"
 
 /**
@@ -110,6 +111,12 @@ export interface AdapterDefinition<
   readonly factory: AdapterFactory
   /** Optional adapter-level default options applied to all data sources using this adapter. */
   readonly registrationOptions?: TRegistrationOptions
+  /**
+   * Optional code-generation defaults for data sources of this adapter.
+   * `pull` uses `mapFormat` when neither the data source nor the global
+   * `codegen` block sets one.
+   */
+  readonly codegenDefaults?: CodegenDefaults
 
   /**
    * Validates the merged connection value.
@@ -200,6 +207,8 @@ export type DataSourceEntry<
          * generated names unchanged.
          */
         namePrefix?: string
+        /** Optional code-generation options of this source, taking precedence over the global `codegen`. */
+        codegen?: CodegenConfig
         /** Optional page size used when a request omits `perPage`. Must be a positive integer. */
         defaultPerPage?: number
         /** Optional upper bound a request's `perPage` may not exceed. Must be a positive integer. */
@@ -247,6 +256,11 @@ export type NormalizedDataSourceEntry<
         readonly impersonationResolver?: ImpersonationResolver
         /** Optional prefix prepended to every generated GraphQL name for this source. */
         readonly namePrefix?: string
+        /**
+         * The resolved code-generation options: the source's own `codegen`,
+         * then the global one, then the adapter's `codegenDefaults`.
+         */
+        readonly codegen?: CodegenConfig
         /** The resolved per-data-source paging limits. */
         readonly paging: ResolvedPaging
       }
@@ -298,4 +312,9 @@ export interface TypedLakeQLConfig<
    * supply its own per-source override. Each field must be a positive integer.
    */
   paging?: { defaultPerPage?: number; maxRecordsPerPage?: number }
+  /**
+   * Global code-generation options for `pull` and `bulk-pull`, applied to
+   * every data source that does not set its own `codegen`.
+   */
+  codegen?: CodegenConfig
 }

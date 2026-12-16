@@ -106,6 +106,65 @@ describe(executePull, () => {
     )
   })
 
+  it("parses the column types with the type mapper of the data source", async () => {
+    await executePull(
+      makePullParams(["nested"], [], () =>
+        Promise.resolve([
+          { name: "id", type: "bigint" },
+          { name: "tags", type: "array(varchar)" },
+          { name: "attrs", type: "map(varchar, integer)" },
+        ])
+      )
+    )
+    const [[input]] = mockGenerateEndpoint.mock.calls as [[unknown]]
+    const { definition } = input as {
+      definition: { fields: Record<string, unknown>[] }
+    }
+    expect(definition.fields).toMatchObject([
+      { name: "id", type: "Integer" },
+      { name: "tags", type: "Array", items: { type: "String" } },
+      {
+        name: "attrs",
+        type: "Array",
+        map: true,
+        options: { mapFormat: "entries" },
+      },
+    ])
+  })
+
+  it("writes the resolved map format on map fields", async () => {
+    await executePull({
+      ...makePullParams(["m"], [], () =>
+        Promise.resolve([
+          { name: "id", type: "bigint" },
+          { name: "attrs", type: "map(varchar, integer)" },
+        ])
+      ),
+      mapFormat: "object",
+    })
+    const [[input]] = mockGenerateEndpoint.mock.calls as [[unknown]]
+    const { definition } = input as {
+      definition: { fields: { options?: unknown }[] }
+    }
+    expect(definition.fields[1]?.options).toStrictEqual({ mapFormat: "object" })
+  })
+
+  it("warns about nested arrays and generates String items", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {})
+    await executePull(
+      makePullParams(["grid"], [], () =>
+        Promise.resolve([
+          { name: "id", type: "bigint" },
+          { name: "grid", type: "array(array(varchar))" },
+        ])
+      )
+    )
+    const output = log.mock.calls.flat().join("\n")
+    log.mockRestore()
+    expect(output).toContain("hive.analytics.grid")
+    expect(output).toContain("array of arrays")
+  })
+
   it("records the pulled data source in the definition", async () => {
     await executePull({
       ...makePullParams(["good"], []),

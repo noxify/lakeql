@@ -1,53 +1,15 @@
-import type { JSONType } from "@lakeql/column-parser"
-import type { PrimitiveType, TypeMapper } from "@lakeql/datasource"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 
-import {
-  PullNamingError,
-  columnsToDefinition,
-} from "@/pipeline/columns-to-definition"
+import { PullNamingError } from "@/pipeline/columns-to-definition"
 
-/**
- * A small Trino-like mapper used to exercise the structural conversion.
- * The exhaustive engine-type mapping tables live in the adapter packages.
- */
-function fakeTypeMapper(): TypeMapper {
-  return {
-    toPrimitiveType: (engineType: string): PrimitiveType => {
-      const normalized = engineType.toLowerCase().replaceAll(/\(.*\)/gu, "")
-      switch (normalized) {
-        case "integer":
-        case "bigint": {
-          return "Integer"
-        }
-        case "double":
-        case "float":
-        case "decimal": {
-          return "Float"
-        }
-        case "boolean": {
-          return "Boolean"
-        }
-        case "timestamp": {
-          return "DateTime"
-        }
-        case "date": {
-          return "Date"
-        }
-        default: {
-          return "String"
-        }
-      }
-    },
-  }
-}
+import { columnsToDefinition } from "../support/model-columns"
+import type { ModelType as JSONType } from "../support/model-columns"
 
 describe(columnsToDefinition, () => {
   const baseOptions = {
     tableName: "user_events",
     catalog: "analytics",
     schema: "tracking",
-    typeMapper: fakeTypeMapper(),
   }
 
   it("sets version, tableName, catalog, and schema from options", () => {
@@ -62,21 +24,6 @@ describe(columnsToDefinition, () => {
   it("returns empty fields for empty parsedColumns", () => {
     const result = columnsToDefinition({ ...baseOptions, parsedColumns: {} })
     expect(result.fields).toStrictEqual([])
-  })
-
-  it("uses the injected type mapper for primitive fields", () => {
-    const typeMapper = fakeTypeMapper()
-    const spy = vi.spyOn(typeMapper, "toPrimitiveType")
-    const parsedColumns: Record<string, JSONType> = { name: "varchar" }
-
-    const result = columnsToDefinition({
-      ...baseOptions,
-      typeMapper,
-      parsedColumns,
-    })
-
-    expect(spy).toHaveBeenCalledWith("varchar")
-    expect(result.fields).toStrictEqual([{ name: "name", type: "String" }])
   })
 
   it.each([

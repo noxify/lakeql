@@ -21,22 +21,53 @@ export type PrimitiveType =
   | "DateTime"
 
 /**
- * Maps an adapter's engine-specific data types to LakeQL
- * {@link PrimitiveType}s.
+ * One named field of a {@link ParsedColumnType} `row`.
+ */
+export interface ParsedRowField {
+  /** The field name as the engine reports it. */
+  name: string
+  /** The type of the field. */
+  type: ParsedColumnType
+}
+
+/**
+ * A column type parsed into an adapter-neutral tree.
+ *
+ * Leaves are LakeQL {@link PrimitiveType}s: the adapter maps its engine types
+ * while it parses, so nothing downstream reads engine syntax. Nullability is
+ * not part of the tree.
+ *
+ * - `primitive`: a scalar leaf.
+ * - `array`: a list of one item type.
+ * - `row`: named fields in source order (a struct or a named tuple).
+ * - `map`: a key type and a value type, both kept.
+ * - `unreadable`: a type the adapter cannot represent; the source text is
+ *   kept so the caller can warn and fall back to `String`.
+ */
+export type ParsedColumnType =
+  | { kind: "primitive"; type: PrimitiveType }
+  | { kind: "array"; item: ParsedColumnType }
+  | { kind: "row"; fields: readonly ParsedRowField[] }
+  | { kind: "map"; key: ParsedColumnType; value: ParsedColumnType }
+  | { kind: "unreadable"; sourceType: string }
+
+/**
+ * Maps an adapter's engine-specific data types to LakeQL types.
  *
  * Each adapter provides its own implementation that understands its engine's
- * native type system (Trino, T-SQL, etc.).
+ * native type system (Trino, T-SQL, ClickHouse, etc.).
  */
 export interface TypeMapper {
   /**
-   * Converts an engine-specific type string to a LakeQL {@link PrimitiveType}.
+   * Parses an engine-specific type string into a {@link ParsedColumnType}.
    *
-   * Implementations SHALL normalize the input (case, type parameters) and
-   * fall back to `"String"` when the engine type has no known mapping.
+   * Implementations SHALL NOT throw: a type they cannot read becomes an
+   * `unreadable` node. A scalar engine type without a known mapping falls
+   * back to the `String` primitive.
    *
    * @param engineType - The engine-specific type string (e.g. `"varchar(255)"`,
-   *   `"nvarchar"`, `"bigint"`).
-   * @returns The corresponding LakeQL primitive type.
+   *   `"nvarchar"`, `"array(bigint)"`, `"Nullable(Int32)"`).
+   * @returns The parsed type tree.
    */
-  toPrimitiveType: (engineType: string) => PrimitiveType
+  parseColumnType: (engineType: string) => ParsedColumnType
 }

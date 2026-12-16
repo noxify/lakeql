@@ -11,3 +11,4 @@ export type {
   TypedLakeQLConfig,
 } from "./types"
 export type { ResolvedPaging } from "./resolve-paging"
+export type { CodegenConfig, CodegenDefaults } from "./resolve-codegen"

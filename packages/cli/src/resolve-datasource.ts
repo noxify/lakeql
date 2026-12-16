@@ -1,4 +1,4 @@
-import type { DataSource } from "@lakeql/datasource"
+import type { DataSource, MapFormat } from "@lakeql/datasource"
 import { select } from "@topcli/prompts"
 
 import { loadConfig } from "@/config"
@@ -14,7 +14,17 @@ export interface ResolvedDataSource {
   /** Live data source instance created by the adapter factory. */
   instance: DataSource
   /** Adapter identifier, opaque connection configuration, and optional name prefix. */
-  config: { adapter: string; connection: unknown; namePrefix?: string }
+  config: {
+    adapter: string
+    connection: unknown
+    namePrefix?: string
+    /**
+     * The map format from the config tiers (own `codegen`, global `codegen`,
+     * adapter default); unset when none sets one. The CLI flag is applied by
+     * the caller.
+     */
+    mapFormat?: MapFormat
+  }
 }
 
 /**
@@ -96,6 +106,9 @@ export async function resolveDataSource(
       ...(definition.namePrefix === undefined
         ? {}
         : { namePrefix: definition.namePrefix }),
+      ...(definition.codegen?.mapFormat === undefined
+        ? {}
+        : { mapFormat: definition.codegen.mapFormat }),
     },
   }
 }

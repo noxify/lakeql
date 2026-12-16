@@ -5,16 +5,13 @@ import { existsSync } from "node:fs"
 import { readFile, rm } from "node:fs/promises"
 import path from "node:path"
 
-import type { JSONType } from "@lakeql/column-parser"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { columnsToDefinition } from "@/pipeline/columns-to-definition"
 import { endpointDefinitionSchema } from "@/pipeline/schema"
 import type { EndpointDefinitionFormat } from "@/pipeline/schema"
 
-import { trinoLikeTypeMapper } from "../pipeline/fixtures/type-mapper"
-
-const typeMapper = trinoLikeTypeMapper()
+import type { ModelType as JSONType } from "../support/model-columns"
+import { columnsToDefinition } from "../support/model-columns"
 
 // Mock the config-registry to avoid transitive env/options import
 vi.mock(import("@/commands/create-registry"), () => ({
@@ -79,7 +76,6 @@ describe("pull pipeline (integration)", () => {
   describe("pipeline produces all expected output files", () => {
     it("should generate config.ts, interface.ts, query-schema.ts and endpoint.ts, and no JSON files", async () => {
       const definition = columnsToDefinition({
-        typeMapper,
         tableName: "orders",
         catalog: "commerce",
         schema: "sales",
@@ -130,7 +126,6 @@ describe("pull pipeline (integration)", () => {
       }
 
       const definition = columnsToDefinition({
-        typeMapper,
         tableName: "simple_table",
         catalog: "test_catalog",
         schema: "test_schema",
@@ -159,7 +154,6 @@ describe("pull pipeline (integration)", () => {
 
     it("should produce a valid endpoint.ts for a complex table with nested types", async () => {
       const definition = columnsToDefinition({
-        typeMapper,
         tableName: "orders",
         catalog: "commerce",
         schema: "sales",
@@ -206,7 +200,6 @@ describe("pull pipeline (integration)", () => {
   describe("config.ts contains expected patterns", () => {
     it("should export sourceConfig with catalog, schema, and tableName", async () => {
       const definition = columnsToDefinition({
-        typeMapper,
         tableName: "orders",
         catalog: "commerce",
         schema: "sales",
@@ -237,7 +230,6 @@ describe("pull pipeline (integration)", () => {
       const columns: Record<string, JSONType> = { id: "varchar" }
 
       const definition = columnsToDefinition({
-        typeMapper,
         tableName: "metrics",
         catalog: "analytics_prod",
         schema: "reporting",
@@ -265,7 +257,6 @@ describe("pull pipeline (integration)", () => {
   describe("interface.ts contains expected patterns", () => {
     it("should contain export interface declaration", async () => {
       const definition = columnsToDefinition({
-        typeMapper,
         tableName: "orders",
         catalog: "commerce",
         schema: "sales",
@@ -290,7 +281,6 @@ describe("pull pipeline (integration)", () => {
   describe("query-schema.ts contains expected patterns", () => {
     it("should contain builder.queryFields", async () => {
       const definition = columnsToDefinition({
-        typeMapper,
         tableName: "orders",
         catalog: "commerce",
         schema: "sales",
@@ -315,7 +305,6 @@ describe("pull pipeline (integration)", () => {
   describe("mutation-schema.ts is generated when mutation config is present", () => {
     it("should contain builder.mutationFields when mutation config is provided", async () => {
       const definition = columnsToDefinition({
-        typeMapper,
         tableName: "orders",
         catalog: "commerce",
         schema: "sales",
@@ -353,7 +342,6 @@ describe("pull pipeline (integration)", () => {
 
     it("should NOT generate mutation-schema.ts when mutation is false (pulled endpoints)", async () => {
       const definition = columnsToDefinition({
-        typeMapper,
         tableName: "orders",
         catalog: "commerce",
         schema: "sales",
@@ -373,7 +361,6 @@ describe("pull pipeline (integration)", () => {
   describe("endpoint.ts is usable as --from-file input", () => {
     it("should produce output that can be loaded and fed back to generateEndpoint", async () => {
       const definition = columnsToDefinition({
-        typeMapper,
         tableName: "orders",
         catalog: "commerce",
         schema: "sales",
@@ -430,7 +417,6 @@ describe("pull pipeline (integration)", () => {
 
     it("should produce identical config.ts when re-generated from endpoint.ts", async () => {
       const definition = columnsToDefinition({
-        typeMapper,
         tableName: "orders",
         catalog: "commerce",
         schema: "sales",

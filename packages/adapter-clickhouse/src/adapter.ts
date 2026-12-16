@@ -640,4 +640,9 @@ export const clickhouseAdapterDefinition = {
   validateDataSourceConfig: validateClickHouseConfig,
   /** Pins the adapter's `writeConfig` type at the `defineConfig()` call site. */
   validateWriteConfig: validateClickHouseWriteConfig,
+  /**
+   * `pull` writes map columns as one JSON object unless the config says
+   * otherwise: ClickHouse delivers a `Map` as an object.
+   */
+  codegenDefaults: { mapFormat: "object" },
 } as const

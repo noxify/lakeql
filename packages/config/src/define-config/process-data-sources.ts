@@ -1,6 +1,8 @@
 import { DataSourceConfigError } from "../errors/data-source-config-error"
 import { UnknownAdapterError } from "../errors/unknown-adapter-error"
 import { defaultMerge } from "./default-merge"
+import { codegenEntry } from "./resolve-codegen"
+import type { CodegenConfig } from "./resolve-codegen"
 import type { ResolvedPaging } from "./resolve-paging"
 import { resolvePaging } from "./resolve-paging"
 
@@ -103,6 +105,7 @@ function normalizeNamePrefix(raw: unknown): string | undefined {
  *   non-empty with unique, matching names).
  * @param globalPaging - Optional config-level paging defaults applied to each
  *   source that supplies no per-source override.
+ * @param globalCodegen - Optional config-level `codegen` block.
  * @returns A record mapping each data-source name to its normalized
  *   `{ adapter, connection, writeConfig?, paging }` value.
  * @throws {DataSourceConfigError} When a data-source entry is malformed,
@@ -113,7 +116,8 @@ function normalizeNamePrefix(raw: unknown): string | undefined {
 export function processDataSources(
   dataSources: Record<string, unknown>,
   adapters: readonly Record<string, unknown>[],
-  globalPaging?: { defaultPerPage?: number; maxRecordsPerPage?: number }
+  globalPaging?: { defaultPerPage?: number; maxRecordsPerPage?: number },
+  globalCodegen?: unknown
 ): Record<
   string,
   {
@@ -122,6 +126,7 @@ export function processDataSources(
     writeConfig?: unknown
     impersonationResolver?: unknown
     namePrefix?: string
+    codegen?: CodegenConfig
     paging: ResolvedPaging
   }
 > {
@@ -143,6 +148,7 @@ export function processDataSources(
       writeConfig?: unknown
       impersonationResolver?: unknown
       namePrefix?: string
+      codegen?: CodegenConfig
       paging: ResolvedPaging
     }
   > = {}
@@ -279,6 +285,7 @@ export function processDataSources(
       writeConfig?: unknown
       impersonationResolver?: unknown
       namePrefix?: string
+      codegen?: CodegenConfig
       paging: ResolvedPaging
     } = {
       adapter: adapterName,
@@ -304,6 +311,18 @@ export function processDataSources(
       normalized.namePrefix = normalizedNamePrefix
     }
 
+    // Resolve the map format: own `codegen`, then the global one, then the
+    // adapter default. An invalid value fails here, not at generate time.
+    Object.assign(
+      normalized,
+      codegenEntry({
+        sourceName,
+        adapterName,
+        perSource: sourceEntry.codegen,
+        global: globalCodegen,
+        adapterDefaults: adapterDef.codegenDefaults,
+      })
+    )
     // Own-property definition: a source named `__proto__` must not hit the
     // prototype setter.
     Object.defineProperty(result, sourceName, {

@@ -26,7 +26,6 @@ The packages connect through two main workflows. An arrow means "depends on". Th
 flowchart LR
     cli["@lakeql/cli"] --> ds["@lakeql/datasource"]
     cli --> cfg["@lakeql/config"]
-    cli --> cp["@lakeql/column-parser"]
     cli --> sg["@lakeql/schema-generator"]
     cli --> fg["@lakeql/file-generator"]
     cli --> ep["@lakeql/endpoint"]

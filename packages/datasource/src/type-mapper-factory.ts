@@ -3,8 +3,27 @@
  *
  * @module
  */
+import type {
+  ParsedColumnType,
+  PrimitiveType,
+  TypeMapper,
+} from "./types/type-mapper"
 
-import type { PrimitiveType, TypeMapper } from "./types/type-mapper"
+/**
+ * Maps one engine leaf type (for example `varchar(255)`) to a LakeQL
+ * {@link PrimitiveType}. Handed to a {@link ColumnTypeParser} so it needs no
+ * lookup table of its own.
+ */
+export type LeafTypeMapper = (engineType: string) => PrimitiveType
+
+/**
+ * Parses an engine type string into a {@link ParsedColumnType}. It must not
+ * throw: a type it cannot read is an `unreadable` node.
+ */
+export type ColumnTypeParser = (
+  engineType: string,
+  toPrimitive: LeafTypeMapper
+) => ParsedColumnType
 
 /**
  * Lookup table that defines an adapter's type mapping.
@@ -15,6 +34,11 @@ export interface TypeMapperTables {
    * {@link PrimitiveType}. Unknown engine types fall back to `"String"`.
    */
   toPrimitive: Record<string, PrimitiveType>
+  /**
+   * The adapter's parser for nested types. Without it the type is read as one
+   * flat leaf (the default of an engine without nested types).
+   */
+  parse?: ColumnTypeParser
 }
 
 /**
@@ -39,22 +63,29 @@ function normalize(engineType: string): string {
 /**
  * Builds a {@link TypeMapper} from an adapter's engine-to-primitive lookup table.
  *
- * The returned `toPrimitiveType` normalizes its input before the lookup and
- * falls back to `"String"` for unknown engine types. Only own keys of the
- * table count, so a name such as `constructor` is unknown.
+ * Leaves are normalized before the lookup and fall back to `"String"` for
+ * unknown engine types. Only own keys of the table count, so a name such as
+ * `constructor` is unknown. Without `tables.parse`, `parseColumnType` returns
+ * the type as one `primitive` leaf (the flat default).
  *
- * @param tables - The adapter's type-mapping table.
+ * @param tables - The adapter's type-mapping table and optional parser.
  * @returns A {@link TypeMapper} backed by the supplied tables.
  */
 export function createTypeMapper(tables: TypeMapperTables): TypeMapper {
-  const { toPrimitive } = tables
+  const { toPrimitive, parse } = tables
+  const toPrimitiveType: LeafTypeMapper = (engineType) => {
+    const key = normalize(engineType)
+    const mapped = Object.hasOwn(toPrimitive, key)
+      ? toPrimitive[key]
+      : undefined
+    return mapped ?? "String"
+  }
   return {
-    toPrimitiveType(engineType: string): PrimitiveType {
-      const key = normalize(engineType)
-      const mapped = Object.hasOwn(toPrimitive, key)
-        ? toPrimitive[key]
-        : undefined
-      return mapped ?? "String"
+    parseColumnType(engineType: string): ParsedColumnType {
+      if (parse === undefined) {
+        return { kind: "primitive", type: toPrimitiveType(engineType) }
+      }
+      return parse(engineType, toPrimitiveType)
     },
   }
 }

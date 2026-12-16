@@ -714,9 +714,6 @@ importers:
       '@commander-js/extra-typings':
         specifier: 15.1.0
         version: 15.1.0(commander@15.1.0)
-      '@lakeql/column-parser':
-        specifier: workspace:*
-        version: link:../column-parser
       '@lakeql/config':
         specifier: workspace:*
         version: link:../config
@@ -769,6 +766,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@lakeql/adapter-trino':
+        specifier: workspace:*
+        version: link:../adapter-trino
       '@lakeql/tsconfig':
         specifier: workspace:*
         version: link:../../tooling/typescript

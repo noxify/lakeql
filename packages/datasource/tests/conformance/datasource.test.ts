@@ -29,7 +29,7 @@ function createFakeDataSource(): DataSource {
       },
     },
     typeMapper: {
-      toPrimitiveType: () => "String",
+      parseColumnType: () => ({ kind: "primitive", type: "String" }),
     },
     query: async () => [],
     stream: async () => emptyGenerator(),
