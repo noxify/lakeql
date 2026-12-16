@@ -3,6 +3,8 @@ import crypto from "node:crypto"
 
 import {
   DataSourceValidationError,
+  DecimalValue,
+  fitDecimal,
   jsonSchemaToColumns,
 } from "@lakeql/datasource"
 import type { ColumnTypeNode, LoadStrategy } from "@lakeql/datasource"
@@ -309,18 +311,56 @@ export function escapePartitionValue(value: string): string {
 }
 
 /**
+ * The columns of a partitioned table with their types: the optional last
+ * parameter of {@link generateCustomPartitionPath} and
+ * {@link groupRecordsByCustomPartition}. It tells a raw segment what type its
+ * column has, which a `Decimal` needs to format its value.
+ */
+export type PartitionColumnTypes = readonly {
+  name: string
+  type: ColumnTypeNode
+}[]
+/**
+ * The text of a decimal partition value, padded to the scale of the column
+ * (`12.5` and `12.50` land in one directory). Accepts a `DecimalValue`, decimal
+ * text and a `bigint`; anything else, or a value that does not fit the column,
+ * is `undefined`.
+ */
+function decimalPartitionText(
+  value: unknown,
+  type: Extract<ColumnTypeNode, { kind: "decimal" }>
+): string | undefined {
+  if (
+    typeof value !== "string" &&
+    typeof value !== "bigint" &&
+    !DecimalValue.is(value)
+  ) {
+    return undefined
+  }
+  const fit = fitDecimal(value, type.precision, type.scale)
+  return fit.ok ? fit.text : undefined
+}
+/**
  * One `column=value` path segment for a raw (non-date) partition value.
  *
  * Only a string without lone surrogates, a number, a `bigint` or a boolean is
  * accepted; their `String(value)` is the same on every server. An array,
- * object or `Date` has no stable text form.
+ * object or `Date` has no stable text form. For a `decimal` column (found in
+ * `partitionColumns`) the value is a `DecimalValue`, decimal text or a
+ * `bigint`, formatted padded to the scale of the column; without the column
+ * types a `DecimalValue` has no text form here and is rejected.
  */
 function rawSegment(
   column: string,
   value: unknown,
-  recordIndex: number
+  recordIndex: number,
+  partitionColumns?: PartitionColumnTypes
 ): string {
-  const text = rawText(value)
+  const columnType = partitionColumns?.find((c) => c.name === column)?.type
+  const text =
+    columnType?.kind === "decimal"
+      ? decimalPartitionText(value, columnType)
+      : rawText(value)
   if (text === undefined) {
     throw new PartitionFieldError(column, "invalid_value", recordIndex)
   }
@@ -392,13 +432,21 @@ function extractDateComponent(
  * - With component: parses the field as ISO date, extracts the component, formats as `component=<value>`
  * Appends `/<uuid>.<extension>` at the end.
  *
+ * @param record - The record to place.
+ * @param segments - The partition segments, in directory order.
+ * @param recordIndex - The index of the record, for error messages.
+ * @param extension - The file extension.
+ * @param partitionColumns - The columns with their types. Without it a raw
+ *   segment is formatted from the JavaScript type of the value, and a
+ *   `DecimalValue` is rejected as `invalid_value`.
  * @throws {PartitionFieldError} if a referenced field is missing, null, or (for date segments) not a valid ISO date
  */
 export function generateCustomPartitionPath(
   record: Record<string, unknown>,
   segments: readonly PartitionSegment[],
   recordIndex = 0,
-  extension = "parquet"
+  extension = "parquet",
+  partitionColumns?: PartitionColumnTypes
 ): string {
   const pathParts: string[] = []
 
@@ -427,7 +475,9 @@ export function generateCustomPartitionPath(
       pathParts.push(`${segment.component}=${componentValue}`)
     } else {
       // Raw value extraction
-      pathParts.push(rawSegment(segment.column, value, recordIndex))
+      pathParts.push(
+        rawSegment(segment.column, value, recordIndex, partitionColumns)
+      )
     }
   }
 
@@ -465,7 +515,7 @@ export interface PartitionedTableColumns {
  * @throws {Error} When a layout cannot be declared as a table: two segments
  *   that write the same directory name, a directory named like a data column
  *   (both compared case-insensitively, as Trino does), or a raw segment whose
- *   column is missing or not a scalar.
+ *   column is missing or neither a scalar nor a decimal.
  */
 export function partitionedTableColumns(
   columns: ManagedTableDefinition["columns"],
@@ -495,9 +545,9 @@ export function partitionedTableColumns(
         `Partitioning: the partition segment "${segment.column}" names no column of the table.`
       )
     }
-    if (column.type.kind !== "scalar") {
+    if (column.type.kind !== "scalar" && column.type.kind !== "decimal") {
       throw new Error(
-        `Partitioning: the partition column "${column.name}" must have a scalar type, not ${column.type.kind}.`
+        `Partitioning: the partition column "${column.name}" must have a scalar or decimal type, not ${column.type.kind}.`
       )
     }
     partitionColumns.push({ name: column.name, type: column.type })
@@ -521,12 +571,19 @@ export function partitionedTableColumns(
  * Groups records by their custom partition path.
  * Records with the same partition key go to the same file (one UUID per unique partition key).
  *
+ * @param records - The records to group.
+ * @param segments - The partition segments, in directory order.
+ * @param extension - The file extension.
+ * @param partitionColumns - The columns with their types. Without it a raw
+ *   segment is formatted from the JavaScript type of the value, and a
+ *   `DecimalValue` is rejected as `invalid_value`.
  * @throws {PartitionFieldError} if any record has a missing, null, or invalid field value
  */
 export function groupRecordsByCustomPartition(
   records: Record<string, unknown>[],
   segments: readonly PartitionSegment[],
-  extension = "parquet"
+  extension = "parquet",
+  partitionColumns?: PartitionColumnTypes
 ): Map<string, Record<string, unknown>[]> {
   // First pass: compute the partition key for each record (without UUID)
   const keyToRecords = new Map<string, Record<string, unknown>[]>()
@@ -558,7 +615,7 @@ export function groupRecordsByCustomPartition(
         const componentValue = extractDateComponent(date, segment.component)
         keyParts.push(`${segment.component}=${componentValue}`)
       } else {
-        keyParts.push(rawSegment(segment.column, value, i))
+        keyParts.push(rawSegment(segment.column, value, i, partitionColumns))
       }
     }
 
@@ -750,7 +807,8 @@ export async function executeWritePipeline(
       const groups = groupRecordsByCustomPartition(
         effectiveRecords,
         segments,
-        output.extension
+        output.extension,
+        partitioned.partitionColumns
       )
 
       // Files written by this call, removed again when an upload fails or a
