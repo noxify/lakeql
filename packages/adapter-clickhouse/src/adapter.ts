@@ -326,17 +326,52 @@ export class ClickHouseDataSource implements DataSource {
     const queryParams = toNamedParams(props.parameters)
     const resultSet = await this.sendQuery(props.sql, queryParams, props.signal)
     this.openResultSets.add(resultSet)
-    return this.iterate<TRow>(resultSet, props.signal)
+    const signal = props.signal
+    // Registered here, not in the generator body, so that an abort between
+    // stream() and the first next() is observed too.
+    const onAbort = () => closeQuietly(resultSet)
+    signal?.addEventListener("abort", onAbort, { once: true })
+    const release = () => {
+      signal?.removeEventListener("abort", onAbort)
+      this.openResultSets.delete(resultSet)
+      closeQuietly(resultSet)
+    }
+    const generator = this.iterate<TRow>(resultSet, signal, release)
+    let started = false
+    // A generator that was never started does not run its finally block, so
+    // return() and throw() release the response themselves in that case.
+    const wrapped = Object.assign(Object.create(generator) as object, {
+      next: (...args: [] | [unknown]) => {
+        started = true
+        return generator.next(...args)
+      },
+      return: (value: unknown) => {
+        if (!started) {
+          release()
+        }
+        return generator.return(value)
+      },
+      throw: (error: unknown) => {
+        if (!started) {
+          release()
+        }
+        return generator.throw(error)
+      },
+      [Symbol.asyncIterator]: () => wrapped,
+    }) as AsyncGenerator<TRow>
+    return wrapped
   }
 
   /** @yields {TRow} Rows of the result set, chunk by chunk. */
   private async *iterate<TRow>(
     resultSet: RowResultSet,
-    signal: AbortSignal | undefined
+    signal: AbortSignal | undefined,
+    release: () => void
   ): AsyncGenerator<TRow> {
-    const onAbort = () => closeQuietly(resultSet)
-    signal?.addEventListener("abort", onAbort, { once: true })
     try {
+      if (signal?.aborted) {
+        throw cancellationError(this.dataSourceName)
+      }
       for await (const rows of resultSet.stream<TRow>()) {
         if (this.closed) {
           throw this.closedError()
@@ -364,9 +399,7 @@ export class ClickHouseDataSource implements DataSource {
       }
       throw classifyClickHouseError(error, this.dataSourceName)
     } finally {
-      signal?.removeEventListener("abort", onAbort)
-      this.openResultSets.delete(resultSet)
-      closeQuietly(resultSet)
+      release()
     }
   }
 

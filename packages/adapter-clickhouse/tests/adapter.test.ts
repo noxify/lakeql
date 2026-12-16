@@ -286,6 +286,33 @@ describe("ClickHouseDataSource stream", () => {
     expect((error as Error).message).toBe("DataSource is closed")
     expect(resultSet.close).toHaveBeenCalled()
   })
+
+  it("observes an abort between stream() and the first next()", async () => {
+    const resultSet = fakeResultSet([{ a: 1 }])
+    const client = createFakeClient()
+    client.query.mockResolvedValue(resultSet)
+    const { ds } = build(client)
+    const controller = new AbortController()
+    const generator = await ds.stream({
+      sql: "SELECT 1",
+      signal: controller.signal,
+    })
+    controller.abort()
+
+    expect(resultSet.close).toHaveBeenCalled()
+    await expect(generator.next()).rejects.toThrow(CancellationError)
+  })
+
+  it("releases the response when an unstarted generator is returned", async () => {
+    const resultSet = fakeResultSet([{ a: 1 }])
+    const client = createFakeClient()
+    client.query.mockResolvedValue(resultSet)
+    const { ds } = build(client)
+    const generator = await ds.stream({ sql: "SELECT 1" })
+    await generator.return(undefined)
+
+    expect(resultSet.close).toHaveBeenCalled()
+  })
 })
 
 describe("ClickHouse adapter factory", () => {
