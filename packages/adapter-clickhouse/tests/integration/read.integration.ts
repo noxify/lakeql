@@ -432,6 +432,19 @@ const input = (
     DECIMAL_FIELDS as unknown as DataSourceReadInput["fields"],
     { filter, schema: DECIMAL_SCHEMA, ...overrides }
   )
+const scratchInput = (
+  filter: DataSourceReadInput["filter"] = {},
+  overrides: Partial<DataSourceReadInput> = {}
+): DataSourceReadInput => ({
+  ...input(filter, overrides),
+  sourceConfig: {
+    dataSource: "integration",
+    adapter: "clickhouse",
+    catalog: "clickhouse",
+    schema: "demo_scratch",
+    tableName: DECIMAL_TABLE,
+  },
+})
 describe.skipIf(!ENABLED)("ClickHouse decimal read integration", () => {
   beforeAll(async () => {
     const client = raw()
@@ -448,19 +461,6 @@ describe.skipIf(!ENABLED)("ClickHouse decimal read integration", () => {
   })
   afterAll(async () => {
     await open().dropTable("clickhouse", "demo_scratch", DECIMAL_TABLE)
-  })
-  const scratchInput = (
-    filter: DataSourceReadInput["filter"] = {},
-    overrides: Partial<DataSourceReadInput> = {}
-  ): DataSourceReadInput => ({
-    ...input(filter, overrides),
-    sourceConfig: {
-      dataSource: "integration",
-      adapter: "clickhouse",
-      catalog: "clickhouse",
-      schema: "demo_scratch",
-      tableName: DECIMAL_TABLE,
-    },
   })
   it("fills the scale up and keeps values above 15 digits exact", async () => {
     const result = await readRows(open(), scratchInput())
