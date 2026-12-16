@@ -45,7 +45,7 @@ function fakeDataSource(adapter: AdapterName): DataSource {
       ddl: { createTable: false, dropTable: false },
     },
     typeMapper: {
-      toPrimitiveType: () => "String",
+      parseColumnType: () => ({ kind: "primitive", type: "String" }),
     },
     query: () => Promise.resolve([]),
     stream: () => Promise.resolve(noopStream()),

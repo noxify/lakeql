@@ -117,3 +117,25 @@ fragment ShippingAddress on Sales_Orders_Shipping_Address {
 ```
 
 Two fields on one level can map onto the same type name, because the name lowercases the rest of the field name. `address` and `Address` both give `Sales_Orders_Address`. Validation rejects the definition with an issue on the second field. Rename one of the fields.
+
+## Map
+
+A SQL `MAP` column is an `Array` field with `"map": true`. Its items are an `Object` with exactly the fields `key` and `value`, in that order, typed from the map's key and value types. `pull` writes this form for a map column.
+
+```json
+{
+  "name": "counts",
+  "type": "Array",
+  "map": true,
+  "items": {
+    "type": "Object",
+    "fields": [
+      { "name": "key", "type": "String" },
+      { "name": "value", "type": "Integer" }
+    ]
+  },
+  "options": { "mapFormat": "entries" }
+}
+```
+
+`options.mapFormat` selects the GraphQL form. `"entries"` (the default) exposes a list of `{ key, value }` objects. `"object"` exposes one `JSONObject`. The read path converts the engine value to the chosen form, so the same SQL type has the same shape on every adapter. A map cannot be filtered or sorted, and an endpoint with an enabled mutation cannot contain one.

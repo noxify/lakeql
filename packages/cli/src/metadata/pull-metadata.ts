@@ -9,6 +9,7 @@ import {
   collectTable,
   createConcurrencyOption,
   createDataSourceOption,
+  createMapFormatOption,
   createSchemaOption,
   createSourcePathOption,
   createTableOption,
@@ -58,4 +59,5 @@ export function buildPullCommandStructure() {
     .addOption(bulkOption)
     .addOption(bulkConfigOption)
     .addOption(allowSkippedOption)
+    .addOption(createMapFormatOption())
 }

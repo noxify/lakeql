@@ -170,3 +170,82 @@ describe(endpointFieldMap, () => {
     )
   })
 })
+
+describe("endpointFieldMap: map fields", () => {
+  const entryFields = {
+    key: { type: "String" },
+    value: { type: "Integer" },
+  } as const
+
+  it("marks a map with its format and keeps the key and value nodes", () => {
+    const map = defineEndpoint({
+      ...base,
+      fields: {
+        id: { type: "Integer" },
+        counts: {
+          type: "Array",
+          map: true,
+          items: { type: "Object", fields: entryFields },
+          options: { mapFormat: "entries" },
+        },
+        defaulted: {
+          type: "Array",
+          map: true,
+          items: { type: "Object", fields: entryFields },
+        },
+      },
+    })
+    const nodes = endpointFieldMap(map)
+    expect(nodes[1]).toStrictEqual({
+      name: "counts",
+      column: "counts",
+      type: "Array",
+      map: "entries",
+      children: [
+        { name: "key", column: "key", type: "String" },
+        { name: "value", column: "value", type: "Integer" },
+      ],
+    })
+    expect(nodes[2]?.map).toBe("entries")
+  })
+
+  it("leaves out the children of a map in the object form", () => {
+    const map = defineEndpoint({
+      ...base,
+      fields: {
+        id: { type: "Integer" },
+        counts: {
+          type: "Array",
+          map: true,
+          items: { type: "Object", fields: entryFields },
+          options: { mapFormat: "object" },
+        },
+      },
+    })
+    expect(endpointFieldMap(map)[1]).toStrictEqual({
+      name: "counts",
+      column: "counts",
+      type: "Array",
+      map: "object",
+    })
+  })
+
+  it("derives the open object schema for the object form", () => {
+    const map = defineEndpoint({
+      ...base,
+      fields: {
+        id: { type: "Integer" },
+        counts: {
+          type: "Array",
+          map: true,
+          items: { type: "Object", fields: entryFields },
+          options: { mapFormat: "object" },
+        },
+      },
+    })
+    expect(endpointJsonSchema(map).properties?.counts).toStrictEqual({
+      additionalProperties: true,
+      type: "object",
+    })
+  })
+})

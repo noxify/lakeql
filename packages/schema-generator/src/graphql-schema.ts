@@ -299,6 +299,17 @@ export const generateFieldDefinition = ({
     }
 
     case "object": {
+      if (fieldDefinition.properties === undefined) {
+        // An object without properties is an open JSON object (a map in the
+        // `object` form), exposed as the JSONObject scalar.
+        return {
+          filter: false,
+          graphqlTplType: "'JSONObject'",
+          graphqlType: "JSONObject",
+          interfaceType: "Record<string, unknown>",
+          nested: false,
+        }
+      }
       return {
         filter: false,
         graphqlTplType: `${parent}_${capitalizedName}`,

@@ -1,8 +1,7 @@
 // oxlint-disable no-await-in-loop
 import path from "node:path"
 
-import { parseColumnsWithIssues } from "@lakeql/column-parser"
-import type { DataSource } from "@lakeql/datasource"
+import type { DataSource, MapFormat } from "@lakeql/datasource"
 import { warning } from "@lakeql/logger/console"
 import { validateEndpointDefinition } from "@lakeql/schema-generator/endpoint-schema"
 
@@ -27,6 +26,11 @@ export interface PullActionParams {
   sourcePathOverride?: string
   /** Optional per-data-source prefix forwarded to the generation pipeline. */
   namePrefix?: string
+  /**
+   * The GraphQL form of map columns, already resolved from the CLI flag, the
+   * config and the adapter default. Falls back to `"entries"` when unset.
+   */
+  mapFormat?: MapFormat
   /**
    * Collects the tables whose definition is invalid. Such a table is skipped
    * and the next one is pulled; connection and write errors still throw.
@@ -89,6 +93,7 @@ export async function executePull(params: PullActionParams): Promise<void> {
     skipRegistry,
     sourcePathOverride,
     namePrefix,
+    mapFormat,
     skipped,
     onItemStart,
     onItemFinish,
@@ -104,38 +109,26 @@ export async function executePull(params: PullActionParams): Promise<void> {
     try {
       const columnInfos = await dataSource.columns(catalog, schema, table)
 
-      // Convert ColumnInfo[] to the Record<string, JSONType> expected by parseColumns.
-      // ColumnInfo has { name, type, extra?, description? }. The column parser
-      // expects { name: string; type: string } with the native type string.
-      const columnRecords = columnInfos.map((col) => ({
-        name: col.name,
-        type: col.type,
-        extra: col.extra ?? "",
-        description: col.description ?? "",
-      }))
-
-      const { columns: parsedColumns, unreadable } =
-        parseColumnsWithIssues(columnRecords)
-
       const qualifiedName = `${catalog}.${schema}.${table}`
-      for (const column of unreadable) {
-        // oxlint-disable-next-line no-console
-        console.log(
-          warning(
-            `Table "${qualifiedName}": cannot read the type "${column.type}" of column "${column.name}"; the field is generated as String.`
-          )
-        )
-      }
+      // The adapter's type mapper parses each engine type into the neutral
+      // tree; the CLI reads no engine syntax.
+      const columns = columnInfos.map((col) => ({
+        name: col.name,
+        type: dataSource.typeMapper.parseColumnType(col.type),
+      }))
       let definition: EndpointDefinitionFormat
       try {
         definition = columnsToDefinition({
           tableName: table,
           catalog,
           schema,
-          parsedColumns,
-          typeMapper: dataSource.typeMapper,
+          columns,
           dataSource: dataSourceName,
-          unreadableColumns: unreadable.map((column) => column.name),
+          mapFormat,
+          onWarning: (message) => {
+            // oxlint-disable-next-line no-console
+            console.log(warning(`Table "${qualifiedName}": ${message}`))
+          },
         })
       } catch (error) {
         if (error instanceof PullNamingError) {
@@ -147,7 +140,6 @@ export async function executePull(params: PullActionParams): Promise<void> {
         }
         throw error
       }
-
       const validation = validateEndpointDefinition(definition)
       if (!validation.ok) {
         skipped.push({

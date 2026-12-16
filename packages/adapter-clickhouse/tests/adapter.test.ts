@@ -363,6 +363,9 @@ describe("ClickHouse adapter factory", () => {
   })
 
   it("exposes the definition with the factory and validators", () => {
+    expect(clickhouseAdapterDefinition.codegenDefaults).toStrictEqual({
+      mapFormat: "object",
+    })
     expect(clickhouseAdapterDefinition.adapterName).toBe(ADAPTER_NAME)
     expect(clickhouseAdapterDefinition.factory).toBe(clickhouseAdapterFactory)
     expect(clickhouseAdapterDefinition.validateDataSourceConfig).toBe(

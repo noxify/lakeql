@@ -5,8 +5,16 @@ import { fabricTypeMapper } from "../src/type-mapper"
 
 describe("Fabric type mapper", () => {
   const mapper = fabricTypeMapper
+  /** The primitive of a flat parse; Fabric has no nested types. */
+  const leaf = (engineType: string): PrimitiveType => {
+    const parsed = mapper.parseColumnType(engineType)
+    if (parsed.kind !== "primitive") {
+      throw new Error(`Expected a primitive, got ${parsed.kind}`)
+    }
+    return parsed.type
+  }
 
-  describe("toPrimitiveType", () => {
+  describe("parseColumnType", () => {
     it.each([
       ["nvarchar", "String"],
       ["varchar", "String"],
@@ -36,34 +44,51 @@ describe("Fabric type mapper", () => {
       ["smalldatetime", "DateTime"],
       ["time", "DateTime"],
     ] as [string, PrimitiveType][])("maps %s to %s", (engineType, expected) => {
-      expect(mapper.toPrimitiveType(engineType)).toBe(expected)
+      expect(leaf(engineType)).toBe(expected)
     })
 
     it("strips type parameters", () => {
-      expect(mapper.toPrimitiveType("nvarchar(255)")).toBe("String")
-      expect(mapper.toPrimitiveType("decimal(18,4)")).toBe("Float")
-      expect(mapper.toPrimitiveType("datetime2(7)")).toBe("DateTime")
+      expect(leaf("nvarchar(255)")).toBe("String")
+      expect(leaf("decimal(18,4)")).toBe("Float")
+      expect(leaf("datetime2(7)")).toBe("DateTime")
     })
 
     it("is case-insensitive", () => {
-      expect(mapper.toPrimitiveType("NVARCHAR")).toBe("String")
-      expect(mapper.toPrimitiveType("BigInt")).toBe("Integer")
+      expect(leaf("NVARCHAR")).toBe("String")
+      expect(leaf("BigInt")).toBe("Integer")
     })
 
     it("falls back to String for unknown types", () => {
-      expect(mapper.toPrimitiveType("geography")).toBe("String")
-      expect(mapper.toPrimitiveType("")).toBe("String")
+      expect(leaf("geography")).toBe("String")
+      expect(leaf("")).toBe("String")
     })
   })
 
   it("exposes the TypeMapper methods", () => {
-    expect(fabricTypeMapper.toPrimitiveType).toBeTypeOf("function")
+    expect(fabricTypeMapper.parseColumnType).toBeTypeOf("function")
   })
 
   it.each(["constructor", "__proto__", "toString"])(
     "falls back to String for the inherited member name %s",
     (name) => {
-      expect(mapper.toPrimitiveType(name)).toBe("String")
+      expect(leaf(name)).toBe("String")
     }
   )
+
+  it("reads every type flat: nested type text is a single String leaf", () => {
+    expect(mapper.parseColumnType("array(varchar)")).toStrictEqual({
+      kind: "primitive",
+      type: "String",
+    })
+    expect(mapper.parseColumnType("row(a int)")).toStrictEqual({
+      kind: "primitive",
+      type: "String",
+    })
+  })
+
+  it("never reads a nested or unreadable node", () => {
+    for (const type of ["int", "", "map(a, b)", "((", "nvarchar(max)"]) {
+      expect(mapper.parseColumnType(type).kind).toBe("primitive")
+    }
+  })
 })

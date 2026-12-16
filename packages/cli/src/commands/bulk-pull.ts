@@ -1,5 +1,6 @@
 import path from "node:path"
 
+import type { MapFormat } from "@lakeql/datasource"
 import { info } from "@lakeql/logger/console"
 import { loadConfig as c12LoadConfig } from "c12"
 import { Listr } from "listr2"
@@ -94,6 +95,8 @@ export interface BulkPullOptions {
   sourceFlag?: string
   /** Do not fail when tables are skipped because their definition is invalid. */
   allowSkipped?: boolean
+  /** CLI --map-format flag; wins over the config and the adapter default. */
+  mapFormatFlag?: MapFormat
 }
 
 /**
@@ -227,6 +230,7 @@ export async function executeBulkPull(options: BulkPullOptions): Promise<void> {
     skipRegistry,
     sourceFlag,
     allowSkipped = false,
+    mapFormatFlag,
   } = options
 
   const resolvedTargetPath = await resolveSourcePath(sourcePathOverride)
@@ -381,6 +385,7 @@ export async function executeBulkPull(options: BulkPullOptions): Promise<void> {
                 const { resolved, resolvedCatalog } = source
                 const dataSource = resolved.instance
                 const { namePrefix } = resolved.config
+                const mapFormat = mapFormatFlag ?? resolved.config.mapFormat
 
                 // The entry's own catalog wins; otherwise fall back to the
                 // catalog resolved for this source (guaranteed present, since a
@@ -439,6 +444,7 @@ export async function executeBulkPull(options: BulkPullOptions): Promise<void> {
                             skipRegistry: true,
                             sourcePathOverride,
                             namePrefix,
+                            mapFormat,
                             skipped,
                           })
                         )
@@ -550,6 +556,7 @@ export async function executeBulkPull(options: BulkPullOptions): Promise<void> {
                             skipRegistry: true,
                             sourcePathOverride,
                             namePrefix,
+                            mapFormat,
                             skipped,
                           })
                         )
@@ -577,6 +584,7 @@ export async function executeBulkPull(options: BulkPullOptions): Promise<void> {
                             skipRegistry: true,
                             sourcePathOverride,
                             namePrefix,
+                            mapFormat,
                             skipped,
                           })
                         )

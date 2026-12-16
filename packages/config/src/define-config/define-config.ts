@@ -2,6 +2,7 @@
 
 import type { AuthConfig } from "../auth-types"
 import { processDataSources } from "./process-data-sources"
+import type { CodegenConfig } from "./resolve-codegen"
 import type {
   AdapterDefinition,
   DataSourcesFor,
@@ -57,6 +58,11 @@ export function defineConfig<
    * supply its own per-source override.
    */
   paging?: { defaultPerPage?: number; maxRecordsPerPage?: number }
+  /**
+   * Global code-generation options for `pull` and `bulk-pull`, applied to
+   * every data source that does not set its own `codegen`.
+   */
+  codegen?: CodegenConfig
 }): TypedLakeQLConfig<TAdapters> {
   validateInput(config)
   validateAdapters(
@@ -66,7 +72,8 @@ export function defineConfig<
   const normalizedDataSources = processDataSources(
     config.dataSources as unknown as Record<string, unknown>,
     config.adapters as unknown as readonly Record<string, unknown>[],
-    config.paging
+    config.paging,
+    config.codegen
   )
 
   return {
@@ -75,5 +82,6 @@ export function defineConfig<
     sourcePath: config.sourcePath ?? ".",
     auth: config.auth,
     paging: config.paging,
+    codegen: config.codegen,
   } as TypedLakeQLConfig<TAdapters>
 }

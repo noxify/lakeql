@@ -45,6 +45,7 @@ export default function PullCommand() {
       source: sourceFlag,
       concurrency = DEFAULT_PULL_CONCURRENCY,
       allowSkipped,
+      mapFormat: mapFormatFlag,
     } = props
 
     // CLI --source-path overrides config; if it's the default (invocation cwd), use config
@@ -64,6 +65,7 @@ export default function PullCommand() {
         skipRegistry,
         sourceFlag,
         allowSkipped,
+        mapFormatFlag,
       })
       return
     }
@@ -180,6 +182,7 @@ export default function PullCommand() {
                         skipRegistry: true,
                         sourcePathOverride: cliOverride,
                         namePrefix: dsConfig.namePrefix,
+                        mapFormat: mapFormatFlag ?? dsConfig.mapFormat,
                         skipped,
                       })
                     },
@@ -235,6 +238,7 @@ export default function PullCommand() {
                     skipRegistry: true,
                     sourcePathOverride: cliOverride,
                     namePrefix: dsConfig.namePrefix,
+                    mapFormat: mapFormatFlag ?? dsConfig.mapFormat,
                     skipped,
                   })
 

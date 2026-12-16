@@ -32,6 +32,8 @@ export { loadConfig, SUPPORTED_CONFIG_EXTENSIONS } from "./load-config"
 export type { LoadConfigOptions } from "./load-config"
 export type {
   AdapterDefinition,
+  CodegenConfig,
+  CodegenDefaults,
   DataSourceConfigInput,
   DataSourceEntry,
   DataSourcesFor,

@@ -11,7 +11,7 @@
  * @module
  */
 
-import type { EndpointFieldNode } from "@lakeql/datasource"
+import type { EndpointFieldNode, MapFormat } from "@lakeql/datasource"
 
 /**
  * Minimal JSON-Schema subset interpreted by {@link transformRecords}.
@@ -133,13 +133,119 @@ function transformObjectRecord(
       transformValue(
         readColumn(record, column),
         fieldSchema,
-        node.children ?? []
+        node.children ?? [],
+        node.map
       ),
     ])
   }
   // fromEntries defines own properties, so an API name such as `__proto__` is
   // kept as a key instead of setting the prototype of the result.
   return Object.fromEntries(entries)
+}
+
+/** The `{ key, value }` entries of an engine map value, or `undefined` when it is none. */
+function readMapEntries(
+  value: unknown
+): { key: unknown; value: unknown; fromObject: boolean }[] | undefined {
+  if (value instanceof Map) {
+    return [...value.entries()].map(([key, item]) => ({
+      key,
+      value: item,
+      fromObject: false,
+    }))
+  }
+  if (Array.isArray(value)) {
+    const entries: { key: unknown; value: unknown; fromObject: boolean }[] = []
+    for (const element of value) {
+      if (
+        typeof element !== "object" ||
+        element === null ||
+        Array.isArray(element) ||
+        !Object.hasOwn(element, "key")
+      ) {
+        return undefined
+      }
+      const entry = element as { key: unknown; value?: unknown }
+      entries.push({ key: entry.key, value: entry.value, fromObject: false })
+    }
+    return entries
+  }
+  if (typeof value === "object" && value !== null && isPlainObject(value)) {
+    return Object.entries(value).map(([key, item]) => ({
+      key,
+      value: item,
+      fromObject: true,
+    }))
+  }
+  return undefined
+}
+
+/** Restores the type of a key that came from an object key (always a string). */
+function typeMapKey(
+  key: unknown,
+  node: EndpointFieldNode | undefined
+): unknown {
+  if (typeof key !== "string" || node === undefined) {
+    return key
+  }
+  if (node.type === "Integer" || node.type === "Float") {
+    const number = Number(key)
+    return key.trim() !== "" && Number.isFinite(number) ? number : key
+  }
+  if (node.type === "Boolean") {
+    if (key === "true") {
+      return true
+    }
+    if (key === "false") {
+      return false
+    }
+  }
+  return key
+}
+
+/**
+ * Converts the engine value of a map field to the chosen form.
+ *
+ * The engine delivers a plain object (ClickHouse, Trino), a `Map` or a list of
+ * `{ key, value }` entries (DuckDB). `"entries"` returns a list of
+ * `{ key, value }` objects in source order, with the value transformed
+ * against the `value` node. `"object"` returns one plain object; the value is
+ * passed through as the engine delivered it. A value that is none of these is
+ * kept as is.
+ */
+function transformMapValue(
+  value: unknown,
+  schema: TransformSchema,
+  nodes: readonly EndpointFieldNode[],
+  map: MapFormat
+): unknown {
+  if (value === null || value === undefined) {
+    return null
+  }
+  const entries = readMapEntries(value)
+  if (entries === undefined) {
+    return value
+  }
+  if (map === "object") {
+    // fromEntries defines own properties, so a key `__proto__` is kept.
+    return Object.fromEntries(
+      entries.map((entry) => [String(entry.key), entry.value])
+    )
+  }
+  const keyNode = nodes.find((node) => node.name === "key")
+  const valueNode = nodes.find((node) => node.name === "value")
+  const itemProperties = schema.items?.properties ?? {}
+  const valueSchema: TransformSchema =
+    itemProperties[valueNode?.column ?? "value"] ?? {}
+  return entries.map((entry) => ({
+    key: entry.fromObject ? typeMapKey(entry.key, keyNode) : entry.key,
+    value: transformValue(
+      entry.value,
+      valueSchema,
+      valueNode?.children ?? [],
+      valueNode?.map
+    ),
+  }))
 }
 
 /**
@@ -153,8 +259,12 @@ function transformObjectRecord(
 function transformValue(
   value: unknown,
   schema: TransformSchema,
-  nodes: readonly EndpointFieldNode[]
+  nodes: readonly EndpointFieldNode[],
+  map?: MapFormat
 ): unknown {
+  if (map !== undefined) {
+    return transformMapValue(value, schema, nodes, map)
+  }
   if (schema.type === "object") {
     if (value === null || value === undefined) {
       return null

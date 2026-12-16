@@ -2,7 +2,7 @@ import type { AdapterName, SourceConfig } from "../types/adapter"
 import type { DataSourceCapabilities } from "../types/capabilities"
 import type { DataSource } from "../types/datasource"
 import type { ColumnInfo, QueryProps, TableDefinition } from "../types/metadata"
-import type { PrimitiveType, TypeMapper } from "../types/type-mapper"
+import type { ParsedColumnType, TypeMapper } from "../types/type-mapper"
 
 /**
  * Minimal fake `DataSource` implementation for testing.
@@ -34,7 +34,10 @@ export class FakeDataSource implements DataSource {
   }
 
   readonly typeMapper: TypeMapper = {
-    toPrimitiveType: (_engineType: string): PrimitiveType => "String",
+    parseColumnType: (_engineType: string): ParsedColumnType => ({
+      kind: "primitive",
+      type: "String",
+    }),
   }
 
   // eslint-disable-next-line class-methods-use-this

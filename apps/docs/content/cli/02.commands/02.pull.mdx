@@ -59,6 +59,8 @@ export default [
 
 `pull` validates the definition of every table before it generates files. A table is skipped, not generated, when its columns collide after sanitizing (for example `order-id` and `order_id`) or when its definition is invalid, for example a column longer than 128 characters. The message names the table and the problem and points to [`create-endpoint`](/docs/cli/commands/create-endpoint) with an explicit `column` for it. The other tables are generated. At the end, `pull` lists the skipped tables and exits with an error (`BULK_PULL_PARTIAL_FAILURE`). A `--bulk` item that fails to pull, for example on a connection or write error, ends with the same code, so check the message to tell the two apart. The skipped-table behavior holds for a single table, for `--bulk` and for the registry update, which still runs.
 
+Pass `--map-format <entries|object>` to choose the GraphQL form of map columns for this run. It overrides `codegen.mapFormat` of the config; see [Code generation](/docs/lakeql/configuration/config-file#code-generation).
+
 Pass `--allow-skipped` to print the skipped tables as a warning and exit normally. The option covers validation failures only. Connection and write errors always fail the command.
 
 <Warning>

@@ -41,6 +41,7 @@ export default defineConfig({
 - **`adapters`** — the adapter definitions the project may use. The registered list provides the available adapter types.
 - **`dataSources`** — named sources, each selecting a registered `adapter` and supplying its `connection` (and optional `writeConfig`, `overrides`, `impersonationResolver`, `namePrefix`, `defaultPerPage`, and `maxRecordsPerPage`). `overrides` applies only to adapters that declare registration-level options. The Trino and Fabric adapters declare none, so the field is typed `never` for them and you leave it out.
 - **`namePrefix`** — optional per-source string prepended to every generated GraphQL name, so two sources exposing the same `schema.tableName` no longer collide. It is a sibling of `adapter` and `connection`, written in any casing. See [Name Prefix](#name-prefix) for how it is cased per target and a worked example.
+- **`codegen`** — optional global options for `pull` and `bulk-pull`. A data source can set its own `codegen`. See [Code generation](#code-generation).
 - **`paging`** — optional global paging defaults for every data source, with `defaultPerPage` and `maxRecordsPerPage`. See [Paging](#paging).
 - **`sourcePath`** — base path for generated code. Defaults to `"."`.
 - **`auth`** — optional auth block grouping all config-level auth concerns, passed through untouched. It carries `auth.impersonationResolver` (the global impersonation fallback) and `auth.permissions` (technical-user permission rules). Author the rules in `src/permissions.ts`, import them here, and set `auth.permissions`; the app entry (`src/index.ts`) calls [`createLakeQLApp`](/docs/api/server-setup/create-lakeql-app), which reads `project.config.auth?.permissions` and forwards them to the API. See [Permissions](/docs/api/authentication/permissions).
@@ -103,6 +104,31 @@ For `schema = analytics_sales` and `table = order_line_items`, setting `namePref
 Mixed-case values (`"warehouse"`, `"Warehouse"`, `"WAREHOUSE"`) normalize identically, and an empty or whitespace-only value is treated as unset. When `namePrefix` is omitted, generated names are identical to before.
 
 The prefix takes effect only at generation time — the `pull` and `bulk-pull` commands apply it, `create-endpoint` does not. See [Prefix scope](/docs/cli/configuration/config-file#prefix-scope) for which commands apply it and what a changed prefix affects.
+
+## Code generation
+
+`pull` and `bulk-pull` write the endpoint definitions, so the options that shape them live in the config. `pull` overwrites generated definitions, which makes the config the durable place for them.
+
+`codegen.mapFormat` selects the GraphQL form of map columns (SQL `MAP`, for example ClickHouse `Map(String, UInt32)`):
+
+- `"entries"` — a list of `{ key, value }` objects. The type is explicit, keeps the key type and the source order, and works with introspection and any codegen.
+- `"object"` — one `JSONObject`. The value is the object the engine delivers.
+
+```ts
+export default defineConfig({
+  adapters: [clickhouseAdapterDefinition, trinoAdapterDefinition],
+  codegen: { mapFormat: "entries" },
+  dataSources: {
+    events: {
+      adapter: "clickhouse",
+      connection: {/* ... */},
+      codegen: { mapFormat: "object" },
+    },
+  },
+})
+```
+
+The first level that sets a value wins: the `--map-format` flag of `pull`, the data source's `codegen`, the global `codegen`, the default of the adapter (`codegenDefaults` of its definition; the ClickHouse adapter sets `"object"`), then `"entries"`. A key that is not a scalar value (a struct key, for example) cannot be an object key, so `pull` generates that column as `String` with a warning when the format is `"object"`. The format applies when you run `pull`; re-run it after you change the value.
 
 ## Paging
 

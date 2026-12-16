@@ -5,6 +5,7 @@ import type { AdapterFactory } from "@lakeql/datasource"
 import { loadConfig as loadC12Config } from "c12"
 import { createJiti } from "jiti"
 
+import { resolveMapFormat } from "./define-config/resolve-codegen"
 import { resolvePaging } from "./define-config/resolve-paging"
 import { DataSourceConfigError } from "./errors/data-source-config-error"
 import type { LoadedLakeQLProject, RuntimeDataSourceDefinition } from "./types"
@@ -121,6 +122,43 @@ function resolveAdapterFactories(adapters: unknown): readonly AdapterFactory[] {
 }
 
 /**
+ * Collects the `codegenDefaults` of the adapter definitions by adapter name.
+ * Entries that are plain factories carry none.
+ */
+function collectCodegenDefaults(adapters: unknown): Map<string, unknown> {
+  const defaults = new Map<string, unknown>()
+  if (!Array.isArray(adapters)) {
+    return defaults
+  }
+  for (const entry of adapters) {
+    if (
+      entry !== null &&
+      typeof entry === "object" &&
+      "adapterName" in entry &&
+      typeof entry.adapterName === "string" &&
+      "codegenDefaults" in entry
+    ) {
+      defaults.set(entry.adapterName, entry.codegenDefaults)
+    }
+  }
+  return defaults
+}
+
+/** The validated global `codegen` block, or `undefined` when it is unset. */
+function readGlobalCodegen(
+  raw: unknown
+): LoadedLakeQLProject["config"]["codegen"] {
+  const mapFormat = resolveMapFormat({
+    sourceName: "<global>",
+    adapterName: undefined,
+    perSource: undefined,
+    global: raw,
+    adapterDefaults: undefined,
+  })
+  return mapFormat === undefined ? undefined : { mapFormat }
+}
+
+/**
  * Resolves per-source paging for a hand-authored or defineConfig-produced
  * `dataSources` map.
  *
@@ -143,7 +181,11 @@ function resolveDataSourcesPaging(
   rawDataSources: Record<string, unknown>,
   globalDefaults:
     | { defaultPerPage?: number; maxRecordsPerPage?: number }
-    | undefined
+    | undefined,
+  codegen: {
+    global: unknown
+    adapterDefaults: ReadonlyMap<string, unknown>
+  }
 ): Record<string, RuntimeDataSourceDefinition> {
   // Prototype-less object so source names like "__proto__" become own keys.
   const resolved: Record<string, RuntimeDataSourceDefinition> =
@@ -157,6 +199,13 @@ function resolveDataSourcesPaging(
       adapterName: undefined,
       perSource: {},
       globalDefaults,
+    })
+    resolveMapFormat({
+      sourceName: "<global>",
+      adapterName: undefined,
+      perSource: undefined,
+      global: codegen.global,
+      adapterDefaults: undefined,
     })
   }
   for (const [sourceName, rawEntry] of entries) {
@@ -200,7 +249,24 @@ function resolveDataSourcesPaging(
       },
       globalDefaults,
     })
-    resolved[sourceName] = { ...entry, paging }
+    // A defineConfig-produced entry carries the resolved `codegen`; a
+    // hand-authored one is resolved here from the same tiers.
+    const mapFormat = resolveMapFormat({
+      sourceName,
+      adapterName,
+      perSource: entry.codegen,
+      global: codegen.global,
+      adapterDefaults:
+        adapterName === undefined
+          ? undefined
+          : codegen.adapterDefaults.get(adapterName),
+    })
+    const { codegen: _raw, ...rest } = entry
+    resolved[sourceName] = {
+      ...rest,
+      ...(mapFormat === undefined ? {} : { codegen: { mapFormat } }),
+      paging,
+    }
   }
   return resolved
 }
@@ -324,9 +390,14 @@ export async function loadConfig(
   // entries are resolved here. The result map is built with a prototype-less
   // object (see resolveDataSourcesPaging), so source names such as
   // "__proto__" become own keys rather than mutating the prototype chain.
+  const configLevelCodegen = configObj.codegen
   const resolvedDataSources = resolveDataSourcesPaging(
     dataSources as Record<string, unknown>,
-    configLevelPaging
+    configLevelPaging,
+    {
+      global: configLevelCodegen,
+      adapterDefaults: collectCodegenDefaults(adapters),
+    }
   )
 
   // Pass through application-level config fields
@@ -340,6 +411,7 @@ export async function loadConfig(
       sourcePath,
       auth,
       paging: configLevelPaging,
+      codegen: readGlobalCodegen(configLevelCodegen),
     },
     adapters: adapterArray,
   }

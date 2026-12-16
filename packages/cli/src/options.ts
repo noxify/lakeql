@@ -74,3 +74,16 @@ export function createConcurrencyOption() {
     .argParser(parsePositiveInteger)
     .default(DEFAULT_PULL_CONCURRENCY)
 }
+
+/**
+ * The `--map-format` option of `pull`: the GraphQL form of map columns in the
+ * generated endpoint definitions. It overrides `codegen.mapFormat` of the
+ * config; without it the config and the adapter default apply, then
+ * `"entries"`.
+ */
+export function createMapFormatOption() {
+  return new Option(
+    "--map-format <format>",
+    "GraphQL form of map columns: entries (a list of key/value objects) or object (one JSON object). Overrides codegen.mapFormat in lakeql.config.ts."
+  ).choices(["entries", "object"] as const)
+}

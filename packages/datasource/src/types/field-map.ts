@@ -1,6 +1,12 @@
 import type { PrimitiveType } from "./type-mapper"
 
 /**
+ * The GraphQL form of a map column: `"entries"` is a list of `{ key, value }`
+ * objects, `"object"` is one JSON object.
+ */
+export type MapFormat = "entries" | "object"
+
+/**
  * One node of the endpoint field map: how a field's API name relates to its
  * column in the data source, per nesting level.
  *
@@ -20,4 +26,12 @@ export interface EndpointFieldNode {
    * objects. Absent for primitive fields and arrays of primitives.
    */
   children?: EndpointFieldNode[]
+  /**
+   * Set on a map field (an `Array` whose items are `{ key, value }` objects):
+   * the GraphQL form the read path converts the engine value to. With
+   * `"entries"`, {@link children} holds the `key` and `value` nodes of the
+   * items; with `"object"` the value is a plain object and there are no
+   * children.
+   */
+  map?: MapFormat
 }

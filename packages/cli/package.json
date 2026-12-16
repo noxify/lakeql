@@ -64,7 +64,6 @@
   },
   "dependencies": {
     "@commander-js/extra-typings": "15.1.0",
-    "@lakeql/column-parser": "workspace:*",
     "@lakeql/config": "workspace:*",
     "@lakeql/datasource": "workspace:*",
     "@lakeql/endpoint": "workspace:*",
@@ -84,6 +83,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@lakeql/adapter-trino": "workspace:*",
     "@lakeql/tsconfig": "workspace:*",
     "@lakeql/vitest-config": "workspace:*",
     "@types/node": "24.19.2",

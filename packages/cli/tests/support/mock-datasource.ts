@@ -1,4 +1,4 @@
-import type { DataSource, PrimitiveType } from "@lakeql/datasource"
+import type { DataSource } from "@lakeql/datasource"
 import { vi } from "vitest"
 
 import type { ResolvedDataSource } from "@/resolve-datasource"
@@ -13,7 +13,7 @@ export function makeStubDataSource(
   return {
     adapter: "trino",
     typeMapper: {
-      toPrimitiveType: (): PrimitiveType => "String",
+      parseColumnType: () => ({ kind: "primitive", type: "String" }),
     },
     query: vi.fn(() => Promise.resolve([])),
     stream: vi.fn(),

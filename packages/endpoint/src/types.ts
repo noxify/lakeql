@@ -29,6 +29,8 @@ export type FieldInput = { name?: never; column?: string } & (
   | { type: "Object"; fields: FieldsInput; options?: FieldOptionsInput }
   | {
       type: "Array"
+      /** Marks the field as a map; the items are `{ key, value }` objects. */
+      map?: true
       items: { type: PrimitiveType } | { type: "Object"; fields: FieldsInput }
       options?: FieldOptionsInput
     }

@@ -11,7 +11,11 @@ import "@pothos/plugin-validation"
 import ScopeAuthPlugin from "@pothos/plugin-scope-auth"
 import ValidationPlugin from "@pothos/plugin-validation"
 // oxlint-enable import/no-duplicates
-import { DateResolver, DateTimeResolver } from "graphql-scalars"
+import {
+  DateResolver,
+  DateTimeResolver,
+  JSONObjectResolver,
+} from "graphql-scalars"
 
 import { hasReadPermission, hasWritePermission } from "./auth"
 import { BadUserInputError } from "./bad-user-input-error"
@@ -74,6 +78,7 @@ export const builder = new SchemaBuilder<{
 
 builder.addScalarType("Date", DateResolver, {})
 builder.addScalarType("DateTime", DateTimeResolver, {})
+builder.addScalarType("JSONObject", JSONObjectResolver, {})
 builder.scalarType("File", {
   serialize: () => {
     throw new Error("Uploads can only be used as input types")

@@ -11,9 +11,14 @@ export type { DataSourceAuth, ResolveAuth } from "./types/auth"
 export type { DataSourceCapabilities } from "./types/capabilities"
 export type { ColumnTypeNode, ScalarColumnType } from "./types/column-type"
 export type { DataSource } from "./types/datasource"
-export type { EndpointFieldNode } from "./types/field-map"
+export type { EndpointFieldNode, MapFormat } from "./types/field-map"
 export type { ColumnInfo, QueryProps, TableDefinition } from "./types/metadata"
-export type { PrimitiveType, TypeMapper } from "./types/type-mapper"
+export type {
+  ParsedColumnType,
+  ParsedRowField,
+  PrimitiveType,
+  TypeMapper,
+} from "./types/type-mapper"
 export type {
   DataSourceReadInput,
   DataSourceReadResult,
@@ -46,7 +51,11 @@ export { UnsupportedWriteStrategy } from "./unsupported-write-strategy"
 
 // Runtime exports — type mapping
 export { createTypeMapper } from "./type-mapper-factory"
-export type { TypeMapperTables } from "./type-mapper-factory"
+export type {
+  ColumnTypeParser,
+  LeafTypeMapper,
+  TypeMapperTables,
+} from "./type-mapper-factory"
 
 // Runtime exports — column types from a JSON Schema
 export { jsonSchemaToColumns } from "./column-schema"

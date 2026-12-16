@@ -2135,6 +2135,13 @@ describe("Typed registration identity", () => {
    * The trinoAdapterDefinition carries exact references and the
    * literal "trino" adapter name.
    */
+  it("trinoAdapterDefinition sets no codegen defaults", () => {
+    // The Trino client passes the JSON of the protocol through and no test
+    // here can confirm how a live Trino encodes a MAP value, so the default
+    // stays with the config tiers and then "entries".
+    expect("codegenDefaults" in trinoAdapterDefinition).toBeFalsy()
+  })
+
   it('trinoAdapterDefinition.adapterName is the literal "trino"', () => {
     expect(trinoAdapterDefinition.adapterName).toBe("trino")
   })

@@ -8,6 +8,7 @@ import type {
 } from "@lakeql/datasource"
 
 import type { AuthConfig, ImpersonationResolver } from "./auth-types"
+import type { CodegenConfig } from "./define-config/resolve-codegen"
 import type { ResolvedPaging } from "./define-config/resolve-paging"
 
 /**
@@ -45,6 +46,11 @@ export interface RuntimeDataSourceDefinition {
    * unchanged.
    */
   namePrefix?: string
+  /**
+   * Resolved code-generation options: the source's own `codegen`, then the
+   * global one, then the adapter default. Read by `pull` and `bulk-pull`.
+   */
+  codegen?: CodegenConfig
 
   /** The resolved per-data-source paging limits passed to the read strategy. */
   paging: ResolvedPaging
@@ -80,6 +86,8 @@ export interface LoadedLakeQLConfig {
    * their own per-source override.
    */
   paging?: { defaultPerPage?: number; maxRecordsPerPage?: number }
+  /** Global code-generation options, passed through from `defineConfig()`. */
+  codegen?: CodegenConfig
 }
 
 /**

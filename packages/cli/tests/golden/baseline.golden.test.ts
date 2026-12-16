@@ -5,18 +5,17 @@
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 
-import type { JSONType } from "@lakeql/column-parser"
-import type { PrimitiveType, TypeMapper } from "@lakeql/datasource"
 import { endpointFieldMap, endpointJsonSchema } from "@lakeql/endpoint"
 import type { EndpointFieldNode } from "@lakeql/endpoint"
 import { afterAll, describe, expect, it, vi } from "vitest"
 
-import { columnsToDefinition } from "@/pipeline/columns-to-definition"
 import type { EndpointDefinitionFormat } from "@/pipeline/schema"
 import { serializeDeterministic } from "@/pipeline/serialize"
 
 import { captureReadInput, generateAndLoad } from "../support/generated-surface"
 import type { GeneratedEndpoint } from "../support/generated-surface"
+import { columnsToDefinition } from "../support/model-columns"
+import type { ModelType as JSONType } from "../support/model-columns"
 
 /**
  * Golden comparison of the generated output against the 1.x baseline recorded
@@ -64,35 +63,6 @@ vi.mock(import("@/commands/create-registry"), () => ({
 const goldenDir = path.join(import.meta.dirname, "__golden__")
 const ROOT = "AnalyticsSales_OrderLineItems"
 
-/** Minimal mapper in the style of the Trino adapter's. */
-const typeMapper: TypeMapper = {
-  toPrimitiveType: (engineType: string): PrimitiveType => {
-    switch (engineType.toLowerCase().replaceAll(/\(.*\)/gu, "")) {
-      case "integer":
-      case "bigint": {
-        return "Integer"
-      }
-      case "double":
-      case "float":
-      case "decimal": {
-        return "Float"
-      }
-      case "boolean": {
-        return "Boolean"
-      }
-      case "timestamp": {
-        return "DateTime"
-      }
-      case "date": {
-        return "Date"
-      }
-      default: {
-        return "String"
-      }
-    }
-  },
-}
-
 /** A table as `pull` produces it: sanitized names, raw columns. */
 function pulled(
   parsedColumns: Record<string, JSONType>
@@ -102,7 +72,6 @@ function pulled(
     catalog: "hive",
     schema: "analytics_sales",
     parsedColumns,
-    typeMapper,
   })
 }
 
